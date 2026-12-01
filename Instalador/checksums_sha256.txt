@@ -1,0 +1,2 @@
+988089c4721c36711c01ee96768a9056866862d2164e62b0efd4cda1f85e057c *SolicitudImportaciones_Setup_v1.0.0_x64_SelfContained.exe
+ad0087d357526f3b8557407e8b9b6e6c22ca014a20e7c74379f77ec4194dd171 *SolicitudImportaciones_Portable_v1.0.0_win-x64.zip

@@ -1,0 +1,25 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFramework>net11.0</TargetFramework>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\SolicitudImportaciones.Application\SolicitudImportaciones.Application.csproj" />
+    <ProjectReference Include="..\SolicitudImportaciones.Domain\SolicitudImportaciones.Domain.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <EmbeddedResource Include="..\..\installer\assets\cambiaso_wordmark.png" LogicalName="SolicitudImportaciones.Infrastructure.Assets.cambiaso_wordmark.png" />
+    <EmbeddedResource Include="..\..\installer\assets\cambiaso_emblem.png" LogicalName="SolicitudImportaciones.Infrastructure.Assets.cambiaso_emblem.png" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="ClosedXML" Version="0.105.1" />
+    <PackageReference Include="ExcelDataReader" Version="3.9.0" />
+    <PackageReference Include="iTextSharp.LGPLv2.Core" Version="3.8.8" />
+    <PackageReference Include="Microsoft.Data.Sqlite" Version="11.0.0" />
+    <PackageReference Include="System.Data.OleDb" Version="11.0.0" />
+  </ItemGroup>
+
+</Project>

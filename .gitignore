@@ -1,0 +1,23 @@
+# Build artifacts
+bin/
+obj/
+publish/
+ci-logs/
+TestResults/
+Instalador/*.exe
+Instalador/*.zip
+!Instalador/README.md
+!Instalador/checksums_sha256.txt
+*.user
+*.suo
+*.db
+*.db-wal
+*.db-shm
+*.sqlite
+*.sqlite-wal
+*.sqlite-shm
+*.log
+*.tmp
+.vs/
+.vscode/
+!legacy/*

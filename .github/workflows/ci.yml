@@ -1,0 +1,43 @@
+name: CI - Build & Automated Tests (.NET 11)
+
+on:
+  push:
+    branches: [ main ]
+  pull_request:
+    branches: [ main ]
+  workflow_dispatch:
+
+jobs:
+  build-and-test:
+    runs-on: windows-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup .NET 11 SDK
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: |
+            11.0.x
+
+      - name: Verify Zero Secret Tokens or Hardcoded Credentials
+        shell: pwsh
+        run: |
+          $patRegex = ('gh' + 'p_[A-Za-z0-9]{20,}|github' + '_pat_[A-Za-z0-9_]{20,}')
+          $hits = Select-String -Path (Get-ChildItem -Recurse -File -Exclude *.png,*.ico,*.bmp,*.zip,*.exe,*.dll,*.mdb,*.xls | Where-Object { $_.FullName -notmatch '\\(bin|obj|publish|Instalador|legacy|\.git)\\' }) -Pattern $patRegex -ErrorAction SilentlyContinue
+          if ($hits) {
+            $hits | Format-Table Path, LineNumber, Line
+            throw "Se detectaron tokens expuestos en el repositorio."
+          }
+
+      - name: Restore Solution
+        run: dotnet restore SolicitudImportaciones.sln
+
+      - name: Build Debug (Zero Warnings)
+        run: dotnet build SolicitudImportaciones.sln -c Debug --no-restore
+
+      - name: Build Release (Zero Warnings)
+        run: dotnet build SolicitudImportaciones.sln -c Release --no-restore
+
+      - name: Run All Automated Tests (Unit, Integration, Functional, Stress, UI)
+        run: dotnet test SolicitudImportaciones.sln -c Release --no-build --blame-hang-timeout 45s --verbosity normal

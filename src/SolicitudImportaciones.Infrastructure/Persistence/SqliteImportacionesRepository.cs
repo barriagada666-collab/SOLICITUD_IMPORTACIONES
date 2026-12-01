@@ -1,0 +1,476 @@
+using System.Globalization;
+using System.Text.Json;
+using Microsoft.Data.Sqlite;
+using SolicitudImportaciones.Application.Interfaces;
+using SolicitudImportaciones.Application.Services;
+using SolicitudImportaciones.Domain.Entities;
+using SolicitudImportaciones.Domain.Enums;
+
+namespace SolicitudImportaciones.Infrastructure.Persistence;
+
+/// <summary>
+/// Repositorio corporativo SQLite WAL v3 para Solicitud de Importaciones:
+/// stock crítico SAP P020, cotizaciones, solicitudes PE/TE, recepción en bodega, RBAC y auditoría.
+/// </summary>
+public sealed partial class SqliteImportacionesRepository : IImportacionesRepository, IAuthRepository
+{
+    private readonly string _connectionString;
+    private readonly SemaphoreSlim _initLock = new(1, 1);
+    private bool _initialized;
+
+    public string DatabasePath { get; }
+
+    public SqliteImportacionesRepository(string databasePath)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(databasePath);
+        DatabasePath = Path.GetFullPath(databasePath);
+        string? dir = Path.GetDirectoryName(DatabasePath);
+        if (!string.IsNullOrWhiteSpace(dir))
+        {
+            Directory.CreateDirectory(dir);
+        }
+
+        SqliteConnectionStringBuilder builder = new()
+        {
+            DataSource = DatabasePath,
+            Mode = SqliteOpenMode.ReadWriteCreate,
+            Cache = SqliteCacheMode.Shared,
+            Pooling = true,
+            DefaultTimeout = 15
+        };
+        _connectionString = builder.ToString();
+    }
+
+    private async Task<SqliteConnection> OpenConnectionAsync(CancellationToken ct)
+    {
+        SqliteConnection conn = new(_connectionString);
+        await conn.OpenAsync(ct).ConfigureAwait(false);
+        await using SqliteCommand pragma = conn.CreateCommand();
+        pragma.CommandText = "PRAGMA foreign_keys = ON; PRAGMA busy_timeout = 5000;";
+        await pragma.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
+        return conn;
+    }
+
+    public async Task InitializeAsync(CancellationToken ct = default)
+    {
+        if (_initialized)
+        {
+            return;
+        }
+
+        await _initLock.WaitAsync(ct).ConfigureAwait(false);
+        try
+        {
+            if (_initialized)
+            {
+                return;
+            }
+
+            await using SqliteConnection conn = await OpenConnectionAsync(ct).ConfigureAwait(false);
+            const string ddl = """
+                PRAGMA journal_mode = WAL;
+                PRAGMA synchronous = NORMAL;
+                PRAGMA foreign_keys = ON;
+                PRAGMA temp_store = MEMORY;
+
+                CREATE TABLE IF NOT EXISTS schema_migrations (
+                    version INTEGER PRIMARY KEY,
+                    description TEXT NOT NULL,
+                    applied_utc TEXT NOT NULL
+                );
+
+                CREATE TABLE IF NOT EXISTS role_profiles (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    nombre TEXT NOT NULL UNIQUE,
+                    descripcion TEXT NOT NULL DEFAULT '',
+                    es_sistema INTEGER NOT NULL DEFAULT 0,
+                    permisos_json TEXT NOT NULL DEFAULT '[]'
+                );
+
+                CREATE TABLE IF NOT EXISTS usuarios (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    nombre_usuario TEXT NOT NULL UNIQUE,
+                    nombre_completo TEXT NOT NULL,
+                    perfil_id INTEGER NOT NULL REFERENCES role_profiles(id),
+                    password_hash TEXT NOT NULL,
+                    password_salt TEXT NOT NULL,
+                    activo INTEGER NOT NULL DEFAULT 1,
+                    debe_cambiar_clave INTEGER NOT NULL DEFAULT 0,
+                    intentos_fallidos INTEGER NOT NULL DEFAULT 0,
+                    bloqueado_hasta_utc TEXT,
+                    creado_en_utc TEXT NOT NULL,
+                    ultimo_acceso_utc TEXT NOT NULL DEFAULT ''
+                );
+
+                CREATE TABLE IF NOT EXISTS audit_log (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    timestamp_utc TEXT NOT NULL,
+                    usuario TEXT NOT NULL,
+                    accion TEXT NOT NULL,
+                    entidad TEXT NOT NULL,
+                    registro_id TEXT NOT NULL DEFAULT '',
+                    detalle TEXT NOT NULL DEFAULT ''
+                );
+                CREATE INDEX IF NOT EXISTS idx_audit_ts ON audit_log(timestamp_utc DESC);
+
+                CREATE TABLE IF NOT EXISTS import_history (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    timestamp_utc TEXT NOT NULL,
+                    usuario TEXT NOT NULL,
+                    tipo_origen TEXT NOT NULL,
+                    origen_detalle TEXT NOT NULL,
+                    destino_detalle TEXT NOT NULL,
+                    leidos_origen INTEGER NOT NULL DEFAULT 0,
+                    importados_nuevos INTEGER NOT NULL DEFAULT 0,
+                    omitidos INTEGER NOT NULL DEFAULT 0,
+                    estado TEXT NOT NULL DEFAULT 'COMPLETADA',
+                    observacion TEXT NOT NULL DEFAULT ''
+                );
+
+                CREATE TABLE IF NOT EXISTS plantas_config (
+                    planta TEXT PRIMARY KEY,
+                    nombre_planta TEXT NOT NULL,
+                    gerente_planta TEXT NOT NULL,
+                    cargo_gerente TEXT NOT NULL,
+                    subgerente_mantencion TEXT NOT NULL,
+                    cargo_subgerente TEXT NOT NULL,
+                    destinatario_para TEXT NOT NULL,
+                    destinatario_cc TEXT NOT NULL DEFAULT ''
+                );
+
+                CREATE TABLE IF NOT EXISTS item (
+                    id_item INTEGER PRIMARY KEY,
+                    cod_sap TEXT NOT NULL DEFAULT '',
+                    cod_proveedor TEXT NOT NULL DEFAULT '',
+                    desc_item TEXT NOT NULL DEFAULT '',
+                    d_stock_unidad REAL NOT NULL DEFAULT 0,
+                    dias_entrega REAL NOT NULL DEFAULT 0,
+                    prioridad_item INTEGER NOT NULL DEFAULT 0,
+                    actualizado_en_utc TEXT NOT NULL DEFAULT ''
+                );
+                CREATE INDEX IF NOT EXISTS idx_item_cod_sap ON item(cod_sap);
+                CREATE INDEX IF NOT EXISTS idx_item_cod_prov ON item(cod_proveedor);
+                CREATE INDEX IF NOT EXISTS idx_item_desc ON item(desc_item);
+
+                CREATE TABLE IF NOT EXISTS costos_item (
+                    id_item INTEGER NOT NULL REFERENCES item(id_item) ON DELETE CASCADE,
+                    id_costo INTEGER NOT NULL,
+                    cod_sap TEXT NOT NULL DEFAULT '',
+                    fecha TEXT NOT NULL,
+                    moneda TEXT NOT NULL DEFAULT 'EURO',
+                    costo_item REAL NOT NULL DEFAULT 0,
+                    PRIMARY KEY (id_item, id_costo)
+                );
+
+                CREATE TABLE IF NOT EXISTS grupos (
+                    id_grupo INTEGER PRIMARY KEY,
+                    desc_grupo TEXT NOT NULL UNIQUE
+                );
+
+                CREATE TABLE IF NOT EXISTS grupos_item (
+                    id_grupo INTEGER NOT NULL REFERENCES grupos(id_grupo) ON DELETE CASCADE,
+                    id_item INTEGER NOT NULL REFERENCES item(id_item) ON DELETE CASCADE,
+                    cod_sap TEXT NOT NULL DEFAULT '',
+                    PRIMARY KEY (id_grupo, id_item)
+                );
+
+                CREATE TABLE IF NOT EXISTS destino_item (
+                    id_destino INTEGER PRIMARY KEY,
+                    desc_destino TEXT NOT NULL
+                );
+
+                CREATE TABLE IF NOT EXISTS destinos_item (
+                    id_item INTEGER NOT NULL REFERENCES item(id_item) ON DELETE CASCADE,
+                    id_destino INTEGER NOT NULL REFERENCES destino_item(id_destino) ON DELETE CASCADE,
+                    PRIMARY KEY (id_item, id_destino)
+                );
+
+                CREATE TABLE IF NOT EXISTS consultas_stock_item (
+                    id_consulta INTEGER PRIMARY KEY,
+                    fecha_consulta TEXT NOT NULL,
+                    hora_consulta TEXT NOT NULL,
+                    estado_consulta TEXT NOT NULL DEFAULT 'activa',
+                    usuario_sap TEXT NOT NULL DEFAULT '',
+                    archivo_origen TEXT NOT NULL DEFAULT '',
+                    total_registros INTEGER NOT NULL DEFAULT 0
+                );
+
+                CREATE TABLE IF NOT EXISTS items_consulta (
+                    id_consulta INTEGER NOT NULL REFERENCES consultas_stock_item(id_consulta) ON DELETE CASCADE,
+                    cod_sap TEXT NOT NULL,
+                    desc_item TEXT NOT NULL DEFAULT '',
+                    stk_min REAL NOT NULL DEFAULT 0,
+                    stk_max REAL NOT NULL DEFAULT 0,
+                    stk_libre REAL NOT NULL DEFAULT 0,
+                    obs_item TEXT NOT NULL DEFAULT '',
+                    cant_solicitar REAL NOT NULL DEFAULT 0,
+                    PRIMARY KEY (id_consulta, cod_sap)
+                );
+                CREATE INDEX IF NOT EXISTS idx_items_consulta_cantsol ON items_consulta(id_consulta, cant_solicitar DESC);
+
+                CREATE TABLE IF NOT EXISTS cotizaciones (
+                    id_cotizacion INTEGER PRIMARY KEY,
+                    fecha_cotizacion TEXT NOT NULL,
+                    proveedor TEXT NOT NULL DEFAULT '',
+                    direccion TEXT NOT NULL DEFAULT '',
+                    contacto TEXT NOT NULL DEFAULT '',
+                    correo_contacto TEXT NOT NULL DEFAULT '',
+                    fono_fax_contacto TEXT NOT NULL DEFAULT '',
+                    observacion TEXT NOT NULL DEFAULT ''
+                );
+
+                CREATE TABLE IF NOT EXISTS detalle_cotizacion (
+                    id_cotizacion INTEGER NOT NULL REFERENCES cotizaciones(id_cotizacion) ON DELETE CASCADE,
+                    id_item INTEGER NOT NULL REFERENCES item(id_item),
+                    posicion INTEGER NOT NULL DEFAULT 1,
+                    cod_sap TEXT NOT NULL DEFAULT '',
+                    cod_proveedor TEXT NOT NULL DEFAULT '',
+                    desc_item TEXT NOT NULL DEFAULT '',
+                    cantidad REAL NOT NULL DEFAULT 0,
+                    nombre_anexo TEXT NOT NULL DEFAULT '',
+                    ruta_anexo TEXT NOT NULL DEFAULT '',
+                    PRIMARY KEY (id_cotizacion, id_item)
+                );
+
+                CREATE TABLE IF NOT EXISTS pedidos (
+                    id_pedido TEXT PRIMARY KEY,
+                    planta TEXT NOT NULL,
+                    fecha_pedido TEXT NOT NULL,
+                    estado_pedido TEXT NOT NULL DEFAULT 'estado',
+                    tramite_pedido TEXT NOT NULL DEFAULT 'REPUESTO',
+                    asunto_pedido TEXT NOT NULL DEFAULT '',
+                    moneda_principal TEXT NOT NULL DEFAULT 'EURO',
+                    subtotal REAL NOT NULL DEFAULT 0,
+                    desc_costo_a1 TEXT NOT NULL DEFAULT '',
+                    valor_costo_a1 REAL NOT NULL DEFAULT 0,
+                    desc_costo_a2 TEXT NOT NULL DEFAULT '',
+                    valor_costo_a2 REAL NOT NULL DEFAULT 0,
+                    desc_costo_a3 TEXT NOT NULL DEFAULT '',
+                    valor_costo_a3 REAL NOT NULL DEFAULT 0,
+                    desc_costo_a4 TEXT NOT NULL DEFAULT '',
+                    valor_costo_a4 REAL NOT NULL DEFAULT 0,
+                    total REAL NOT NULL DEFAULT 0,
+                    dkk_usd_observado REAL NOT NULL DEFAULT 0,
+                    usd_euro_observado REAL NOT NULL DEFAULT 0,
+                    usd_clp_observado REAL NOT NULL DEFAULT 0,
+                    total_pesos REAL NOT NULL DEFAULT 0,
+                    id_consulta INTEGER NOT NULL DEFAULT 1,
+                    n_pedido_sap TEXT NOT NULL DEFAULT '',
+                    creado_por TEXT NOT NULL DEFAULT '',
+                    actualizado_en_utc TEXT NOT NULL DEFAULT ''
+                );
+                CREATE INDEX IF NOT EXISTS idx_pedidos_planta_fecha ON pedidos(planta, fecha_pedido DESC);
+
+                CREATE TABLE IF NOT EXISTS detalle_pedido (
+                    id_pedido TEXT NOT NULL REFERENCES pedidos(id_pedido) ON DELETE CASCADE,
+                    id_item INTEGER NOT NULL REFERENCES item(id_item),
+                    posicion INTEGER NOT NULL DEFAULT 1,
+                    cod_sap TEXT NOT NULL DEFAULT '',
+                    cod_proveedor TEXT NOT NULL DEFAULT '',
+                    desc_item TEXT NOT NULL DEFAULT '',
+                    destino_item TEXT NOT NULL DEFAULT '',
+                    proforma TEXT NOT NULL DEFAULT '',
+                    path_proforma TEXT NOT NULL DEFAULT '',
+                    cantidad REAL NOT NULL DEFAULT 0,
+                    costo_item REAL NOT NULL DEFAULT 0,
+                    moneda TEXT NOT NULL DEFAULT 'EURO',
+                    estado_recepcion TEXT NOT NULL DEFAULT 'Pendiente',
+                    fecha_recepcion TEXT NOT NULL DEFAULT '',
+                    PRIMARY KEY (id_pedido, id_item, posicion)
+                );
+                CREATE INDEX IF NOT EXISTS idx_det_pedido_estado ON detalle_pedido(estado_recepcion, id_item);
+
+                CREATE TABLE IF NOT EXISTS item_recibidos (
+                    id_pedido TEXT NOT NULL,
+                    id_item INTEGER NOT NULL,
+                    n_ingreso INTEGER NOT NULL,
+                    fecha_ingreso TEXT NOT NULL,
+                    cantidad REAL NOT NULL DEFAULT 0,
+                    observacion TEXT NOT NULL DEFAULT '',
+                    usuario TEXT NOT NULL DEFAULT '',
+                    PRIMARY KEY (id_pedido, id_item, n_ingreso)
+                );
+
+                CREATE TABLE IF NOT EXISTS pedido_proforma (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    id_pedido TEXT NOT NULL REFERENCES pedidos(id_pedido) ON DELETE CASCADE,
+                    proforma TEXT NOT NULL DEFAULT '',
+                    path_proforma TEXT NOT NULL DEFAULT ''
+                );
+                """;
+
+            await using (SqliteCommand cmd = conn.CreateCommand())
+            {
+                cmd.CommandText = ddl;
+                await cmd.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
+            }
+
+            await SeedDefaultsAsync(conn, ct).ConfigureAwait(false);
+            _initialized = true;
+        }
+        finally
+        {
+            _initLock.Release();
+        }
+    }
+
+    private static async Task SeedDefaultsAsync(SqliteConnection conn, CancellationToken ct)
+    {
+        await using SqliteTransaction tx = conn.BeginTransaction();
+
+        await ExecuteTxAsync(
+            conn,
+            tx,
+            "INSERT OR IGNORE INTO schema_migrations(version, description, applied_utc) VALUES (1, 'Esquema inicial SQLite WAL v3 Solicitud de Importaciones (.NET 11)', @ts);",
+            ct,
+            ("@ts", DateTime.UtcNow.ToString("O", CultureInfo.InvariantCulture))).ConfigureAwait(false);
+
+        await using (SqliteCommand chkProf = conn.CreateCommand())
+        {
+            chkProf.Transaction = tx;
+            chkProf.CommandText = "SELECT COUNT(*) FROM role_profiles";
+            long profCount = Convert.ToInt64(await chkProf.ExecuteScalarAsync(ct).ConfigureAwait(false), CultureInfo.InvariantCulture);
+            if (profCount == 0)
+            {
+                foreach (PerfilRol prof in DefaultRoleProfiles.GetSeededProfiles())
+                {
+                    await ExecuteTxAsync(
+                        conn,
+                        tx,
+                        "INSERT INTO role_profiles(id, nombre, descripcion, es_sistema, permisos_json) VALUES(@id, @nom, @desc, @sys, @perm);",
+                        ct,
+                        ("@id", prof.Id),
+                        ("@nom", prof.Nombre),
+                        ("@desc", prof.Descripcion),
+                        ("@sys", prof.EsSistema ? 1 : 0),
+                        ("@perm", JsonSerializer.Serialize(prof.Permisos))).ConfigureAwait(false);
+                }
+            }
+        }
+
+        await using (SqliteCommand chkAdmin = conn.CreateCommand())
+        {
+            chkAdmin.Transaction = tx;
+            chkAdmin.CommandText = "SELECT COUNT(*) FROM usuarios WHERE LOWER(nombre_usuario) = 'barriagada'";
+            long adminCount = Convert.ToInt64(await chkAdmin.ExecuteScalarAsync(ct).ConfigureAwait(false), CultureInfo.InvariantCulture);
+            if (adminCount == 0)
+            {
+                (string hash, string salt) = PasswordSecurity.HashPassword("Cambias0");
+                await ExecuteTxAsync(
+                    conn,
+                    tx,
+                    """
+                    INSERT INTO usuarios(nombre_usuario, nombre_completo, perfil_id, password_hash, password_salt, activo, debe_cambiar_clave, intentos_fallidos, creado_en_utc)
+                    VALUES('barriagada', 'Boris Arriagada (Administrador)', 1, @h, @s, 1, 0, 0, @ts);
+                    """,
+                    ct,
+                    ("@h", hash),
+                    ("@s", salt),
+                    ("@ts", DateTime.UtcNow.ToString("O", CultureInfo.InvariantCulture))).ConfigureAwait(false);
+            }
+        }
+
+        await ExecuteTxAsync(
+            conn,
+            tx,
+            """
+            INSERT OR IGNORE INTO plantas_config(planta, nombre_planta, gerente_planta, cargo_gerente, subgerente_mantencion, cargo_subgerente, destinatario_para, destinatario_cc)
+            VALUES
+            ('PE', 'Planta Polietileno', 'Roberto Jahr', 'Gerente de Planta Polietileno', 'Arturo Romero', 'Sub-Gerente de Mantención', 'Catalina Nieto', ''),
+            ('TE', 'Planta Té', 'Rubén Urrejola', 'Gerente de Planta Té', 'Arturo Romero', 'Sub-Gerente de Mantención', 'Catalina Nieto', '');
+            """,
+            ct).ConfigureAwait(false);
+
+        await tx.CommitAsync(ct).ConfigureAwait(false);
+    }
+
+    public async Task<string> GetJournalModeAsync(CancellationToken ct = default)
+    {
+        await using SqliteConnection conn = await OpenConnectionAsync(ct).ConfigureAwait(false);
+        await using SqliteCommand cmd = conn.CreateCommand();
+        cmd.CommandText = "PRAGMA journal_mode;";
+        object? res = await cmd.ExecuteScalarAsync(ct).ConfigureAwait(false);
+        return Convert.ToString(res, CultureInfo.InvariantCulture) ?? string.Empty;
+    }
+
+    public async Task<string> QuickCheckAsync(CancellationToken ct = default)
+    {
+        await using SqliteConnection conn = await OpenConnectionAsync(ct).ConfigureAwait(false);
+        await using SqliteCommand cmd = conn.CreateCommand();
+        cmd.CommandText = "PRAGMA quick_check;";
+        object? res = await cmd.ExecuteScalarAsync(ct).ConfigureAwait(false);
+        return Convert.ToString(res, CultureInfo.InvariantCulture) ?? string.Empty;
+    }
+
+    public async Task BackupDatabaseAsync(string destinationPath, CancellationToken ct = default)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(destinationPath);
+        string fullDest = Path.GetFullPath(destinationPath);
+        string? dir = Path.GetDirectoryName(fullDest);
+        if (!string.IsNullOrWhiteSpace(dir))
+        {
+            Directory.CreateDirectory(dir);
+        }
+
+        await using SqliteConnection src = await OpenConnectionAsync(ct).ConfigureAwait(false);
+        await using SqliteConnection dst = new($"Data Source={fullDest}");
+        await dst.OpenAsync(ct).ConfigureAwait(false);
+        src.BackupDatabase(dst);
+    }
+
+    private static async Task ExecuteTxAsync(
+        SqliteConnection conn,
+        SqliteTransaction? tx,
+        string sql,
+        CancellationToken ct,
+        params (string Name, object? Value)[] parameters)
+    {
+        await using SqliteCommand cmd = conn.CreateCommand();
+        cmd.Transaction = tx;
+        cmd.CommandText = sql;
+        foreach ((string name, object? value) in parameters)
+        {
+            cmd.Parameters.AddWithValue(name, value ?? DBNull.Value);
+        }
+
+        await cmd.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
+    }
+
+    private static async Task AddAuditTxAsync(
+        SqliteConnection conn,
+        SqliteTransaction? tx,
+        string usuario,
+        string accion,
+        string entidad,
+        string registroId,
+        string detalle,
+        CancellationToken ct)
+    {
+        await ExecuteTxAsync(
+            conn,
+            tx,
+            "INSERT INTO audit_log(timestamp_utc, usuario, accion, entidad, registro_id, detalle) VALUES(@ts, @u, @a, @e, @r, @d);",
+            ct,
+            ("@ts", DateTime.UtcNow.ToString("O", CultureInfo.InvariantCulture)),
+            ("@u", usuario),
+            ("@a", accion),
+            ("@e", entidad),
+            ("@r", registroId),
+            ("@d", detalle)).ConfigureAwait(false);
+    }
+
+    public void Dispose()
+    {
+        try
+        {
+            using SqliteConnection pool = new(_connectionString);
+            SqliteConnection.ClearPool(pool);
+        }
+        catch
+        {
+            // Liberación segura del pool SQLite
+        }
+
+        _initLock.Dispose();
+    }
+}

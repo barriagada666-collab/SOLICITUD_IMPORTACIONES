@@ -1,0 +1,480 @@
+using System.Reflection;
+using SolicitudImportaciones.Application.Interfaces;
+using SolicitudImportaciones.Application.Services;
+using SolicitudImportaciones.Desktop.Controls;
+using SolicitudImportaciones.Desktop.Helpers;
+using SolicitudImportaciones.Desktop.Theme;
+using SolicitudImportaciones.Domain.Entities;
+using SolicitudImportaciones.Domain.Enums;
+
+namespace SolicitudImportaciones.Desktop.Forms;
+
+/// <summary>Ventana principal corporativa con navegación lateral de 8 módulos, RBAC y SQLite WAL v3.</summary>
+public sealed class MainForm : Form, INavigationBridge
+{
+    private readonly ImportacionesAppService _app;
+    private readonly AuthSessionService _session;
+    private readonly IAppSettingsStore _settingsStore;
+    private readonly AppSettings _settings;
+    private readonly Func<string, Task> _onDatabasePathChanged;
+    private readonly ToolTip _tip = new();
+
+    private readonly Panel _contentHost;
+    private readonly Panel _sidebarPanel;
+    private readonly List<(Button Button, int Index, PermisoSistema RequiredPerm, IconKind Icon)> _navEntries = [];
+    private readonly TabControlBase[] _modules;
+
+    private readonly Label _lblWalBadge;
+    private readonly Label _lblUserBadge;
+    private readonly Label _lblStatus;
+    private readonly Label _lblModeBadge;
+    private readonly Button _btnChangePwd;
+    private readonly Button _btnDbConfig;
+    private readonly Button _btnAbout;
+    private readonly Button _btnLogout;
+
+    private int _activeIndex = -1;
+
+    public bool LogoutRequested { get; private set; }
+    public int ActiveModuleIndex => _activeIndex;
+    public IReadOnlyList<TabControlBase> Modules => _modules;
+
+    public MainForm(
+        ImportacionesAppService app,
+        AuthSessionService session,
+        IAppSettingsStore settingsStore,
+        AppSettings settings,
+        string initialWalMode,
+        Func<string, Task> onDatabasePathChanged)
+    {
+        _app = app;
+        _session = session;
+        _settingsStore = settingsStore;
+        _settings = settings;
+        _onDatabasePathChanged = onDatabasePathChanged;
+
+        string ver = Assembly.GetExecutingAssembly().GetName().Version?.ToString(3) ?? "1.0.0";
+        Text = $"Solicitud de Importaciones v{ver} — Cambiaso Hnos. S.A.C. (.NET 11)";
+        StartPosition = FormStartPosition.CenterScreen;
+        MinimumSize = new Size(1180, 740);
+        Size = new Size(1380, 860);
+        BackColor = AppTheme.CanvasLight;
+        Icon = AppTheme.LoadAppIcon();
+        KeyPreview = true;
+        DoubleBuffered = true;
+
+        // 1. Header corporativo superior
+        Panel header = new()
+        {
+            Dock = DockStyle.Top,
+            Height = 60,
+            BackColor = AppTheme.HeaderDark,
+            Padding = new Padding(14, 8, 14, 8)
+        };
+
+        PictureBox wordmark = new()
+        {
+            Dock = DockStyle.Left,
+            Width = 148,
+            SizeMode = PictureBoxSizeMode.Zoom,
+            Image = AppTheme.LoadEmbeddedImage("cambiaso_wordmark.png")
+        };
+
+        Label lblAppHeader = new()
+        {
+            Dock = DockStyle.Left,
+            Width = 250,
+            Text = $"  SOLICITUD DE IMPORTACIONES\n  v{ver} · SAP P020 / PE / TE",
+            Font = AppTheme.FontSmallBold,
+            ForeColor = Color.FromArgb(226, 232, 240),
+            TextAlign = ContentAlignment.MiddleLeft
+        };
+
+        FlowLayoutPanel headerRight = new()
+        {
+            Dock = DockStyle.Right,
+            AutoSize = true,
+            WrapContents = false,
+            Padding = new Padding(0, 4, 0, 0)
+        };
+
+        _lblWalBadge = new Label
+        {
+            Text = $"SQLite {initialWalMode.ToUpperInvariant()} v3",
+            Font = AppTheme.FontSmallBold,
+            ForeColor = Color.FromArgb(110, 231, 183),
+            BackColor = Color.FromArgb(6, 78, 59),
+            AutoSize = true,
+            Padding = new Padding(8, 6, 8, 6),
+            Margin = new Padding(0, 4, 8, 0)
+        };
+
+        _lblUserBadge = new Label
+        {
+            Text = FormatUserBadge(),
+            Font = AppTheme.FontSmallBold,
+            ForeColor = AppTheme.AccentGold,
+            AutoSize = true,
+            Padding = new Padding(6, 6, 10, 6),
+            Margin = new Padding(0, 4, 6, 0)
+        };
+
+        _btnChangePwd = AppTheme.CreateButton("Clave", IconKind.Key, ButtonVariant.GhostDark, (_, _) => OpenChangePassword(), "Cambiar contraseña de usuario actual", _tip, height: 32);
+        _btnDbConfig = AppTheme.CreateButton("Base SQLite", IconKind.Database, ButtonVariant.GhostDark, (_, _) => RunSafeHost(OpenDbConfigAsync), "Configurar ruta SQLite WAL v3 y respaldos", _tip, height: 32);
+        _btnAbout = AppTheme.CreateButton("Acerca de", IconKind.Info, ButtonVariant.GhostDark, (_, _) => OpenAbout(), "Versión, entorno .NET 11 y estado de BD", _tip, height: 32);
+        _btnLogout = AppTheme.CreateButton("Salir", IconKind.Logout, ButtonVariant.Danger, (_, _) => PerformLogout(), "Cerrar sesión actual y volver al inicio", _tip, height: 32);
+
+        headerRight.Controls.AddRange([_lblWalBadge, _lblUserBadge, _btnChangePwd, _btnDbConfig, _btnAbout, _btnLogout]);
+        header.Controls.Add(headerRight);
+        header.Controls.Add(lblAppHeader);
+        header.Controls.Add(wordmark);
+
+        // 2. Barra lateral de navegación (8 módulos)
+        _sidebarPanel = new Panel
+        {
+            Dock = DockStyle.Left,
+            Width = 232,
+            BackColor = AppTheme.SidebarDark,
+            Padding = new Padding(10, 14, 10, 12)
+        };
+
+        Label lblNavHeader = new()
+        {
+            Text = "MÓDULOS DEL SISTEMA",
+            Font = AppTheme.FontSmallBold,
+            ForeColor = AppTheme.AccentGold,
+            Dock = DockStyle.Top,
+            Height = 26,
+            TextAlign = ContentAlignment.MiddleLeft
+        };
+        _sidebarPanel.Controls.Add(lblNavHeader);
+
+        // 3. Contenedor de módulos
+        _contentHost = new Panel
+        {
+            Dock = DockStyle.Fill,
+            BackColor = AppTheme.CanvasLight
+        };
+
+        _modules =
+        [
+            new DashboardTab(_app, _session, this),
+            new ConsultaSapTab(_app, _session, _settings, this),
+            new CotizacionesTab(_app, _session, this),
+            new PedidosTab(_app, _session),
+            new RecepcionesTab(_app, _session, _settings),
+            new CatalogosTab(_app, _session),
+            new MigracionMdbTab(_app, _session, _settingsStore, _settings),
+            new SeguridadAuditoriaTab(_app, _session, _settings)
+        ];
+
+        for (int i = 0; i < _modules.Length; i++)
+        {
+            int tabIdx = i;
+            _modules[i].Visible = false;
+            _modules[i].StatusChanged += msg => SetStatus(msg);
+            _contentHost.Controls.Add(_modules[i]);
+            _ = tabIdx;
+        }
+
+        (int Index, string Title, IconKind Icon, PermisoSistema Perm, string Tip)[] navSpecs =
+        [
+            (0, "Dashboard Ejecutivo", IconKind.Dashboard, PermisoSistema.VerDashboard, "KPIs y resumen general (Ctrl+1)"),
+            (1, "Consulta SAP P020", IconKind.Search, PermisoSistema.ConsultarStockSap, "Stock crítico SAP, grupos y pendientes (Ctrl+2)"),
+            (2, "Cotizaciones", IconKind.Quote, PermisoSistema.ConsultarStockSap, "Solicitudes de cotización a proveedores (Ctrl+3)"),
+            (3, "Solicitudes PE / TE", IconKind.Order, PermisoSistema.ConsultarStockSap, "Emisión, edición y cálculo de pedidos (Ctrl+4)"),
+            (4, "Recepción Bodega", IconKind.Package, PermisoSistema.ConsultarStockSap, "Ingresos parciales y N° Pedido SAP (Ctrl+5)"),
+            (5, "Catálogos y Plantas", IconKind.Catalog, PermisoSistema.ConsultarStockSap, "Repuestos, grupos, destinos y firmantes (Ctrl+6)"),
+            (6, "Migración Access", IconKind.Database, PermisoSistema.MigrarBaseDatos, "Auditoría y migración desde BDPañol.mdb (Ctrl+7)"),
+            (7, "Seguridad y Auditoría", IconKind.Shield, PermisoSistema.AdministrarSeguridad, "Usuarios, perfiles RBAC y bitácora (Ctrl+8)")
+        ];
+
+        // Se agregan en orden inverso para DockStyle.Top ordenado de arriba hacia abajo
+        for (int i = navSpecs.Length - 1; i >= 0; i--)
+        {
+            var spec = navSpecs[i];
+            Button btn = CreateNavButton(spec.Index, spec.Title, spec.Icon, spec.Tip);
+            _sidebarPanel.Controls.Add(btn);
+            _navEntries.Add((btn, spec.Index, spec.Perm, spec.Icon));
+        }
+
+        _navEntries.Reverse();
+        lblNavHeader.SendToBack();
+
+        // 4. Barra de estado inferior
+        Panel statusStrip = new()
+        {
+            Dock = DockStyle.Bottom,
+            Height = 28,
+            BackColor = Color.FromArgb(226, 232, 240),
+            Padding = new Padding(12, 0, 12, 0)
+        };
+        _lblStatus = new Label
+        {
+            Dock = DockStyle.Fill,
+            Text = "Sistema listo.",
+            Font = AppTheme.FontSmall,
+            ForeColor = AppTheme.TextPrimary,
+            TextAlign = ContentAlignment.MiddleLeft
+        };
+        _lblModeBadge = new Label
+        {
+            Dock = DockStyle.Right,
+            Width = 340,
+            Text = $"{(_settingsStore.IsPortableMode ? "MODO PORTABLE" : "MODO INSTALADO")} | {Path.GetFileName(_settings.DatabasePath)}",
+            Font = AppTheme.FontSmallBold,
+            ForeColor = AppTheme.SidebarDark,
+            TextAlign = ContentAlignment.MiddleRight
+        };
+        statusStrip.Controls.Add(_lblStatus);
+        statusStrip.Controls.Add(_lblModeBadge);
+
+        Controls.Add(_contentHost);
+        Controls.Add(_sidebarPanel);
+        Controls.Add(statusStrip);
+        Controls.Add(header);
+
+        KeyDown += OnMainKeyDown;
+        Load += (_, _) => RunSafeHost(InitializeUiAsync);
+    }
+
+    public void NavigateTo(int tabIndex)
+    {
+        RunSafeHost(() => SelectModuleAsync(tabIndex));
+    }
+
+    public async Task<bool> SelectModuleAsync(int tabIndex)
+    {
+        if (tabIndex < 0 || tabIndex >= _modules.Length)
+        {
+            return false;
+        }
+
+        var entry = _navEntries[tabIndex];
+        if (!_session.HasPermission(entry.RequiredPerm))
+        {
+            SetStatus($"Acceso restringido RBAC ({_session.CurrentUser?.NombrePerfil}): requiere {entry.RequiredPerm} para '{entry.Button.Text.Trim()}'.");
+            return false;
+        }
+
+        _activeIndex = tabIndex;
+        for (int i = 0; i < _modules.Length; i++)
+        {
+            _modules[i].Visible = i == tabIndex;
+        }
+
+        UpdateNavVisualStates();
+        await _modules[tabIndex].ActivateAsync();
+        return true;
+    }
+
+    public void SendItemsToQuote(IReadOnlyList<ItemConsultaStock> items)
+    {
+        if (_modules[2] is CotizacionesTab cotTab)
+        {
+            RunSafeHost(async () =>
+            {
+                await SelectModuleAsync(2);
+                cotTab.AppendItemsFromSap(items);
+            });
+        }
+    }
+
+    public void SendItemsToNewOrder(IReadOnlyList<ItemConsultaStock> items, string? proveedor = null)
+    {
+        if (_modules[3] is PedidosTab pedTab)
+        {
+            RunSafeHost(async () =>
+            {
+                await SelectModuleAsync(3);
+                pedTab.AppendItems(items, switchToNew: true, proveedor);
+            });
+        }
+    }
+
+    public void SendItemsToModifyOrder(IReadOnlyList<ItemConsultaStock> items)
+    {
+        if (_modules[3] is PedidosTab pedTab)
+        {
+            RunSafeHost(async () =>
+            {
+                await SelectModuleAsync(3);
+                pedTab.AppendItems(items, switchToNew: false, proveedor: null);
+            });
+        }
+    }
+
+    public void OpenReceptionForOrder(string idPedido)
+    {
+        if (_modules[4] is RecepcionesTab recTab)
+        {
+            RunSafeHost(async () =>
+            {
+                await SelectModuleAsync(4);
+                await recTab.OpenOrderAsync(idPedido);
+            });
+        }
+    }
+
+    private Button CreateNavButton(int index, string title, IconKind icon, string tooltip)
+    {
+        Button btn = new()
+        {
+            Dock = DockStyle.Top,
+            Height = 42,
+            Text = "  " + title,
+            Image = IconFactory.GetIcon(icon, Color.FromArgb(203, 213, 225), 18),
+            ImageAlign = ContentAlignment.MiddleLeft,
+            TextAlign = ContentAlignment.MiddleLeft,
+            TextImageRelation = TextImageRelation.ImageBeforeText,
+            FlatStyle = FlatStyle.Flat,
+            BackColor = AppTheme.SidebarDark,
+            ForeColor = Color.FromArgb(226, 232, 240),
+            Font = AppTheme.FontBodyBold,
+            Cursor = Cursors.Hand,
+            Padding = new Padding(8, 0, 6, 0),
+            Margin = new Padding(0, 2, 0, 2)
+        };
+        btn.FlatAppearance.BorderSize = 0;
+        btn.FlatAppearance.MouseOverBackColor = AppTheme.AccentBlue;
+        btn.Click += (_, _) => NavigateTo(index);
+        _tip.SetToolTip(btn, tooltip);
+        return btn;
+    }
+
+    private async Task InitializeUiAsync()
+    {
+        ApplyRbacNavigationState();
+        await SelectModuleAsync(0);
+    }
+
+    private void ApplyRbacNavigationState()
+    {
+        _btnDbConfig.Enabled = _session.HasPermission(PermisoSistema.ConfigurarSistema);
+        foreach (var entry in _navEntries)
+        {
+            bool allowed = _session.HasPermission(entry.RequiredPerm);
+            entry.Button.Enabled = allowed;
+            entry.Button.ForeColor = allowed ? Color.FromArgb(226, 232, 240) : Color.FromArgb(100, 116, 139);
+        }
+
+        UpdateNavVisualStates();
+    }
+
+    private void UpdateNavVisualStates()
+    {
+        foreach (var entry in _navEntries)
+        {
+            bool isActive = entry.Index == _activeIndex;
+            bool allowed = entry.Button.Enabled;
+            Color fg = !allowed
+                ? Color.FromArgb(100, 116, 139)
+                : isActive ? Color.White : Color.FromArgb(226, 232, 240);
+
+            entry.Button.BackColor = isActive ? AppTheme.AccentCyan : AppTheme.SidebarDark;
+            entry.Button.ForeColor = fg;
+            entry.Button.Image = IconFactory.GetIcon(entry.Icon, fg, 18);
+        }
+    }
+
+    private string FormatUserBadge()
+    {
+        string nombre = _session.CurrentUser?.NombreCompleto ?? _session.CurrentUsername;
+        string perfil = _session.CurrentUser?.NombrePerfil ?? "Sin perfil";
+        return nombre.Contains(perfil, StringComparison.OrdinalIgnoreCase)
+            ? nombre
+            : $"{nombre} · {perfil}";
+    }
+
+    private void SetStatus(string msg)
+    {
+        if (InvokeRequired)
+        {
+            Invoke(() => SetStatus(msg));
+            return;
+        }
+
+        _lblStatus.Text = msg;
+    }
+
+    private void OnMainKeyDown(object? sender, KeyEventArgs e)
+    {
+        if (e.KeyCode == Keys.F5 && _activeIndex >= 0)
+        {
+            e.SuppressKeyPress = true;
+            RunSafeHost(() => _modules[_activeIndex].ActivateAsync());
+            return;
+        }
+
+        if (e.Control && e.KeyCode >= Keys.D1 && e.KeyCode <= Keys.D8)
+        {
+            e.SuppressKeyPress = true;
+            int idx = e.KeyCode - Keys.D1;
+            NavigateTo(idx);
+        }
+    }
+
+    private void OpenChangePassword()
+    {
+        using ChangePasswordDialog dlg = new(_session, forced: false);
+        dlg.ShowDialog(this);
+    }
+
+    private async Task OpenDbConfigAsync()
+    {
+        string prevPath = _settings.DatabasePath;
+        using ConfiguracionDbDialog dlg = new(_settingsStore, _settings, _app, _onDatabasePathChanged);
+        if (dlg.ShowDialog(this) == DialogResult.OK && !string.Equals(prevPath, _settings.DatabasePath, StringComparison.OrdinalIgnoreCase))
+        {
+            string wal = await _app.GetJournalModeAsync();
+            _lblWalBadge.Text = $"SQLite {wal.ToUpperInvariant()} v3";
+            _lblModeBadge.Text = $"{(_settingsStore.IsPortableMode ? "MODO PORTABLE" : "MODO INSTALADO")} | {Path.GetFileName(_settings.DatabasePath)}";
+            SetStatus("Ruta de base de datos actualizada. Inicie sesión nuevamente si cambió de archivo.");
+        }
+    }
+
+    private void OpenAbout()
+    {
+        RunSafeHost(async () =>
+        {
+            string wal = await _app.GetJournalModeAsync();
+            using AboutDialog dlg = new(_settingsStore, _settings, wal);
+            dlg.ShowDialog(this);
+        });
+    }
+
+    private void PerformLogout()
+    {
+        LogoutRequested = true;
+        _session.Logout();
+        Close();
+    }
+
+    private void RunSafeHost(Func<Task> action)
+    {
+        _ = RunSafeHostInternalAsync(action);
+    }
+
+    private async Task RunSafeHostInternalAsync(Func<Task> action)
+    {
+        try
+        {
+            await action();
+        }
+        catch (Exception ex)
+        {
+            SetStatus($"Error: {ex.Message}");
+            MessageBox.Show(this, ex.Message, "Solicitud de Importaciones", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+        }
+    }
+
+    protected override void Dispose(bool disposing)
+    {
+        if (disposing)
+        {
+            _tip.Dispose();
+        }
+
+        base.Dispose(disposing);
+    }
+}

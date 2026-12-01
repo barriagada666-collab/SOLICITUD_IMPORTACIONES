@@ -1,0 +1,65 @@
+# Arquitectura de Software y Diseño Técnico
+
+## 1. Visión General (Clean Architecture / Capas)
+
+La solución **Solicitud de Importaciones** (`SolicitudImportaciones.sln`) adopta una arquitectura limpia en **.NET 11 (`net11.0` / `net11.0-windows`)**:
+
+```mermaid
+flowchart TB
+    UI["SolicitudImportaciones.Desktop<br/>WinForms PerMonitorV2 · 8 Módulos · GDI+ Icons"]
+    APP["SolicitudImportaciones.Application<br/>Casos de Uso · RBAC · PBKDF2-SHA256 · Contratos"]
+    INF["SolicitudImportaciones.Infrastructure<br/>SQLite WAL v3 · OLE DB 32-bit Bridge · ExcelDataReader · ClosedXML · iTextSharp"]
+    DOM["SolicitudImportaciones.Domain<br/>Entidades · Enums · Reglas Financieras · Normalización Legacy"]
+
+    UI --> APP
+    UI --> INF
+    INF --> APP
+    APP --> DOM
+    INF --> DOM
+```
+
+### Proyectos de la Solución
+
+| Proyecto | TargetFramework | Responsabilidad Principal |
+| :--- | :--- | :--- |
+| `SolicitudImportaciones.Domain` | `net11.0` | Entidades (`RepuestoItem`, `PedidoImportacion`, `Cotizacion`, `Usuario`, `PerfilRol`), `ImportacionCalculator`, `DomainNormalizer`. Cero dependencias externas. |
+| `SolicitudImportaciones.Application` | `net11.0` | `ImportacionesAppService`, `AuthSessionService`, `PasswordSecurity`, `DefaultRoleProfiles`, `SettingsDiagnosticsService`, interfaces de repositorio y exportadores. |
+| `SolicitudImportaciones.Infrastructure` | `net11.0` | `SqliteImportacionesRepository` (WAL v3), `MdbMigrationService`, `SapStockExcelReader`, `ClosedXmlExportService` (Excel + PDF), `AppSettingsStore`, `AppLogger`. |
+| `SolicitudImportaciones.Desktop` | `net11.0-windows` | Shell MDI moderno (`MainForm`), `INavigationBridge`, `IconFactory`, 8 `TabControlBase` y 11 diálogos modales especializados. |
+| `SolicitudImportaciones.Tests` | `net11.0-windows` | Pruebas Unitarias, Integración, Funcionales, Estrés WAL, Auditoría UI (WinForms STA) y RBAC. |
+
+---
+
+## 2. Esquema SQLite WAL v3 y Modo Dual (Instalado / Portable)
+
+- **Configuración WAL aplicada en cada conexión:**
+  ```sql
+  PRAGMA journal_mode = WAL;
+  PRAGMA synchronous = NORMAL;
+  PRAGMA foreign_keys = ON;
+  PRAGMA busy_timeout = 8000;
+  ```
+- **Respaldo en línea sin cierre:** `SqliteConnection.BackupDatabase(...)` disponible en el diálogo **Configuración de Base de Datos**.
+- **Detección automática de entorno (`AppSettingsStore`):**
+  - Si existe `portable.flag` junto a `SolicitudImportaciones.exe`, almacena configuración (`Config\appsettings.json`), base (`Data\solicitud_importaciones.db`) y bitácoras (`Logs\`) de forma autónoma junto al ejecutable.
+  - En instalación estándar (Inno Setup 7), almacena datos locales en `%LocalAppData%\Cambiaso\SolicitudImportaciones\` permitiendo además apuntar hacia rutas compartidas UNC si la operación lo requiere.
+
+---
+
+## 3. Seguridad y Control de Acceso Basado en Roles (RBAC)
+
+- **Almacenamiento de credenciales:** PBKDF2-HMAC-SHA256 con sal aleatoria criptográfica de 128 bits y `100.000` iteraciones (`CryptographicOperations.FixedTimeEquals`).
+- **Bloqueo ante fuerza bruta:** Tras `5` intentos fallidos consecutivos, la cuenta se bloquea automáticamente durante `30` segundos registrando cada evento en `audit_log`.
+- **Matriz de 4 Perfiles Preconfigurados y 13 Permisos (`PermisoSistema`):**
+  1. **Administrador:** Acceso total a los 8 módulos, migración Access, respaldos y administración RBAC.
+  2. **Planificador Compras:** Gestión de consultas SAP P020, catálogo de repuestos, cotizaciones, generación y edición de solicitudes PE/TE.
+  3. **Bodega / Recepción:** Consulta de stock y órdenes + asignación de N° Pedido SAP + registro de ingresos parciales/totales en bodega.
+  4. **Consulta / Visor:** Acceso de solo lectura al Dashboard, consulta de stock SAP, cotizaciones y solicitudes con bloqueo de escritura.
+
+---
+
+## 4. Pipeline Zero-Dependencias (Importación y Exportación)
+
+- **Lectura SAP P020 (`SapStockExcelReader`):** Utiliza `ExcelDataReader 3.8.0` con soporte `.xls` binario BIFF8, `.xlsx` OpenXML y `.csv`, identificando cabeceras tanto del formato histórico P020 (`Sel / Código / Material / Stk.Min / Stk.Máx / Stk.Libre`) como tablas SAP ALV (`Material / Texto breve / Libre util.`).
+- **Exportación Excel (`.xlsx`):** Generada directamente mediante `ClosedXML 0.105.0` reproduciendo fielmente las plantillas corporativas **Planta PE**, **Planta TE**, **Cotización**, **Stock Pendiente**, **Recepción Bodega** y **Auditoría**.
+- **Exportación PDF:** Generada directamente mediante `iTextSharp.LGPLv2.Core 3.8.8` con identidad **Cambiaso Hnos. S.A.C.** sin impresoras PDF ni automatización COM de Excel.

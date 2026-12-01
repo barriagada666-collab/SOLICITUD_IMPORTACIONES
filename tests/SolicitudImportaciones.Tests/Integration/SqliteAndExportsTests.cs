@@ -1,0 +1,289 @@
+using ClosedXML.Excel;
+using SolicitudImportaciones.Domain.Entities;
+using SolicitudImportaciones.Domain.Enums;
+using SolicitudImportaciones.Tests.Helpers;
+using Xunit;
+
+namespace SolicitudImportaciones.Tests.Integration;
+
+public sealed class SqliteAndExportsTests
+{
+    [Fact]
+    public async Task SqliteWalCrudPedidosRecepcionesYBackupFuncionan()
+    {
+        using TestAppContext ctx = await TestAppContext.CreateAsync();
+
+        string wal = await ctx.App.GetJournalModeAsync();
+        Assert.Equal("wal", wal.ToLowerInvariant());
+        Assert.Equal("ok", await ctx.App.QuickCheckAsync());
+
+        // Crear repuesto y grupo
+        RepuestoItem item = await ctx.App.SaveItemAsync(new RepuestoItem
+        {
+            CodSap = "100200300",
+            CodProveedor = "SKF-6205-2Z",
+            Descripcion = "RODAMIENTO RIGIDO DE BOLAS",
+            DiasStockUnidad = 2.5m,
+            DiasEntrega = 30m,
+            Prioridad = 1
+        });
+        Assert.True(item.IdItem > 0);
+
+        GrupoItem grupo = await ctx.App.SaveGrupoAsync(new GrupoItem { Nombre = "EMPAQUE LEMO" });
+        await ctx.App.AssignItemsToGrupoAsync(grupo.IdGrupo, [item.IdItem]);
+
+        // Destino y costo
+        DestinoItem dest = await ctx.App.SaveDestinoAsync(new DestinoItem { Nombre = "ENVASADORA IMA C2000" });
+        await ctx.App.AssignDestinoToItemAsync(item.IdItem, dest.IdDestino);
+        await ctx.App.AddCostoItemAsync(new CostoItem
+        {
+            IdItem = item.IdItem,
+            CodSap = item.CodSap,
+            Fecha = DateOnly.FromDateTime(DateTime.Today),
+            Moneda = MonedaCodigo.EURO,
+            CostoUnitario = 18.75m
+        });
+
+        // Crear pedido Planta PE
+        string nextPe = await ctx.App.GetNextPedidoIdAsync(PlantaCodigo.PE);
+        PedidoImportacion pedido = new()
+        {
+            IdPedido = nextPe,
+            Planta = PlantaCodigo.PE,
+            FechaPedido = DateOnly.FromDateTime(DateTime.Today),
+            Tramite = TipoTramite.InstalacionInmediataUrgente,
+            AsuntoProveedor = "IMA S.P.A.",
+            ValorCostoA1 = 50m,
+            DescCostoA1 = "FLETE AÉREO",
+            TasaClp = 1020m,
+            Detalles =
+            [
+                new DetallePedido
+                {
+                    IdItem = item.IdItem,
+                    Posicion = 1,
+                    CodSap = item.CodSap,
+                    CodProveedor = item.CodProveedor,
+                    Descripcion = item.Descripcion,
+                    Destino = dest.Nombre,
+                    Cantidad = 10m,
+                    CostoUnitario = 18.75m,
+                    Moneda = MonedaCodigo.EURO
+                }
+            ]
+        };
+
+        PedidoImportacion saved = await ctx.App.SavePedidoAsync(pedido, esNuevo: true);
+        Assert.Equal(187.50m, saved.Subtotal);
+        Assert.Equal(237.50m, saved.Total);
+        Assert.Equal(242250.00m, saved.TotalPesos);
+
+        // Registrar recepción parcial (4 de 10)
+        await ctx.App.RegisterRecepcionAsync(new RecepcionItem
+        {
+            IdPedido = saved.IdPedido,
+            IdItem = item.IdItem,
+            FechaIngreso = DateOnly.FromDateTime(DateTime.Today),
+            Cantidad = 4m,
+            Observacion = "GUIA PARCIAL 1"
+        });
+
+        PedidoImportacion? reloaded = await ctx.App.GetPedidoCompletoAsync(saved.IdPedido);
+        Assert.NotNull(reloaded);
+        Assert.Equal(EstadoRecepcion.Parcial, reloaded.Detalles[0].EstadoRecepcion);
+        Assert.Equal(4m, reloaded.Detalles[0].CantidadRecibida);
+
+        // No debe permitir eliminar físicamente un pedido que ya tiene recepciones en bodega
+        await Assert.ThrowsAsync<InvalidOperationException>(() => ctx.App.DeletePedidoControladoAsync(saved.IdPedido));
+
+        // Completar recepción (6 de 10 -> 10 total)
+        await ctx.App.RegisterRecepcionAsync(new RecepcionItem
+        {
+            IdPedido = saved.IdPedido,
+            IdItem = item.IdItem,
+            FechaIngreso = DateOnly.FromDateTime(DateTime.Today),
+            Cantidad = 6m,
+            Observacion = "SALDO FINAL"
+        });
+
+        PedidoImportacion? completed = await ctx.App.GetPedidoCompletoAsync(saved.IdPedido);
+        Assert.NotNull(completed);
+        Assert.Equal(EstadoRecepcion.Recibido, completed.Detalles[0].EstadoRecepcion);
+        Assert.Equal(10m, completed.Detalles[0].CantidadRecibida);
+
+        // Backup online SQLite WAL
+        string backupPath = Path.Combine(ctx.TempDirectory, "backup_wal.db");
+        await ctx.App.BackupDatabaseAsync(backupPath);
+        Assert.True(File.Exists(backupPath));
+        Assert.True(new FileInfo(backupPath).Length > 0);
+    }
+
+    [Fact]
+    public async Task SapExcelReaderYExportacionesExcelPdfGeneranArchivosValidos()
+    {
+        using TestAppContext ctx = await TestAppContext.CreateAsync();
+
+        // 1. Crear archivo SAP P020 simulado en formato XLSX
+        string sapXlsx = Path.Combine(ctx.TempDirectory, "P020_test.xlsx");
+        using (XLWorkbook wb = new())
+        {
+            IXLWorksheet ws = wb.Worksheets.Add("P020");
+            ws.Cell(1, 2).Value = "Sistema: SAP PRD  Usuario: MQUINTANA";
+            ws.Cell(2, 2).Value = "Fecha: 01.12.2026  Hora: 09:45:00";
+            ws.Cell(4, 1).Value = "Material";
+            ws.Cell(4, 2).Value = "Cod. Prov.";
+            ws.Cell(4, 3).Value = "Texto breve de material";
+            ws.Cell(4, 4).Value = "Stock mín.";
+            ws.Cell(4, 5).Value = "Stock máx.";
+            ws.Cell(4, 6).Value = "Libre util.";
+
+            ws.Cell(5, 1).Value = "10055511";
+            ws.Cell(5, 2).Value = "BOSCH-9981";
+            ws.Cell(5, 3).Value = "SENSOR INDUCTIVO M12";
+            ws.Cell(5, 4).Value = 10;
+            ws.Cell(5, 5).Value = 25;
+            ws.Cell(5, 6).Value = 2;
+
+            ws.Cell(6, 1).Value = "10055512";
+            ws.Cell(6, 2).Value = "FESTO-4402";
+            ws.Cell(6, 3).Value = "VALVULA SOLENOIDE 24VDC";
+            ws.Cell(6, 4).Value = 4;
+            ws.Cell(6, 5).Value = 12;
+            ws.Cell(6, 6).Value = 8;
+
+            wb.SaveAs(sapXlsx);
+        }
+
+        int idConsulta = await ctx.App.ImportSapFileAsync(sapXlsx);
+        Assert.True(idConsulta > 0);
+
+        IReadOnlyList<ItemConsultaStock> criticos = await ctx.App.GetItemsConsultaAsync(idConsulta, soloCriticos: true);
+        Assert.Single(criticos);
+        Assert.Equal("10055511", criticos[0].CodSap);
+
+        // 2. Generar Cotización y Pedido para probar exportadores XLSX y PDF
+        Cotizacion cot = await ctx.App.SaveCotizacionAsync(new Cotizacion
+        {
+            FechaCotizacion = DateOnly.FromDateTime(DateTime.Today),
+            Proveedor = "FESTO CHILE",
+            Contacto = "Carlos Méndez",
+            CorreoContacto = "cmendez@festo.cl",
+            Detalles =
+            [
+                new DetalleCotizacion
+                {
+                    IdItem = criticos[0].IdItem,
+                    Posicion = 1,
+                    CodSap = criticos[0].CodSap,
+                    CodProveedor = criticos[0].CodProveedor,
+                    Descripcion = criticos[0].Descripcion,
+                    Cantidad = 8m
+                }
+            ]
+        });
+
+        string cotXlsx = await ctx.App.ExportCotizacionAsync(cot.IdCotizacion, Path.Combine(ctx.TempDirectory, "cot.xlsx"), asPdf: false);
+        string cotPdf = await ctx.App.ExportCotizacionAsync(cot.IdCotizacion, Path.Combine(ctx.TempDirectory, "cot.pdf"), asPdf: true);
+        AssertValidExcel(cotXlsx);
+        AssertValidPdf(cotPdf);
+
+        PedidoImportacion ped = await ctx.App.SavePedidoAsync(new PedidoImportacion
+        {
+            IdPedido = "PE-2001",
+            Planta = PlantaCodigo.PE,
+            FechaPedido = DateOnly.FromDateTime(DateTime.Today),
+            Tramite = TipoTramite.Repuesto,
+            AsuntoProveedor = "FESTO AG",
+            TasaClp = 950m,
+            Detalles =
+            [
+                new DetallePedido
+                {
+                    IdItem = criticos[0].IdItem,
+                    Posicion = 1,
+                    CodSap = criticos[0].CodSap,
+                    CodProveedor = criticos[0].CodProveedor,
+                    Descripcion = criticos[0].Descripcion,
+                    Destino = "ENVASADORA",
+                    Cantidad = 8m,
+                    CostoUnitario = 45m,
+                    Moneda = MonedaCodigo.USD
+                }
+            ]
+        }, esNuevo: true);
+
+        string pedXlsx = await ctx.App.ExportPedidoAsync(ped.IdPedido, Path.Combine(ctx.TempDirectory, "ped_pe.xlsx"), asPdf: false);
+        string pedPdf = await ctx.App.ExportPedidoAsync(ped.IdPedido, Path.Combine(ctx.TempDirectory, "ped_pe.pdf"), asPdf: true);
+        string recXlsx = await ctx.App.ExportRecepcionAsync(ped.IdPedido, Path.Combine(ctx.TempDirectory, "rec.xlsx"));
+        string pendXlsx = await ctx.App.ExportPendientesAsync(idConsulta, null, "Todos", Path.Combine(ctx.TempDirectory, "pend.xlsx"), asPdf: false);
+        string pendPdf = await ctx.App.ExportPendientesAsync(idConsulta, null, "Todos", Path.Combine(ctx.TempDirectory, "pend.pdf"), asPdf: true);
+        string auditXlsx = await ctx.App.ExportAuditoriaAsync(Path.Combine(ctx.TempDirectory, "audit.xlsx"), null, null, null);
+
+        AssertValidExcel(pedXlsx);
+        AssertValidPdf(pedPdf);
+        AssertValidExcel(recXlsx);
+        AssertValidExcel(pendXlsx);
+        AssertValidPdf(pendPdf);
+        AssertValidExcel(auditXlsx);
+    }
+
+    [Fact]
+    public async Task SapReaderSoportaFormatoHistoricoP020ConMetadatosEnFilasSeparadas()
+    {
+        using TestAppContext ctx = await TestAppContext.CreateAsync();
+        string p020 = Path.Combine(ctx.TempDirectory, "P020_legacy_format.xlsx");
+        using (XLWorkbook wb = new())
+        {
+            IXLWorksheet ws = wb.Worksheets.Add("Sheet1");
+            ws.Cell(1, 2).Value = "SOLICITUD DE PEDIDO AUTOMATICO PAÑOL";
+            ws.Cell(2, 2).Value = "FECHA  : 07.04.2010";
+            ws.Cell(3, 2).Value = "HORA   : 16:40:08";
+            ws.Cell(4, 2).Value = "USUARIO: RARAYA";
+            ws.Cell(6, 2).Value = "Sel";
+            ws.Cell(6, 3).Value = "Código";
+            ws.Cell(6, 4).Value = "Material";
+            ws.Cell(6, 5).Value = "Stk.Min";
+            ws.Cell(6, 6).Value = "Stk.Máx";
+            ws.Cell(6, 7).Value = "Stk.Libre";
+            ws.Cell(6, 8).Value = "Cantidad";
+
+            ws.Cell(8, 3).Value = "ALP0010010";
+            ws.Cell(8, 4).Value = "ALPINA RESORTE TRINQUETE G-0001";
+            ws.Cell(8, 5).Value = 3;
+            ws.Cell(8, 6).Value = 0;
+            ws.Cell(8, 7).Value = 0;
+            ws.Cell(8, 8).Value = 3;
+            wb.SaveAs(p020);
+        }
+
+        int id = await ctx.App.ImportSapFileAsync(p020);
+        IReadOnlyList<ConsultaStockSap> cabeceras = await ctx.App.GetConsultasStockAsync();
+        ConsultaStockSap cab = Assert.Single(cabeceras, c => c.IdConsulta == id);
+        Assert.Equal("RARAYA", cab.UsuarioSap);
+        Assert.Equal(new DateOnly(2010, 4, 7), cab.FechaConsulta);
+
+        IReadOnlyList<ItemConsultaStock> rows = await ctx.App.GetItemsConsultaAsync(id);
+        ItemConsultaStock row = Assert.Single(rows);
+        Assert.Equal("ALP0010010", row.CodSap);
+        Assert.Equal(3m, row.StockMinimo);
+        Assert.Equal(3m, row.CantidadSolicitar);
+    }
+
+    private static void AssertValidExcel(string path)
+    {
+        Assert.True(File.Exists(path));
+        using XLWorkbook wb = new(path);
+        Assert.True(wb.Worksheets.Count >= 1);
+    }
+
+    private static void AssertValidPdf(string path)
+    {
+        Assert.True(File.Exists(path));
+        byte[] bytes = File.ReadAllBytes(path);
+        Assert.True(bytes.Length > 1000);
+        Assert.Equal((byte)'%', bytes[0]);
+        Assert.Equal((byte)'P', bytes[1]);
+        Assert.Equal((byte)'D', bytes[2]);
+        Assert.Equal((byte)'F', bytes[3]);
+    }
+}

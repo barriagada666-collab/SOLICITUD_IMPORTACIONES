@@ -1,0 +1,25 @@
+<Project>
+  <PropertyGroup>
+    <LangVersion>latest</LangVersion>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+    <WarningLevel>9999</WarningLevel>
+    <AnalysisLevel>latest-recommended</AnalysisLevel>
+    <EnforceCodeStyleInBuild>true</EnforceCodeStyleInBuild>
+    <GenerateDocumentationFile>true</GenerateDocumentationFile>
+    <Deterministic>true</Deterministic>
+    <Version>1.0.0</Version>
+    <AssemblyVersion>1.0.0.0</AssemblyVersion>
+    <FileVersion>1.0.0.0</FileVersion>
+    <Product>Solicitud de Importaciones</Product>
+    <Company>Cambiaso Hnos. S.A.C.</Company>
+    <Authors>Boris Arriagada</Authors>
+    <Description>Plataforma corporativa .NET 11 para gestión de solicitudes de importación, stock crítico SAP P020, cotizaciones, recepción en bodega y migración BDPañol Access a SQLite WAL v3.</Description>
+    <Copyright>Copyright © 2026 Cambiaso Hnos. S.A.C.</Copyright>
+    <NeutralLanguage>es-CL</NeutralLanguage>
+  </PropertyGroup>
+  <ItemGroup>
+    <AssemblyMetadata Include="ReleaseDate" Value="01-12-2026" />
+  </ItemGroup>
+</Project>
