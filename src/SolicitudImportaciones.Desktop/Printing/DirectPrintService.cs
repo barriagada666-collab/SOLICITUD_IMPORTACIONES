@@ -45,14 +45,19 @@ public static class DirectPrintService
                 using Font fVal = new("Segoe UI", 8.5f, FontStyle.Regular);
                 using SolidBrush bPetrol = new(AppTheme.SidebarDark);
                 using SolidBrush bTxt = new(AppTheme.TextPrimary);
+                using StringFormat sfTrim = new() { Trimming = StringTrimming.EllipsisCharacter, FormatFlags = StringFormatFlags.NoWrap };
 
-                g.DrawString($"Proveedor / Asunto: {pedido.AsuntoProveedor}", fLbl, bPetrol, bounds.Left, y);
-                g.DrawString($"Trámite: {DomainNormalizer.ToDisplayText(pedido.Tramite)}", fVal, bTxt, bounds.Left + bounds.Width * 0.56f, y);
+                float leftW = bounds.Width * 0.54f;
+                float rightX = bounds.Left + bounds.Width * 0.56f;
+                float rightW = bounds.Width * 0.44f;
+
+                g.DrawString($"Proveedor / Asunto: {pedido.AsuntoProveedor}", fLbl, bPetrol, new RectangleF(bounds.Left, y, leftW, 17f), sfTrim);
+                g.DrawString($"Trámite: {DomainNormalizer.ToDisplayText(pedido.Tramite)}", fVal, bTxt, new RectangleF(rightX, y, rightW, 17f), sfTrim);
                 y += 18f;
 
                 string sapTxt = string.IsNullOrWhiteSpace(pedido.NumeroPedidoSap) ? "Sin asignar" : pedido.NumeroPedidoSap;
-                g.DrawString($"De: {cfg.GerentePlanta} / {cfg.SubGerenteMantencion}   |   Para: {cfg.DestinatarioPara}", fVal, bTxt, bounds.Left, y);
-                g.DrawString($"Pedido SAP: {sapTxt}   |   Estado: {pedido.EstadoPedido}", fVal, bTxt, bounds.Left + bounds.Width * 0.56f, y);
+                g.DrawString($"De: {cfg.GerentePlanta} / {cfg.SubGerenteMantencion}   |   Para: {cfg.DestinatarioPara}", fVal, bTxt, new RectangleF(bounds.Left, y, leftW, 17f), sfTrim);
+                g.DrawString($"Pedido SAP: {sapTxt}   |   Estado: {pedido.EstadoPedido}", fVal, bTxt, new RectangleF(rightX, y, rightW, 17f), sfTrim);
                 y += 22f;
             }
 
@@ -90,7 +95,7 @@ public static class DirectPrintService
                     d.Destino,
                     d.Proforma,
                     d.Descripcion,
-                    d.Cantidad.ToString("0.##", CultureInfo.InvariantCulture),
+                    FormatQty(d.Cantidad),
                     d.CostoUnitario.ToString("N4", ClCulture),
                     d.TotalLinea.ToString("N2", ClCulture),
                     d.Moneda.ToString()
@@ -101,16 +106,47 @@ public static class DirectPrintService
                 lineCursor++;
             }
 
-            // Bloque final de totales y firmas
+            // Verificar espacio para totales + anexos + firmas; saltar de página si queda apretado
+            (string Desc, decimal Val)[] extras =
+            [
+                (pedido.DescCostoA1, pedido.ValorCostoA1),
+                (pedido.DescCostoA2, pedido.ValorCostoA2),
+                (pedido.DescCostoA3, pedido.ValorCostoA3),
+                (pedido.DescCostoA4, pedido.ValorCostoA4)
+            ];
+            int extraCount = extras.Count(x => x.Val != 0m);
+            float neededSummaryHeight = 110f + (extraCount * 16f);
+            if (y + neededSummaryHeight > bounds.Bottom)
+            {
+                e.HasMorePages = true;
+                return;
+            }
+
             y += 10f;
+            using Font fExtra = new("Segoe UI", 8.5f, FontStyle.Regular);
             using Font fTot = new("Segoe UI", 9.5f, FontStyle.Bold);
             using SolidBrush bGreen = new(AppTheme.AccentEmerald);
             using SolidBrush bNavy = new(AppTheme.SidebarDark);
-            g.DrawString($"Sub-Total Detalle: {pedido.MonedaPrincipal} {pedido.Subtotal.ToString("N2", ClCulture)}   |   Sub-Total Pedido: {pedido.MonedaPrincipal} {pedido.Total.ToString("N2", ClCulture)}", fTot, bNavy, bounds.Left, y);
-            y += 18f;
-            g.DrawString($"TOTAL EN PESOS (CLP): $ {pedido.TotalPesos.ToString("N0", ClCulture)} (Tasa CLP: {pedido.TasaClp.ToString("N2", ClCulture)})", fTot, bGreen, bounds.Left, y);
+            using SolidBrush bRed = new(Color.FromArgb(185, 28, 28));
 
-            float signY = Math.Min(bounds.Bottom - 28f, y + 48f);
+            g.DrawString($"Sub-Total Detalle: {pedido.MonedaPrincipal} {pedido.Subtotal.ToString("N2", ClCulture)}", fTot, bNavy, bounds.Left, y);
+            y += 17f;
+            foreach ((string desc, decimal val) in extras)
+            {
+                if (val == 0m) continue;
+                string lbl = string.IsNullOrWhiteSpace(desc) ? "Anexo / Descuento" : desc.TrimEnd(':');
+                g.DrawString($"  • {lbl}: {pedido.MonedaPrincipal} {val.ToString("N2", ClCulture)}", fExtra, val < 0m ? bRed : bNavy, bounds.Left, y);
+                y += 15f;
+            }
+
+            string fxInfo = pedido.TasaClp > 0m ? $"Tasa CLP: {pedido.TasaClp.ToString("N2", ClCulture)}" : string.Empty;
+            if (pedido.TasaDkkLibraUsd > 0m) fxInfo = $"FX Libra/DKK->USD: {pedido.TasaDkkLibraUsd.ToString("N4", ClCulture)}   |   {fxInfo}".TrimEnd(' ', '|');
+            if (pedido.TasaUsdEuro > 0m) fxInfo = $"FX USD->EUR: {pedido.TasaUsdEuro.ToString("N4", ClCulture)}   |   {fxInfo}".TrimEnd(' ', '|');
+            string fxSuffix = string.IsNullOrWhiteSpace(fxInfo) ? string.Empty : $"   ({fxInfo})";
+
+            g.DrawString($"Sub-Total Pedido: {pedido.MonedaPrincipal} {pedido.Total.ToString("N2", ClCulture)}   |   TOTAL EN PESOS (CLP): $ {pedido.TotalPesos.ToString("N0", ClCulture)}{fxSuffix}", fTot, bGreen, bounds.Left, y);
+
+            float signY = Math.Min(bounds.Bottom - 28f, y + 44f);
             using Pen signPen = new(AppTheme.SidebarDark, 1f);
             using Font fSign = new("Segoe UI", 8f);
             float wHalf = bounds.Width * 0.34f;
@@ -173,7 +209,8 @@ public static class DirectPrintService
                 using SolidBrush bTxt = new(AppTheme.TextPrimary);
 
                 g.DrawString($"Proveedor: {cotizacion.Proveedor}", fLbl, bNavy, bounds.Left, y);
-                g.DrawString($"Contacto: {cotizacion.Contacto} ({cotizacion.CorreoContacto})", fVal, bTxt, bounds.Left + bounds.Width * 0.48f, y);
+                string contactoTxt = string.Join(" · ", new[] { cotizacion.Contacto, cotizacion.CorreoContacto }.Where(s => !string.IsNullOrWhiteSpace(s)));
+                g.DrawString(string.IsNullOrWhiteSpace(contactoTxt) ? "Contacto: —" : $"Contacto: {contactoTxt}", fVal, bTxt, bounds.Left + bounds.Width * 0.48f, y);
                 y += 18f;
                 g.DrawString($"Dirección: {cotizacion.Direccion}   |   Fono: {cotizacion.FonoFaxContacto}", fVal, bTxt, bounds.Left, y);
                 g.DrawString($"Obs.: {cotizacion.Observacion}", fVal, bTxt, bounds.Left + bounds.Width * 0.48f, y);
@@ -536,24 +573,32 @@ public static class DirectPrintService
 
     private static float DrawHeader(Graphics g, RectangleF bounds, string title, string subtitle)
     {
-        if (CachedWordmark is not null)
-        {
-            g.DrawImage(CachedWordmark, bounds.Left, bounds.Top, 130f, 44f);
-        }
-
+        const float bannerH = 56f;
+        using SolidBrush bBanner = new(Color.FromArgb(11, 37, 58));
+        using SolidBrush bWhite = new(Color.White);
+        using SolidBrush bSubBlue = new(Color.FromArgb(125, 211, 252));
         using Font fTitle = new("Segoe UI", 13f, FontStyle.Bold);
         using Font fSub = new("Segoe UI", 8.8f, FontStyle.Regular);
-        using SolidBrush bPetrol = new(AppTheme.SidebarDark);
-        using SolidBrush bTeal = new(AppTheme.AccentCyan);
-        using Pen goldPen = new(AppTheme.AccentGold, 2.2f);
+        using Pen goldPen = new(AppTheme.AccentGold, 2.4f);
         using StringFormat sfRight = new() { Alignment = StringAlignment.Far };
 
-        g.DrawString(title, fTitle, bPetrol, bounds.Right, bounds.Top + 2f, sfRight);
-        g.DrawString(subtitle, fSub, bTeal, bounds.Right, bounds.Top + 26f, sfRight);
-        float lineY = bounds.Top + 50f;
+        g.FillRectangle(bBanner, bounds.Left, bounds.Top, bounds.Width, bannerH);
+
+        if (CachedWordmark is not null)
+        {
+            float logoH = 44f;
+            float logoW = CachedWordmark.Width / (float)Math.Max(1, CachedWordmark.Height) * logoH;
+            g.DrawImage(CachedWordmark, bounds.Left + 10f, bounds.Top + ((bannerH - logoH) / 2f), logoW, logoH);
+        }
+
+        g.DrawString(title, fTitle, bWhite, bounds.Right - 10f, bounds.Top + 8f, sfRight);
+        g.DrawString(subtitle, fSub, bSubBlue, bounds.Right - 10f, bounds.Top + 33f, sfRight);
+        float lineY = bounds.Top + bannerH;
         g.DrawLine(goldPen, bounds.Left, lineY, bounds.Right, lineY);
         return lineY + 10f;
     }
+
+    private static string FormatQty(decimal value) => value == decimal.Truncate(value) ? value.ToString("N0", ClCulture) : value.ToString("N2", ClCulture);
 
     private static float DrawTableHeader(Graphics g, float startX, float y, float[] widths, string[] headers)
     {

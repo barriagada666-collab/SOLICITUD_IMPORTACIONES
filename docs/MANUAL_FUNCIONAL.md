@@ -1,4 +1,4 @@
-# Manual Funcional de Usuario — Solicitud de Importaciones v1.2.0
+# Manual Funcional de Usuario — Solicitud de Importaciones v1.2.1
 
 ## 1. Inicio de Sesión, SAP PRD y Menús Contextuales
 

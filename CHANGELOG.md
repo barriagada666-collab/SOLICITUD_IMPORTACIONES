@@ -2,6 +2,16 @@
 
 Todas las modificaciones relevantes de **Solicitud de Importaciones** se documentan en este archivo siguiendo [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) y [Versionado Semántico](https://semver.org/lang/es/).
 
+## [1.2.1] - 01-12-2026
+
+### Reparado y Mejorado
+- **Rediseño Visual y Corrección Estructural Completa de Exportaciones Excel (`.xlsx`), PDF e Impresión Directa GDI+:**
+  - **Encabezado Corporativo Unificado de Alto Contraste (`#0B253A`):** Banda superior azul marino oscuro sin colisiones ni líneas divisorias intermedias, alojando el wordmark dorado **Cambiaso** con proporción original (`512x269`, sin deformación) y subtítulo cyan claro en los 6 exportadores Excel (`Solicitud PE/TE`, `Cotización`, `Pendientes`, `Recepción`, `Auditoría`, `Informe Consolidado`), 4 exportadores PDF y `DirectPrintService`.
+  - **Eliminación de Columnas Partidas / Recortadas en Excel (`FitToPages(1, 0)` + Alturas Dinámicas):** Configuración explícita de orientación (`Portrait` en Solicitud/Cotización; `Landscape` en Pendientes/Recepción/Auditoría/Informe), ajuste automático a 1 página de ancho, repetición automática de encabezados de tabla en páginas 2+ (`SetRowsToRepeatAtTop` en Excel y `HeaderRows = 1` en PDF) y cálculo determinístico de alturas de fila (`CalculateWrappedRowHeight` + `WrapText`) para evitar recortes en descripciones, destinos, proveedores, trámites, firmas y fechas UTC ISO-8601.
+  - **Descuentos Negativos y Tasas FX Completas:** Corrección crítica en `PdfExportService` y `DirectPrintService` (`ValorCostoA1..A4 != 0` en lugar de `> 0`) para mostrar descuentos negativos (p. ej. `-10% DESCUENTO`) en rojo legible; inclusión completa de `TasaDkkLibraUsd`, `TasaUsdEuro` y `TasaClp` en PDF/Print; fusión amplia `Cols 6..8` en Excel para que ninguna etiqueta de conversión se corte.
+  - **Formato Numérico Limpio (`es-CL`) y Pie de Página Paginado:** Eliminación de la coma decimal huérfana en cantidades enteras (`#,##0` vs `#,##0.##`), limpieza de guiones vacíos en Contacto de Cotización, separación limpia de líneas de firma en PDF mediante columna espaciadora central sin bordes, y pie de página corporativo con fecha/hora de generación y numeración (`Pág. N`) en Excel y PDF (`CorporatePdfPageEvents`).
+- **Pruebas Automatizadas (`22/22`):** Nuevo caso de integración (`ExportadoresIncluyenDescuentosNegativosTasasFxYAjusteDePaginaSinRecortesAsync`) verificando contenido PDF, formatos numéricos, tasas FX, descuentos negativos y `PagesWide = 1` en todas las hojas Excel.
+
 ## [1.2.0] - 01-12-2026
 
 ### Agregado

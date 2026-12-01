@@ -426,11 +426,111 @@ public sealed class SqliteAndExportsTests
         _ = CultureInfo.InvariantCulture;
     }
 
+    [Fact]
+    public async Task ExportadoresIncluyenDescuentosNegativosTasasFxYAjusteDePaginaSinRecortesAsync()
+    {
+        using TestAppContext ctx = await TestAppContext.CreateAsync();
+
+        RepuestoItem item = await ctx.App.SaveItemAsync(new RepuestoItem
+        {
+            CodSap = "MAT-DISC-01",
+            CodProveedor = "PRV-DISC-01",
+            Descripcion = "VALVULA PROPORCIONAL DE PRESION CON DESCUENTO CORPORATIVO",
+            DiasStockUnidad = 1m,
+            DiasEntrega = 15m,
+            Prioridad = 1
+        });
+
+        PedidoImportacion pedido = await ctx.App.SavePedidoAsync(new PedidoImportacion
+        {
+            IdPedido = "TE-9901",
+            Planta = PlantaCodigo.TE,
+            FechaPedido = DateOnly.FromDateTime(DateTime.Today),
+            Tramite = TipoTramite.Repuesto,
+            AsuntoProveedor = "PROVEEDOR FX TEST",
+            MonedaPrincipal = MonedaCodigo.LIBRAS,
+            DescCostoA1 = "10% DESCUENTO",
+            ValorCostoA1 = -100m,
+            DescCostoA2 = "FLETE AEREO",
+            ValorCostoA2 = 50m,
+            TasaDkkLibraUsd = 1.25m,
+            TasaUsdEuro = 0.92m,
+            TasaClp = 950m,
+            Detalles =
+            [
+                new DetallePedido
+                {
+                    IdItem = item.IdItem,
+                    Posicion = 1,
+                    CodSap = item.CodSap,
+                    CodProveedor = item.CodProveedor,
+                    Descripcion = item.Descripcion,
+                    Destino = "LINEA TE 01",
+                    Proforma = "PF-FX-01",
+                    PathProforma = @"C:\Proformas\PF-FX-01.pdf",
+                    Cantidad = 2m,
+                    CostoUnitario = 400m,
+                    Moneda = MonedaCodigo.LIBRAS
+                },
+                new DetallePedido
+                {
+                    IdItem = item.IdItem,
+                    Posicion = 2,
+                    CodSap = item.CodSap,
+                    CodProveedor = item.CodProveedor,
+                    Descripcion = "SELLO FRACCIONADO",
+                    Destino = "LINEA TE 02",
+                    Cantidad = 1.5m,
+                    CostoUnitario = 100m,
+                    Moneda = MonedaCodigo.LIBRAS
+                }
+            ]
+        }, esNuevo: true);
+
+        string pedXlsx = await ctx.App.ExportPedidoAsync(pedido.IdPedido, Path.Combine(ctx.TempDirectory, "ped_disc.xlsx"), asPdf: false);
+        string pedPdf = await ctx.App.ExportPedidoAsync(pedido.IdPedido, Path.Combine(ctx.TempDirectory, "ped_disc.pdf"), asPdf: true);
+
+        AssertValidExcel(pedXlsx);
+        AssertValidPdf(pedPdf);
+
+        using (XLWorkbook wb = new(pedXlsx))
+        {
+            IXLWorksheet ws = wb.Worksheet(1);
+            Assert.Equal(1, ws.PageSetup.PagesWide);
+            Assert.True(ws.PageSetup.FirstRowToRepeatAtTop > 0);
+
+            // Cantidad entera sin coma decimal final ("#,##0"), fraccionaria con "#,##0.##"
+            Assert.Equal("#,##0", ws.Cell(14, 7).Style.NumberFormat.Format);
+            Assert.Equal("#,##0.##", ws.Cell(15, 7).Style.NumberFormat.Format);
+
+            string allCells = string.Join(" | ", ws.CellsUsed().Select(c => c.GetFormattedString(CultureInfo.InvariantCulture)));
+            Assert.Contains("10% DESCUENTO", allCells, StringComparison.OrdinalIgnoreCase);
+            Assert.Contains("-100", allCells, StringComparison.OrdinalIgnoreCase);
+            Assert.Contains("(LIBRA o DKK) a DÓLAR", allCells, StringComparison.OrdinalIgnoreCase);
+            Assert.Contains("(DÓLAR) a EURO", allCells, StringComparison.OrdinalIgnoreCase);
+        }
+
+        using iTextSharp.text.pdf.PdfReader reader = new(pedPdf);
+        Assert.True(reader.NumberOfPages >= 1);
+        string pdfText = System.Text.Encoding.Latin1.GetString(reader.GetPageContent(1));
+        Assert.Contains("10% DESCUENTO", pdfText, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("-100,00", pdfText, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("1,25", pdfText, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("0,92", pdfText, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("950,00", pdfText, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("1", pdfText, StringComparison.OrdinalIgnoreCase);
+    }
+
     private static void AssertValidExcel(string path)
     {
         Assert.True(File.Exists(path));
         using XLWorkbook wb = new(path);
         Assert.True(wb.Worksheets.Count >= 1);
+        foreach (IXLWorksheet ws in wb.Worksheets)
+        {
+            Assert.Equal(1, ws.PageSetup.PagesWide);
+            Assert.True(ws.RowsUsed().Any());
+        }
     }
 
     private static void AssertValidPdf(string path)
