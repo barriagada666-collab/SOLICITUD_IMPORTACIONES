@@ -46,7 +46,7 @@ public sealed partial class SqliteImportacionesRepository : IImportacionesReposi
         SqliteConnection conn = new(_connectionString);
         await conn.OpenAsync(ct).ConfigureAwait(false);
         await using SqliteCommand pragma = conn.CreateCommand();
-        pragma.CommandText = "PRAGMA foreign_keys = ON; PRAGMA busy_timeout = 5000;";
+        pragma.CommandText = "PRAGMA foreign_keys = ON; PRAGMA busy_timeout = 8000; PRAGMA cache_size = -32000; PRAGMA temp_store = MEMORY;";
         await pragma.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
         return conn;
     }
@@ -149,8 +149,11 @@ public sealed partial class SqliteImportacionesRepository : IImportacionesReposi
                     actualizado_en_utc TEXT NOT NULL DEFAULT ''
                 );
                 CREATE INDEX IF NOT EXISTS idx_item_cod_sap ON item(cod_sap);
+                CREATE INDEX IF NOT EXISTS idx_item_cod_sap_nc ON item(cod_sap COLLATE NOCASE);
                 CREATE INDEX IF NOT EXISTS idx_item_cod_prov ON item(cod_proveedor);
+                CREATE INDEX IF NOT EXISTS idx_item_cod_prov_nc ON item(cod_proveedor COLLATE NOCASE);
                 CREATE INDEX IF NOT EXISTS idx_item_desc ON item(desc_item);
+                CREATE INDEX IF NOT EXISTS idx_item_desc_nc ON item(desc_item COLLATE NOCASE);
 
                 CREATE TABLE IF NOT EXISTS costos_item (
                     id_item INTEGER NOT NULL REFERENCES item(id_item) ON DELETE CASCADE,
@@ -260,6 +263,8 @@ public sealed partial class SqliteImportacionesRepository : IImportacionesReposi
                     actualizado_en_utc TEXT NOT NULL DEFAULT ''
                 );
                 CREATE INDEX IF NOT EXISTS idx_pedidos_planta_fecha ON pedidos(planta, fecha_pedido DESC);
+                CREATE INDEX IF NOT EXISTS idx_pedidos_estado_planta_fecha ON pedidos(estado_pedido COLLATE NOCASE, planta, fecha_pedido DESC, id_pedido DESC);
+                CREATE INDEX IF NOT EXISTS idx_pedidos_fecha_id ON pedidos(fecha_pedido DESC, id_pedido DESC);
 
                 CREATE TABLE IF NOT EXISTS detalle_pedido (
                     id_pedido TEXT NOT NULL REFERENCES pedidos(id_pedido) ON DELETE CASCADE,
@@ -279,6 +284,7 @@ public sealed partial class SqliteImportacionesRepository : IImportacionesReposi
                     PRIMARY KEY (id_pedido, id_item, posicion)
                 );
                 CREATE INDEX IF NOT EXISTS idx_det_pedido_estado ON detalle_pedido(estado_recepcion, id_item);
+                CREATE INDEX IF NOT EXISTS idx_det_pedido_pos ON detalle_pedido(id_pedido, posicion);
 
                 CREATE TABLE IF NOT EXISTS item_recibidos (
                     id_pedido TEXT NOT NULL,
@@ -290,6 +296,8 @@ public sealed partial class SqliteImportacionesRepository : IImportacionesReposi
                     usuario TEXT NOT NULL DEFAULT '',
                     PRIMARY KEY (id_pedido, id_item, n_ingreso)
                 );
+                CREATE INDEX IF NOT EXISTS idx_rec_pedido_item ON item_recibidos(id_pedido, id_item);
+                CREATE INDEX IF NOT EXISTS idx_gi_item_grupo ON grupos_item(id_item, id_grupo);
 
                 CREATE TABLE IF NOT EXISTS pedido_proforma (
                     id INTEGER PRIMARY KEY AUTOINCREMENT,

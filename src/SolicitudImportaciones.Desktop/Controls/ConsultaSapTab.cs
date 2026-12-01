@@ -9,13 +9,16 @@ using SolicitudImportaciones.Domain.Enums;
 
 namespace SolicitudImportaciones.Desktop.Controls;
 
-/// <summary>Módulo 1: Consulta SAP (ZMM_PAP / P020), filtros avanzados, grupos, pendientes y envío a cotización/pedido.</summary>
+/// <summary>Módulo 3: Consulta SAP (ZMM_PAP / P020), filtros avanzados, grupos, pendientes y conexión SAP PRD.</summary>
 public sealed class ConsultaSapTab : TabControlBase
 {
     private readonly ImportacionesAppService _app;
     private readonly AuthSessionService _session;
     private readonly AppSettings _settings;
+    private readonly IAppSettingsStore _settingsStore;
+    private readonly ISapConnectorService _sapConnector;
     private readonly INavigationBridge _nav;
+    private readonly System.Windows.Forms.Timer _searchDebounce;
 
     private readonly ComboBox _cbConsultas;
     private readonly ComboBox _cbGrupos;
@@ -29,6 +32,7 @@ public sealed class ConsultaSapTab : TabControlBase
     private readonly Button _btnBuscar;
     private readonly Button _btnMostrarTodo;
     private readonly Button _btnImportarSap;
+    private readonly Button _btnSapPrd;
     private readonly Button _btnSelTodos;
     private readonly Button _btnSelNinguno;
     private readonly Button _btnAgrupar;
@@ -47,12 +51,29 @@ public sealed class ConsultaSapTab : TabControlBase
     private List<ItemConsultaStock> _currentRows = [];
     private bool _suppressReload;
 
-    public ConsultaSapTab(ImportacionesAppService app, AuthSessionService session, AppSettings settings, INavigationBridge nav)
+    public ConsultaSapTab(
+        ImportacionesAppService app,
+        AuthSessionService session,
+        AppSettings settings,
+        IAppSettingsStore settingsStore,
+        ISapConnectorService sapConnector,
+        INavigationBridge nav)
     {
         _app = app;
         _session = session;
         _settings = settings;
+        _settingsStore = settingsStore;
+        _sapConnector = sapConnector;
         _nav = nav;
+        _searchDebounce = new System.Windows.Forms.Timer { Interval = 220 };
+        _searchDebounce.Tick += (_, _) =>
+        {
+            _searchDebounce.Stop();
+            if (!_suppressReload)
+            {
+                RunSafe(LoadGridAsync);
+            }
+        };
 
         TableLayoutPanel root = new()
         {
@@ -76,25 +97,34 @@ public sealed class ConsultaSapTab : TabControlBase
             Margin = new Padding(0, 0, 0, 6)
         };
         f1.Controls.Add(new Label { Text = "Consulta:", Font = AppTheme.FontSmallBold, AutoSize = true, Margin = new Padding(0, 9, 3, 0) });
-        _cbConsultas = AppTheme.CreateComboBox(135);
+        _cbConsultas = AppTheme.CreateComboBox(118);
         _cbConsultas.SelectedIndexChanged += (_, _) => { if (!_suppressReload) RunSafe(LoadGridAsync); };
         f1.Controls.Add(_cbConsultas);
 
-        f1.Controls.Add(new Label { Text = "Grupo:", Font = AppTheme.FontSmallBold, AutoSize = true, Margin = new Padding(5, 9, 3, 0) });
-        _cbGrupos = AppTheme.CreateComboBox(95);
+        f1.Controls.Add(new Label { Text = "Grupo:", Font = AppTheme.FontSmallBold, AutoSize = true, Margin = new Padding(4, 9, 3, 0) });
+        _cbGrupos = AppTheme.CreateComboBox(85);
         _cbGrupos.SelectedIndexChanged += (_, _) => { if (!_suppressReload) RunSafe(LoadGridAsync); };
         f1.Controls.Add(_cbGrupos);
 
-        _cbCampo = AppTheme.CreateComboBox(78);
+        _cbCampo = AppTheme.CreateComboBox(72);
         _cbCampo.DataSource = Enum.GetValues<CampoBusquedaItem>();
         f1.Controls.Add(_cbCampo);
 
-        _txtBuscar = AppTheme.CreateTextBox(105, "Buscar...");
+        _txtBuscar = AppTheme.CreateTextBox(85, "Buscar...");
+        _txtBuscar.TextChanged += (_, _) =>
+        {
+            if (!_suppressReload)
+            {
+                _searchDebounce.Stop();
+                _searchDebounce.Start();
+            }
+        };
         _txtBuscar.KeyDown += (_, e) =>
         {
             if (e.KeyCode == Keys.Enter)
             {
                 e.SuppressKeyPress = true;
+                _searchDebounce.Stop();
                 RunSafe(LoadGridAsync);
             }
         };
@@ -109,7 +139,8 @@ public sealed class ConsultaSapTab : TabControlBase
         _btnBuscar = AppTheme.CreateButton("Buscar", IconKind.Search, ButtonVariant.Primary, (_, _) => RunSafe(LoadGridAsync), "Ejecutar búsqueda filtrada", ToolTipControl, height: 32);
         _btnMostrarTodo = AppTheme.CreateButton("Ver Todo", IconKind.Refresh, ButtonVariant.Secondary, (_, _) => RunSafe(ResetFiltersAsync), "Limpiar todos los filtros", ToolTipControl, height: 32);
         _btnImportarSap = AppTheme.CreateButton("Imp. P020", IconKind.Import, ButtonVariant.Gold, (_, _) => RunSafe(ImportSapFileAsync, _btnImportarSap), "Cargar archivo SAP P020 (.xls/.xlsx/.csv)", ToolTipControl, height: 32);
-        f1.Controls.AddRange([_btnBuscar, _btnMostrarTodo, _btnImportarSap]);
+        _btnSapPrd = AppTheme.CreateButton("SAP PRD", IconKind.Link, ButtonVariant.Secondary, (_, _) => OpenSapDialog(), "Configurar, probar conexión y abrir SAP Producción (192.168.3.87 PRD)", ToolTipControl, height: 32);
+        f1.Controls.AddRange([_btnBuscar, _btnMostrarTodo, _btnImportarSap, _btnSapPrd]);
 
         // Fila 2: Herramientas de Items y Exportación
         FlowLayoutPanel f2 = new()
@@ -280,8 +311,10 @@ public sealed class ConsultaSapTab : TabControlBase
         _suppressReload = true;
         try
         {
+            _searchDebounce.Stop();
             _cbGrupos.SelectedIndex = 0;
             _txtBuscar.Clear();
+            _searchDebounce.Stop();
             _chkSoloCriticos.Checked = false;
             _chkSoloPendientes.Checked = false;
         }
@@ -346,9 +379,17 @@ public sealed class ConsultaSapTab : TabControlBase
 
     private void SyncSelectionCheckboxes()
     {
-        for (int i = 0; i < _grid.Rows.Count && i < _currentRows.Count; i++)
+        _grid.SuspendLayout();
+        try
         {
-            _grid.Rows[i].Cells[0].Value = _markedKeys.Contains(GetRowKey(_currentRows[i]));
+            for (int i = 0; i < _grid.Rows.Count && i < _currentRows.Count; i++)
+            {
+                _grid.Rows[i].Cells[0].Value = _markedKeys.Contains(GetRowKey(_currentRows[i]));
+            }
+        }
+        finally
+        {
+            _grid.ResumeLayout();
         }
     }
 
@@ -457,6 +498,12 @@ public sealed class ConsultaSapTab : TabControlBase
         MessageBox.Show(this, $"Informe generado en:\n{path}", "Exportación Exitosa", MessageBoxButtons.OK, MessageBoxIcon.Information);
     }
 
+    private void OpenSapDialog()
+    {
+        using SapConexionDialog dlg = new(_settingsStore, _settings, _sapConnector);
+        dlg.ShowDialog(this);
+    }
+
     private void SendMarkedTo(int mode)
     {
         List<ItemConsultaStock> selected = GetMarkedOrCurrent().Where(x => x.IdItem > 0).ToList();
@@ -469,5 +516,15 @@ public sealed class ConsultaSapTab : TabControlBase
         if (mode == 0) _nav.SendItemsToQuote(selected);
         else if (mode == 1) _nav.SendItemsToNewOrder(selected);
         else _nav.SendItemsToModifyOrder(selected);
+    }
+
+    protected override void Dispose(bool disposing)
+    {
+        if (disposing)
+        {
+            _searchDebounce.Dispose();
+        }
+
+        base.Dispose(disposing);
     }
 }

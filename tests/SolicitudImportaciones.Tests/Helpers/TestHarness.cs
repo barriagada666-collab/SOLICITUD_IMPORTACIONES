@@ -20,6 +20,7 @@ internal sealed class TestAppContext : IDisposable
     public SqliteImportacionesRepository Repository { get; }
     public AuthSessionService Session { get; }
     public ImportacionesAppService App { get; }
+    public ISapConnectorService SapConnector { get; }
 
     private TestAppContext(string tempDirectory)
     {
@@ -45,6 +46,7 @@ internal sealed class TestAppContext : IDisposable
         MdbMigrationService mdb = new(Repository);
         SapStockExcelReader sap = new();
         ClosedXmlExportService exp = new();
+        SapConnector = new SapGuiConnectorService();
         App = new ImportacionesAppService(Repository, Repository, Session, mdb, sap, exp);
     }
 

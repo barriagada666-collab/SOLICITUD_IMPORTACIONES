@@ -1,4 +1,6 @@
+using System.Globalization;
 using ClosedXML.Excel;
+using SolicitudImportaciones.Application.Interfaces;
 using SolicitudImportaciones.Domain.Entities;
 using SolicitudImportaciones.Domain.Enums;
 using SolicitudImportaciones.Tests.Helpers;
@@ -267,6 +269,161 @@ public sealed class SqliteAndExportsTests
         Assert.Equal("ALP0010010", row.CodSap);
         Assert.Equal(3m, row.StockMinimo);
         Assert.Equal(3m, row.CantidadSolicitar);
+    }
+
+    [Fact]
+    public async Task SapGuiConnectorDpapiYConfiguracionPrdFuncionanSinSecretosEnTextoPlano()
+    {
+        using TestAppContext ctx = await TestAppContext.CreateAsync();
+
+        SapConnectionSettings def = new();
+        Assert.Equal("Produccion_PE", def.Descripcion);
+        Assert.Equal("192.168.3.87", def.ServidorAplicacion);
+        Assert.Equal("01", def.NumeroInstancia);
+        Assert.Equal("PRD", def.IdSistema);
+        Assert.Equal("barriagada", def.UsuarioSap);
+        Assert.Equal(3201, def.PuertoDispatcher);
+        Assert.Equal(string.Empty, def.PasswordEncryptedBase64);
+
+        const string sampleSecret = "ClaveTestSap123!";
+        string cipher = ctx.SapConnector.ProtectSecret(sampleSecret);
+        Assert.False(string.IsNullOrWhiteSpace(cipher));
+        Assert.DoesNotContain(sampleSecret, cipher, StringComparison.Ordinal);
+        Assert.Equal(sampleSecret, ctx.SapConnector.UnprotectSecret(cipher));
+
+        ctx.Settings.SapConfig.PasswordEncryptedBase64 = cipher;
+        ctx.SettingsStore.Save(ctx.Settings);
+        AppSettings reloaded = ctx.SettingsStore.Load();
+        Assert.Equal(sampleSecret, ctx.SapConnector.UnprotectSecret(reloaded.SapConfig.PasswordEncryptedBase64));
+
+        (bool reachable, _, string diag) = await ctx.SapConnector.TestConnectionAsync(new SapConnectionSettings
+        {
+            Descripcion = "TestLoopback",
+            ServidorAplicacion = "127.0.0.1",
+            NumeroInstancia = "99"
+        });
+        Assert.False(reachable);
+        Assert.False(string.IsNullOrWhiteSpace(diag));
+    }
+
+    [Fact]
+    public async Task PanelModeracionYInformesPedidosCrudDuplicacionYExportacionFuncionan()
+    {
+        using TestAppContext ctx = await TestAppContext.CreateAsync();
+        Assert.Equal("barriagada", ctx.Session.CurrentUsername);
+        Assert.Equal(1, ctx.Session.CurrentUser?.PerfilId);
+        Assert.True(ctx.Session.HasPermission(PermisoSistema.AdministrarSeguridad));
+
+        RepuestoItem it1 = await ctx.App.SaveItemAsync(new RepuestoItem
+        {
+            CodSap = "20010001",
+            CodProveedor = "MOD-01",
+            Descripcion = "VALVULA PROPORCIONAL MODERACION",
+            DiasStockUnidad = 1m,
+            DiasEntrega = 14m,
+            Prioridad = 1
+        });
+
+        await ctx.App.SavePedidoAsync(new PedidoImportacion
+        {
+            IdPedido = "PE-5001",
+            Planta = PlantaCodigo.PE,
+            FechaPedido = DateOnly.FromDateTime(DateTime.Today),
+            Tramite = TipoTramite.InstalacionInmediataUrgente,
+            AsuntoProveedor = "PARKER HANNIFIN",
+            NumeroPedidoSap = "4500100100",
+            TasaClp = 980m,
+            Detalles =
+            [
+                new DetallePedido
+                {
+                    IdItem = it1.IdItem,
+                    Posicion = 1,
+                    CodSap = it1.CodSap,
+                    CodProveedor = it1.CodProveedor,
+                    Descripcion = it1.Descripcion,
+                    Cantidad = 4m,
+                    CostoUnitario = 120m,
+                    Moneda = MonedaCodigo.EURO
+                }
+            ]
+        }, esNuevo: true);
+
+        await ctx.App.SavePedidoAsync(new PedidoImportacion
+        {
+            IdPedido = "TE-5001",
+            Planta = PlantaCodigo.TE,
+            FechaPedido = DateOnly.FromDateTime(DateTime.Today.AddDays(-2)),
+            Tramite = TipoTramite.Repuesto,
+            AsuntoProveedor = "DANFOSS CHILE",
+            NumeroPedidoSap = "4500200200",
+            TasaClp = 980m,
+            Detalles =
+            [
+                new DetallePedido
+                {
+                    IdItem = it1.IdItem,
+                    Posicion = 1,
+                    CodSap = it1.CodSap,
+                    CodProveedor = it1.CodProveedor,
+                    Descripcion = it1.Descripcion,
+                    Cantidad = 2m,
+                    CostoUnitario = 95m,
+                    Moneda = MonedaCodigo.USD
+                }
+            ]
+        }, esNuevo: true);
+
+        IReadOnlyList<PedidoImportacion> soloPe = await ctx.App.GetPedidosFiltradosAsync(planta: PlantaCodigo.PE);
+        PedidoImportacion peRow = Assert.Single(soloPe);
+        Assert.Equal("PE-5001", peRow.IdPedido);
+        Assert.Equal(1, peRow.CantidadLineas);
+
+        IReadOnlyList<PedidoImportacion> porSap = await ctx.App.GetPedidosFiltradosAsync(filtro: "4500100100");
+        Assert.Single(porSap);
+
+        IReadOnlyList<PedidoImportacion> soloRep = await ctx.App.GetPedidosFiltradosAsync(tramite: TipoTramite.Repuesto);
+        Assert.Equal("TE-5001", Assert.Single(soloRep).IdPedido);
+
+        await ctx.App.UpdateEstadoPedidoAsync("PE-5001", EstadoPedido.Pendiente, "Revisión Gerencia PE");
+        PedidoImportacion? moderated = await ctx.App.GetPedidoCompletoAsync("PE-5001");
+        Assert.NotNull(moderated);
+        Assert.Equal(EstadoPedido.Pendiente, moderated.EstadoPedido);
+
+        PedidoImportacion cloned = await ctx.App.DuplicatePedidoAsync("PE-5001", PlantaCodigo.TE);
+        Assert.StartsWith("TE-", cloned.IdPedido, StringComparison.Ordinal);
+        Assert.Equal(PlantaCodigo.TE, cloned.Planta);
+        Assert.Equal(EstadoPedido.Activo, cloned.EstadoPedido);
+        Assert.Equal(string.Empty, cloned.NumeroPedidoSap);
+        Assert.Single(cloned.Detalles);
+
+        string xlsx = await ctx.App.ExportInformePedidosAsync(
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            "Informe General Test",
+            Path.Combine(ctx.TempDirectory, "informe_pe_te.xlsx"),
+            asPdf: false);
+        string pdf = await ctx.App.ExportInformePedidosAsync(
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            "Informe General Test",
+            Path.Combine(ctx.TempDirectory, "informe_pe_te.pdf"),
+            asPdf: true);
+
+        AssertValidExcel(xlsx);
+        AssertValidPdf(pdf);
+
+        IReadOnlyList<AuditEntry> audits = await ctx.App.GetAuditLogsAsync(null, null, "MODERAR_ESTADO", 20);
+        Assert.NotEmpty(audits);
+        _ = CultureInfo.InvariantCulture;
     }
 
     private static void AssertValidExcel(string path)

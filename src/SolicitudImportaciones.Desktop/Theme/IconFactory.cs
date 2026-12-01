@@ -36,7 +36,10 @@ public enum IconKind
     Info,
     Ban,
     Move,
-    Audit
+    Audit,
+    Print,
+    Copy,
+    Report
 }
 
 /// <summary>Fábrica GDI+ en caché de iconos vectoriales nítidos High-DPI sin dependencias externas.</summary>
@@ -258,6 +261,24 @@ public static class IconFactory
             case IconKind.Audit:
                 g.DrawRectangle(pen, 3 * u, 2 * u, 10 * u, 12 * u);
                 g.DrawLines(pen, [P(5.2f * u, 8 * u), P(7.2f * u, 10 * u), P(11 * u, 6 * u)]);
+                break;
+
+            case IconKind.Print:
+                g.DrawRectangle(pen, 4 * u, 2 * u, 8 * u, 3.5f * u);
+                g.DrawRectangle(pen, 2 * u, 5.5f * u, 12 * u, 5.5f * u);
+                g.DrawRectangle(pen, 4.2f * u, 9.5f * u, 7.6f * u, 4.5f * u);
+                break;
+
+            case IconKind.Copy:
+                g.DrawRectangle(pen, 5 * u, 4.5f * u, 8.5f * u, 9.5f * u);
+                g.DrawLines(pen, [P(10.5f * u, 4.5f * u), P(10.5f * u, 2.2f * u), P(2.5f * u, 2.2f * u), P(2.5f * u, 11 * u), P(5 * u, 11 * u)]);
+                break;
+
+            case IconKind.Report:
+                g.DrawRectangle(pen, 2.5f * u, 2 * u, 11 * u, 12 * u);
+                g.DrawLine(pen, 5 * u, 11 * u, 5 * u, 8 * u);
+                g.DrawLine(pen, 8 * u, 11 * u, 8 * u, 5.5f * u);
+                g.DrawLine(pen, 11 * u, 11 * u, 11 * u, 6.8f * u);
                 break;
         }
 

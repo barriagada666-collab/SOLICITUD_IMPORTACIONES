@@ -2,6 +2,23 @@
 
 Todas las modificaciones relevantes de **Solicitud de Importaciones** se documentan en este archivo siguiendo [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) y [Versionado Semántico](https://semver.org/lang/es/).
 
+## [1.1.0] - 01-12-2026
+
+### Agregado
+- **Prioridad Operativa PE / TE y Nuevo Panel `Informes y Moderación` (`Ctrl+3`):**
+  - Reordenación del flujo de trabajo en `MainForm` ubicando **Solicitudes PE / TE** (`Ctrl+2`) y **Informes y Moderación** (`Ctrl+3`) inmediatamente después del **Dashboard Ejecutivo** (`Ctrl+1`).
+  - Nuevo módulo `PedidosGestionTab` con filtros multicriterio (`Planta`, `Estado`, `Trámite`, `Rango de Fechas`, búsqueda en vivo sobre N° Pedido, Proveedor o SAP PO), indicadores en línea, moderación auditada de estados (`Activo`, `Pendiente`, `Completado`, `Anulado` con registro `MODERAR_ESTADO`), edición directa (`OpenOrderInEditor`), duplicación hacia `PE` o `TE` (`DuplicatePedidoAsync`), eliminación controlada e informes consolidados nativos en **Excel (`.xlsx`)** y **PDF**.
+- **Conector SAP PRD (`192.168.3.87:3201` / `ZMM_PAP`) con DPAPI Local (`SapGuiConnectorService` + `SapConexionDialog`):**
+  - Preconfiguración no secreta para `Produccion_PE` (`192.168.3.87`, Instancia `01`, ID `PRD`, Mandante `300`, Usuario `barriagada`).
+  - Diagnóstico de conectividad TCP (`TestConnectionAsync`), detección/lanzamiento de `sapshcut.exe` y cifrado local por usuario Windows mediante **Windows DPAPI (`crypt32.dll`)** sin almacenar credenciales en texto plano ni en el repositorio.
+- **Impresión Directa Nativa GDI+ (`DirectPrintService`):**
+  - Vista previa e impresión directa con identidad corporativa para solicitudes individuales **PE / TE** y para **Informes Consolidados** directamente desde WinForms (`PrintDocument` + `PrintPreviewDialog`).
+
+### Mejorado / Optimizado
+- **Rendimiento SQLite WAL v3:** Cache ampliada (`PRAGMA cache_size = -32000`, `temp_store = MEMORY`), índices `COLLATE NOCASE` y compuestos (`idx_pedidos_estado_planta_fecha`, `idx_pedidos_fecha_id`, `idx_det_pedido_pos`, `idx_rec_pedido_item`, `idx_gi_item_grupo`), eliminación de `UPPER(...)` que invalidaba índices en joins SAP y consulta acotada `LIMIT 12` en Dashboard Ejecutivo.
+- **Rendimiento de Grillas, Exportación y Formularios WinForms:** Carga por lotes `AppTheme.PopulateGridFast` (`Rows.AddRange`), búsqueda en vivo con debounce (`220 ms`) en Gestión PE/TE, Consulta SAP P020, Catálogos y Selector de Ítems, carga diferida por sub-pestaña en Catálogos, caché en memoria de wordmark y fuentes PDF, y ajuste acotado de columnas ClosedXML.
+- **Pruebas Automatizadas Ampliadas (`21/21`):** Nuevas pruebas de integración SAP DPAPI, CRUD/Moderación PE/TE, impresión directa GDI+ y benchmark de rendimiento con 1.500 ítems + 120 pedidos + exportación Excel/PDF (< 1 s).
+
 ## [1.0.0] - 01-12-2026
 
 ### Agregado

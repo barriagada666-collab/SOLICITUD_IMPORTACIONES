@@ -146,7 +146,26 @@ public sealed class PedidoImportacion
     public string NumeroPedidoSap { get; set; } = string.Empty;
     public string CreadoPor { get; set; } = string.Empty;
     public string ActualizadoEnUtc { get; set; } = string.Empty;
+    public int CantidadLineas { get; set; }
+    public int LineasRecibidas { get; set; }
     public List<DetallePedido> Detalles { get; set; } = [];
+}
+
+/// <summary>Parámetros no secretos de conexión SAP R/3 / ECC (la clave local se cifra vía DPAPI).</summary>
+public sealed class SapConnectionSettings
+{
+    public string Descripcion { get; set; } = "Produccion_PE";
+    public string ServidorAplicacion { get; set; } = "192.168.3.87";
+    public string NumeroInstancia { get; set; } = "01";
+    public string IdSistema { get; set; } = "PRD";
+    public string SapRouter { get; set; } = string.Empty;
+    public string Mandante { get; set; } = "300";
+    public string UsuarioSap { get; set; } = "barriagada";
+    public string Idioma { get; set; } = "ES";
+    public string TransaccionStock { get; set; } = "ZMM_PAP";
+    public string PasswordEncryptedBase64 { get; set; } = string.Empty;
+
+    public int PuertoDispatcher => int.TryParse(NumeroInstancia, out int inst) ? 3200 + Math.Clamp(inst, 0, 99) : 3201;
 }
 
 /// <summary>Línea de detalle perteneciente a una solicitud de importación.</summary>

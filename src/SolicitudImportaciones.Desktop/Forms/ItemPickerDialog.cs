@@ -11,6 +11,7 @@ public sealed class ItemPickerDialog : Form
 {
     private readonly ImportacionesAppService _app;
     private readonly ToolTip _tip = new();
+    private readonly System.Windows.Forms.Timer _searchDebounce;
     private readonly ComboBox _cbCampo;
     private readonly TextBox _txtBuscar;
     private readonly DoubleBufferedDataGridView _grid;
@@ -24,6 +25,13 @@ public sealed class ItemPickerDialog : Form
     public ItemPickerDialog(ImportacionesAppService app)
     {
         _app = app;
+        _searchDebounce = new System.Windows.Forms.Timer { Interval = 220 };
+        _searchDebounce.Tick += (_, _) =>
+        {
+            _searchDebounce.Stop();
+            _ = SearchAsync();
+        };
+
         Text = "Seleccionar Repuestos del Catálogo";
         FormBorderStyle = FormBorderStyle.FixedDialog;
         MaximizeBox = false;
@@ -36,19 +44,26 @@ public sealed class ItemPickerDialog : Form
         _cbCampo = AppTheme.CreateComboBox(140);
         _cbCampo.Location = new Point(16, 16);
         _cbCampo.DataSource = Enum.GetValues<CampoBusquedaItem>();
+        _cbCampo.SelectedIndexChanged += (_, _) => { _searchDebounce.Stop(); _ = SearchAsync(); };
 
         _txtBuscar = AppTheme.CreateTextBox(360, "Buscar por código SAP, proveedor o descripción...");
         _txtBuscar.Location = new Point(166, 16);
+        _txtBuscar.TextChanged += (_, _) =>
+        {
+            _searchDebounce.Stop();
+            _searchDebounce.Start();
+        };
         _txtBuscar.KeyDown += (_, e) =>
         {
             if (e.KeyCode == Keys.Enter)
             {
                 e.SuppressKeyPress = true;
+                _searchDebounce.Stop();
                 _ = SearchAsync();
             }
         };
 
-        _btnBuscar = AppTheme.CreateButton("Buscar", IconKind.Search, ButtonVariant.Primary, (_, _) => _ = SearchAsync(), "Buscar en catálogo ITEM", _tip, height: 30);
+        _btnBuscar = AppTheme.CreateButton("Buscar", IconKind.Search, ButtonVariant.Primary, (_, _) => { _searchDebounce.Stop(); _ = SearchAsync(); }, "Buscar en catálogo ITEM", _tip, height: 30);
         _btnBuscar.Location = new Point(536, 14);
 
         _btnNuevo = AppTheme.CreateButton("Nuevo Ítem", IconKind.Plus, ButtonVariant.Success, (_, _) => CreateNewItem(), "Crear un nuevo repuesto en maestro", _tip, height: 30);
@@ -82,7 +97,10 @@ public sealed class ItemPickerDialog : Form
     {
         CampoBusquedaItem campo = _cbCampo.SelectedItem is CampoBusquedaItem c ? c : CampoBusquedaItem.CodSap;
         IReadOnlyList<RepuestoItem> rows = await _app.SearchItemsAsync(campo, _txtBuscar.Text, 300);
-        _grid.DataSource = rows.ToList();
+        if (!IsDisposed)
+        {
+            _grid.DataSource = rows.ToList();
+        }
     }
 
     private void CreateNewItem()
@@ -120,7 +138,12 @@ public sealed class ItemPickerDialog : Form
 
     protected override void Dispose(bool disposing)
     {
-        if (disposing) _tip.Dispose();
+        if (disposing)
+        {
+            _searchDebounce.Dispose();
+            _tip.Dispose();
+        }
+
         base.Dispose(disposing);
     }
 }

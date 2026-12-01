@@ -6,9 +6,9 @@ La solución **Solicitud de Importaciones** (`SolicitudImportaciones.sln`) adopt
 
 ```mermaid
 flowchart TB
-    UI["SolicitudImportaciones.Desktop<br/>WinForms PerMonitorV2 · 8 Módulos · GDI+ Icons"]
+    UI["SolicitudImportaciones.Desktop<br/>WinForms PerMonitorV2 · 9 Módulos · GDI+ Icons & DirectPrint"]
     APP["SolicitudImportaciones.Application<br/>Casos de Uso · RBAC · PBKDF2-SHA256 · Contratos"]
-    INF["SolicitudImportaciones.Infrastructure<br/>SQLite WAL v3 · OLE DB 32-bit Bridge · ExcelDataReader · ClosedXML · iTextSharp"]
+    INF["SolicitudImportaciones.Infrastructure<br/>SQLite WAL v3 · OLE DB 32-bit · SAP DPAPI · ExcelDataReader · ClosedXML · iTextSharp"]
     DOM["SolicitudImportaciones.Domain<br/>Entidades · Enums · Reglas Financieras · Normalización Legacy"]
 
     UI --> APP
@@ -22,15 +22,15 @@ flowchart TB
 
 | Proyecto | TargetFramework | Responsabilidad Principal |
 | :--- | :--- | :--- |
-| `SolicitudImportaciones.Domain` | `net11.0` | Entidades (`RepuestoItem`, `PedidoImportacion`, `Cotizacion`, `Usuario`, `PerfilRol`), `ImportacionCalculator`, `DomainNormalizer`. Cero dependencias externas. |
-| `SolicitudImportaciones.Application` | `net11.0` | `ImportacionesAppService`, `AuthSessionService`, `PasswordSecurity`, `DefaultRoleProfiles`, `SettingsDiagnosticsService`, interfaces de repositorio y exportadores. |
-| `SolicitudImportaciones.Infrastructure` | `net11.0` | `SqliteImportacionesRepository` (WAL v3), `MdbMigrationService`, `SapStockExcelReader`, `ClosedXmlExportService` (Excel + PDF), `AppSettingsStore`, `AppLogger`. |
-| `SolicitudImportaciones.Desktop` | `net11.0-windows` | Shell MDI moderno (`MainForm`), `INavigationBridge`, `IconFactory`, 8 `TabControlBase` y 11 diálogos modales especializados. |
-| `SolicitudImportaciones.Tests` | `net11.0-windows` | Pruebas Unitarias, Integración, Funcionales, Estrés WAL, Auditoría UI (WinForms STA) y RBAC. |
+| `SolicitudImportaciones.Domain` | `net11.0` | Entidades (`RepuestoItem`, `PedidoImportacion`, `SapConnectionSettings`, `Cotizacion`, `Usuario`, `PerfilRol`), `ImportacionCalculator`, `DomainNormalizer`. Cero dependencias externas. |
+| `SolicitudImportaciones.Application` | `net11.0` | `ImportacionesAppService`, `AuthSessionService`, `PasswordSecurity`, `DefaultRoleProfiles`, `SettingsDiagnosticsService`, interfaces (`ISapConnectorService`, repositorios y exportadores). |
+| `SolicitudImportaciones.Infrastructure` | `net11.0` | `SqliteImportacionesRepository` (WAL v3 optimizado), `MdbMigrationService`, `SapStockExcelReader`, `SapGuiConnectorService` (TCP/SAP GUI/DPAPI), `ClosedXmlExportService` (Excel + PDF), `AppSettingsStore`, `AppLogger`. |
+| `SolicitudImportaciones.Desktop` | `net11.0-windows` | Shell MDI moderno (`MainForm`), `INavigationBridge`, `IconFactory`, `DirectPrintService`, 9 `TabControlBase` y 12 diálogos modales especializados. |
+| `SolicitudImportaciones.Tests` | `net11.0-windows` | Pruebas Unitarias, Integración, Funcionales, Estrés/Benchmark WAL, Auditoría UI (WinForms STA + GDI+ Print) y RBAC. |
 
 ---
 
-## 2. Esquema SQLite WAL v3 y Modo Dual (Instalado / Portable)
+## 2. Esquema SQLite WAL v3 y Optimización
 
 - **Configuración WAL aplicada en cada conexión:**
   ```sql
@@ -38,7 +38,10 @@ flowchart TB
   PRAGMA synchronous = NORMAL;
   PRAGMA foreign_keys = ON;
   PRAGMA busy_timeout = 8000;
+  PRAGMA cache_size = -32000;
+  PRAGMA temp_store = MEMORY;
   ```
+- **Índices y rendimiento:** Índices `COLLATE NOCASE` sobre `cod_sap`, `cod_proveedor`, `descripcion` e índices compuestos sobre `pedidos`, `detalle_pedido`, `item_recibidos` y `grupos_item`.
 - **Respaldo en línea sin cierre:** `SqliteConnection.BackupDatabase(...)` disponible en el diálogo **Configuración de Base de Datos**.
 - **Detección automática de entorno (`AppSettingsStore`):**
   - Si existe `portable.flag` junto a `SolicitudImportaciones.exe`, almacena configuración (`Config\appsettings.json`), base (`Data\solicitud_importaciones.db`) y bitácoras (`Logs\`) de forma autónoma junto al ejecutable.
@@ -46,15 +49,16 @@ flowchart TB
 
 ---
 
-## 3. Seguridad y Control de Acceso Basado en Roles (RBAC)
+## 3. Seguridad RBAC y Credenciales SAP PRD
 
-- **Almacenamiento de credenciales:** PBKDF2-HMAC-SHA256 con sal aleatoria criptográfica de 128 bits y `100.000` iteraciones (`CryptographicOperations.FixedTimeEquals`).
+- **Almacenamiento de credenciales de aplicación:** PBKDF2-HMAC-SHA256 con sal aleatoria criptográfica de 128 bits y `100.000` iteraciones (`CryptographicOperations.FixedTimeEquals`). Administrador preconfigurado: `barriagada` / `Cambias0`.
 - **Bloqueo ante fuerza bruta:** Tras `5` intentos fallidos consecutivos, la cuenta se bloquea automáticamente durante `30` segundos registrando cada evento en `audit_log`.
+- **Protección DPAPI para SAP PRD (`192.168.3.87:3201` / `PRD`):** `SapGuiConnectorService` cifra localmente las claves SAP mediante `CryptProtectData` (`crypt32.dll`, alcance usuario Windows actual) dentro de `appsettings.json` sin exponer secretos en código ni en GitHub.
 - **Matriz de 4 Perfiles Preconfigurados y 13 Permisos (`PermisoSistema`):**
-  1. **Administrador:** Acceso total a los 8 módulos, migración Access, respaldos y administración RBAC.
-  2. **Planificador Compras:** Gestión de consultas SAP P020, catálogo de repuestos, cotizaciones, generación y edición de solicitudes PE/TE.
+  1. **Administrador:** Acceso total a los 9 módulos, moderación CRUD, SAP PRD, migración Access, respaldos y administración RBAC.
+  2. **Planificador Compras:** Gestión de Solicitudes PE/TE, Informes y Moderación, SAP P020, catálogo de repuestos y cotizaciones.
   3. **Bodega / Recepción:** Consulta de stock y órdenes + asignación de N° Pedido SAP + registro de ingresos parciales/totales en bodega.
-  4. **Consulta / Visor:** Acceso de solo lectura al Dashboard, consulta de stock SAP, cotizaciones y solicitudes con bloqueo de escritura.
+  4. **Consulta / Visor:** Acceso de solo lectura al Dashboard, órdenes PE/TE, informes, consulta de stock SAP y cotizaciones con bloqueo de escritura.
 
 ---
 

@@ -20,6 +20,17 @@ public sealed partial class ClosedXmlExportService : SolicitudImportaciones.Appl
     private static readonly XLColor HeaderOrange = XLColor.FromHtml("#F97316");
     private static readonly XLColor HeaderYellow = XLColor.FromHtml("#FEF08A");
     private static readonly XLColor ZebraFill = XLColor.FromHtml("#F8FAFC");
+    private static readonly byte[]? CachedWordmarkBytes = LoadEmbeddedWordmarkBytes();
+
+    private static byte[]? LoadEmbeddedWordmarkBytes()
+    {
+        Assembly asm = typeof(ClosedXmlExportService).Assembly;
+        using Stream? s = asm.GetManifestResourceStream("SolicitudImportaciones.Infrastructure.Assets.cambiaso_wordmark.png");
+        if (s is null) return null;
+        using MemoryStream ms = new();
+        s.CopyTo(ms);
+        return ms.ToArray();
+    }
 
     public string ExportSolicitudImportacionExcel(string filePath, PedidoImportacion pedido, PlantaConfiguracion plantaConfig)
     {
@@ -243,7 +254,7 @@ public sealed partial class ClosedXmlExportService : SolicitudImportaciones.Appl
                 pr++;
             }
 
-            wsProf.Columns().AdjustToContents();
+            wsProf.Columns().AdjustToContents(1, 35, 10.0, 58.0);
         }
 
         wb.SaveAs(filePath);
@@ -473,6 +484,77 @@ public sealed partial class ClosedXmlExportService : SolicitudImportaciones.Appl
         return filePath;
     }
 
+    public string ExportInformePedidosExcel(string filePath, IReadOnlyList<PedidoImportacion> pedidos, string tituloFiltro)
+    {
+        EnsureDirectory(filePath);
+        using XLWorkbook wb = new();
+        IXLWorksheet ws = wb.Worksheets.Add("Informe Solicitudes PE-TE");
+        ws.PageSetup.PageOrientation = XLPageOrientation.Landscape;
+        ws.PageSetup.PaperSize = XLPaperSize.LetterPaper;
+        ws.PageSetup.FitToPages(1, 0);
+
+        ConfigureColWidths(ws, [14.0, 8.0, 12.0, 32.0, 22.0, 14.0, 10.0, 15.0, 17.0, 13.0, 10.0]);
+        EmbedCorporateWordmark(ws, 1, 1, 0.36);
+
+        ws.Cell(1, 3).Value = "INFORME CONSOLIDADO DE SOLICITUDES DE IMPORTACIÓN (PE / TE)";
+        ws.Range(1, 3, 1, 11).Merge().Style.Font.Bold = true;
+        ws.Cell(1, 3).Style.Font.FontSize = 14;
+        ws.Cell(1, 3).Style.Font.FontColor = PetrolDark;
+
+        ws.Cell(2, 3).Value = string.IsNullOrWhiteSpace(tituloFiltro) ? "Todas las solicitudes" : tituloFiltro;
+        ws.Range(2, 3, 2, 11).Merge().Style.Font.FontColor = TealAccent;
+
+        string[] headers = ["N° Solicitud", "Planta", "Fecha", "Proveedor / Asunto", "Trámite", "Pedido SAP", "Moneda", "Total Origen", "Total CLP", "Estado", "Ítems"];
+        for (int c = 0; c < headers.Length; c++)
+        {
+            IXLCell cell = ws.Cell(4, c + 1);
+            cell.Value = headers[c];
+            cell.Style.Fill.BackgroundColor = PetrolDark;
+            cell.Style.Font.FontColor = XLColor.White;
+            cell.Style.Font.Bold = true;
+        }
+
+        int r = 5;
+        decimal sumClp = 0m;
+        foreach (PedidoImportacion p in pedidos)
+        {
+            ws.Cell(r, 1).Value = p.IdPedido;
+            ws.Cell(r, 2).Value = p.Planta.ToString();
+            ws.Cell(r, 3).Value = p.FechaPedido.ToString("dd-MM-yyyy", CultureInfo.InvariantCulture);
+            ws.Cell(r, 4).Value = p.AsuntoProveedor;
+            ws.Cell(r, 5).Value = DomainNormalizer.ToDisplayText(p.Tramite);
+            ws.Cell(r, 6).Value = p.NumeroPedidoSap;
+            ws.Cell(r, 7).Value = p.MonedaPrincipal.ToString();
+            ws.Cell(r, 8).Value = (double)p.Total;
+            ws.Cell(r, 8).Style.NumberFormat.Format = "#,##0.00";
+            ws.Cell(r, 9).Value = (double)p.TotalPesos;
+            ws.Cell(r, 9).Style.NumberFormat.Format = "$ #,##0";
+            ws.Cell(r, 10).Value = p.EstadoPedido.ToString();
+            ws.Cell(r, 11).Value = p.CantidadLineas;
+            if (r % 2 == 0)
+            {
+                ws.Range(r, 1, r, 11).Style.Fill.BackgroundColor = ZebraFill;
+            }
+
+            if (p.EstadoPedido != EstadoPedido.Anulado)
+            {
+                sumClp += p.TotalPesos;
+            }
+
+            r++;
+        }
+
+        ws.Cell(r, 8).Value = "TOTAL ACTIVO CLP:";
+        ws.Cell(r, 8).Style.Font.Bold = true;
+        ws.Cell(r, 9).Value = (double)sumClp;
+        ws.Cell(r, 9).Style.Font.Bold = true;
+        ws.Cell(r, 9).Style.NumberFormat.Format = "$ #,##0";
+        ws.Cell(r, 9).Style.Fill.BackgroundColor = GoldAccent;
+
+        wb.SaveAs(filePath);
+        return filePath;
+    }
+
     private static void WriteMetaRow(IXLWorksheet ws, int row, string label, string value, bool boldVal = false)
     {
         ws.Cell(row, 2).Value = label;
@@ -492,10 +574,9 @@ public sealed partial class ClosedXmlExportService : SolicitudImportaciones.Appl
 
     private static void EmbedCorporateWordmark(IXLWorksheet ws, int row, int col, double scale)
     {
-        Assembly asm = typeof(ClosedXmlExportService).Assembly;
-        using Stream? s = asm.GetManifestResourceStream("SolicitudImportaciones.Infrastructure.Assets.cambiaso_wordmark.png");
-        if (s is null) return;
-        IXLPicture pic = ws.AddPicture(s);
+        if (CachedWordmarkBytes is null || CachedWordmarkBytes.Length == 0) return;
+        using MemoryStream ms = new(CachedWordmarkBytes, writable: false);
+        IXLPicture pic = ws.AddPicture(ms);
         pic.MoveTo(ws.Cell(row, col));
         pic.Scale(scale);
     }

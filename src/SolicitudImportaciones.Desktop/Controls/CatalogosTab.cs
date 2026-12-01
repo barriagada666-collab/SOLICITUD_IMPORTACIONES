@@ -7,13 +7,17 @@ using SolicitudImportaciones.Domain.Enums;
 
 namespace SolicitudImportaciones.Desktop.Controls;
 
-/// <summary>Módulo 5: Administración de maestro de repuestos, grupos, destinos y firmantes PE/TE.</summary>
+/// <summary>Módulo 6: Administración de maestro de repuestos, grupos, destinos y firmantes PE/TE.</summary>
 public sealed class CatalogosTab : TabControlBase
 {
     private readonly ImportacionesAppService _app;
     private readonly AuthSessionService _session;
+    private readonly System.Windows.Forms.Timer _itemSearchDebounce;
 
     private readonly TabControl _tabs;
+    private bool _loadedGrupos;
+    private bool _loadedDestinos;
+    private bool _loadedPlantas;
 
     // Subtab 1: Repuestos
     private readonly ComboBox _cbCampoItem;
@@ -56,8 +60,15 @@ public sealed class CatalogosTab : TabControlBase
     {
         _app = app;
         _session = session;
+        _itemSearchDebounce = new System.Windows.Forms.Timer { Interval = 220 };
+        _itemSearchDebounce.Tick += (_, _) =>
+        {
+            _itemSearchDebounce.Stop();
+            RunSafe(LoadItemsAsync);
+        };
 
         _tabs = new TabControl { Dock = DockStyle.Fill, Font = AppTheme.FontBodyBold };
+        _tabs.SelectedIndexChanged += (_, _) => RunSafe(EnsureSelectedSubTabLoadedAsync);
 
         // --- TAB 1: REPUESTOS ---
         TabPage tpItems = new("Maestro de Repuestos (ITEM)") { BackColor = AppTheme.CanvasLight, Padding = new Padding(8) };
@@ -69,15 +80,21 @@ public sealed class CatalogosTab : TabControlBase
         _cbCampoItem = AppTheme.CreateComboBox(125);
         _cbCampoItem.DataSource = Enum.GetValues<CampoBusquedaItem>();
         _txtBuscarItem = AppTheme.CreateTextBox(220, "Buscar SAP, proveedor o descripción...");
+        _txtBuscarItem.TextChanged += (_, _) =>
+        {
+            _itemSearchDebounce.Stop();
+            _itemSearchDebounce.Start();
+        };
         _txtBuscarItem.KeyDown += (_, e) =>
         {
             if (e.KeyCode == Keys.Enter)
             {
                 e.SuppressKeyPress = true;
+                _itemSearchDebounce.Stop();
                 RunSafe(LoadItemsAsync);
             }
         };
-        _btnBuscarItems = AppTheme.CreateButton("Buscar", IconKind.Search, ButtonVariant.Primary, (_, _) => RunSafe(LoadItemsAsync, _btnBuscarItems), "Busca en el maestro ITEM", ToolTipControl);
+        _btnBuscarItems = AppTheme.CreateButton("Buscar", IconKind.Search, ButtonVariant.Primary, (_, _) => { _itemSearchDebounce.Stop(); RunSafe(LoadItemsAsync, _btnBuscarItems); }, "Busca en el maestro ITEM", ToolTipControl);
         _btnNuevoItem = AppTheme.CreateButton("Nuevo Repuesto", IconKind.Plus, ButtonVariant.Success, (_, _) => RunSafe(NewItemAsync, _btnNuevoItem), "Crea un nuevo repuesto maestro", ToolTipControl);
         _btnEditarItem = AppTheme.CreateButton("Editar", IconKind.Edit, ButtonVariant.Secondary, (_, _) => RunSafe(EditItemAsync, _btnEditarItem), "Edita los datos técnicos del repuesto", ToolTipControl);
         _btnDestinosItem = AppTheme.CreateButton("Destinos", IconKind.Tag, ButtonVariant.Secondary, (_, _) => RunSafe(OpenDestinosAsync, _btnDestinosItem), "Asigna o consulta máquinas destino del repuesto", ToolTipControl);
@@ -211,11 +228,48 @@ public sealed class CatalogosTab : TabControlBase
     public override async Task ActivateAsync()
     {
         RefreshPermissions();
-        await LoadItemsAsync();
-        await LoadGruposAsync();
-        await LoadDestinosAsync();
-        await LoadPlantasCfgAsync();
+        _loadedGrupos = false;
+        _loadedDestinos = false;
+        _loadedPlantas = false;
+        await EnsureSelectedSubTabLoadedAsync(forceItems: true);
     }
+
+    private async Task EnsureSelectedSubTabLoadedAsync(bool forceItems = false)
+    {
+        switch (_tabs.SelectedIndex)
+        {
+            case 0:
+                if (forceItems || _gridItems.Rows.Count == 0)
+                {
+                    await LoadItemsAsync();
+                }
+
+                break;
+            case 1:
+                if (!_loadedGrupos)
+                {
+                    await LoadGruposAsync();
+                }
+
+                break;
+            case 2:
+                if (!_loadedDestinos)
+                {
+                    await LoadDestinosAsync();
+                }
+
+                break;
+            case 3:
+                if (!_loadedPlantas)
+                {
+                    await LoadPlantasCfgAsync();
+                }
+
+                break;
+        }
+    }
+
+    private Task EnsureSelectedSubTabLoadedAsync() => EnsureSelectedSubTabLoadedAsync(forceItems: false);
 
     public override void RefreshPermissions()
     {
@@ -235,10 +289,13 @@ public sealed class CatalogosTab : TabControlBase
     {
         CampoBusquedaItem campo = _cbCampoItem.SelectedItem is CampoBusquedaItem c ? c : CampoBusquedaItem.CodSap;
         IReadOnlyList<RepuestoItem> items = await _app.SearchItemsAsync(campo, _txtBuscarItem.Text, maxRows: 500);
-        _gridItems.Rows.Clear();
-        foreach (RepuestoItem item in items)
+        DataGridViewRow[] rows = new DataGridViewRow[items.Count];
+        for (int i = 0; i < items.Count; i++)
         {
-            int idx = _gridItems.Rows.Add(
+            RepuestoItem item = items[i];
+            rows[i] = AppTheme.CreateStyledRow(
+                _gridItems,
+                item,
                 item.IdItem,
                 item.CodSap,
                 item.CodProveedor,
@@ -246,9 +303,9 @@ public sealed class CatalogosTab : TabControlBase
                 item.DiasStockUnidad.ToString("0.##", CultureInfo.InvariantCulture),
                 item.DiasEntrega.ToString("0.##", CultureInfo.InvariantCulture),
                 item.Prioridad);
-            _gridItems.Rows[idx].Tag = item;
         }
 
+        AppTheme.PopulateGridFast(_gridItems, rows);
         SetStatus($"Catálogo de repuestos: {items.Count} filas cargadas.");
     }
 
@@ -307,12 +364,15 @@ public sealed class CatalogosTab : TabControlBase
     private async Task LoadGruposAsync()
     {
         IReadOnlyList<GrupoItem> grupos = await _app.GetGruposAsync();
-        _gridGrupos.Rows.Clear();
-        foreach (GrupoItem g in grupos)
+        DataGridViewRow[] rows = new DataGridViewRow[grupos.Count];
+        for (int i = 0; i < grupos.Count; i++)
         {
-            int idx = _gridGrupos.Rows.Add(g.IdGrupo, g.Nombre, g.CantidadItems);
-            _gridGrupos.Rows[idx].Tag = g;
+            GrupoItem g = grupos[i];
+            rows[i] = AppTheme.CreateStyledRow(_gridGrupos, g, g.IdGrupo, g.Nombre, g.CantidadItems);
         }
+
+        AppTheme.PopulateGridFast(_gridGrupos, rows);
+        _loadedGrupos = true;
     }
 
     private void OnGrupoSelected()
@@ -359,12 +419,15 @@ public sealed class CatalogosTab : TabControlBase
     private async Task LoadDestinosAsync()
     {
         IReadOnlyList<DestinoItem> destinos = await _app.GetDestinosCatalogoAsync();
-        _gridDestinos.Rows.Clear();
-        foreach (DestinoItem d in destinos)
+        DataGridViewRow[] rows = new DataGridViewRow[destinos.Count];
+        for (int i = 0; i < destinos.Count; i++)
         {
-            int idx = _gridDestinos.Rows.Add(d.IdDestino, d.Nombre, d.CantidadItems);
-            _gridDestinos.Rows[idx].Tag = d;
+            DestinoItem d = destinos[i];
+            rows[i] = AppTheme.CreateStyledRow(_gridDestinos, d, d.IdDestino, d.Nombre, d.CantidadItems);
         }
+
+        AppTheme.PopulateGridFast(_gridDestinos, rows);
+        _loadedDestinos = true;
     }
 
     private void OnDestinoSelected()
@@ -394,6 +457,7 @@ public sealed class CatalogosTab : TabControlBase
     {
         _plantasCfg = [.. await _app.GetPlantasConfigAsync()];
         PopulatePlantaFields();
+        _loadedPlantas = true;
     }
 
     private void PopulatePlantaFields()
@@ -441,5 +505,15 @@ public sealed class CatalogosTab : TabControlBase
         });
         SetStatus($"Configuración de firmantes guardada para Planta {planta}.");
         await LoadPlantasCfgAsync();
+    }
+
+    protected override void Dispose(bool disposing)
+    {
+        if (disposing)
+        {
+            _itemSearchDebounce.Dispose();
+        }
+
+        base.Dispose(disposing);
     }
 }

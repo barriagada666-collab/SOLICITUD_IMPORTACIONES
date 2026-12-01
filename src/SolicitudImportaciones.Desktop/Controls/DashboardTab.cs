@@ -23,8 +23,9 @@ public sealed class DashboardTab : TabControlBase
     private readonly Label _lblConsultaInfo;
     private readonly DoubleBufferedDataGridView _gridRecientes;
     private readonly Button _btnRefresh;
-    private readonly Button _btnGoSap;
     private readonly Button _btnGoPedido;
+    private readonly Button _btnGoGestion;
+    private readonly Button _btnGoSap;
     private readonly Button _btnGoRecepcion;
     private readonly Button _btnGoMdb;
 
@@ -72,12 +73,13 @@ public sealed class DashboardTab : TabControlBase
         actionGrid.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
 
         FlowLayoutPanel flow = new() { Dock = DockStyle.Fill, AutoSize = true, WrapContents = true };
-        _btnRefresh = AppTheme.CreateButton("Actualizar KPIs", IconKind.Refresh, ButtonVariant.Primary, (_, _) => RunSafe(ActivateAsync), "Recargar métricas operativas", ToolTipControl);
-        _btnGoSap = AppTheme.CreateButton("Consulta SAP P020", IconKind.Search, ButtonVariant.Secondary, (_, _) => _nav.NavigateTo(1), "Ir a Consulta de Stock Crítico", ToolTipControl);
-        _btnGoPedido = AppTheme.CreateButton("Nueva Solicitud", IconKind.Order, ButtonVariant.Success, (_, _) => _nav.NavigateTo(3), "Crear solicitud Planta PE o TE", ToolTipControl);
-        _btnGoRecepcion = AppTheme.CreateButton("Recepción Bodega", IconKind.Package, ButtonVariant.Gold, (_, _) => _nav.NavigateTo(4), "Registrar recepciones e ingresos SAP", ToolTipControl);
-        _btnGoMdb = AppTheme.CreateButton("Importar BDPañol.mdb", IconKind.Database, ButtonVariant.Warning, (_, _) => _nav.NavigateTo(6), "Auditar o migrar base Access", ToolTipControl);
-        flow.Controls.AddRange([_btnRefresh, _btnGoSap, _btnGoPedido, _btnGoRecepcion, _btnGoMdb]);
+        _btnRefresh = AppTheme.CreateButton("Actualizar KPIs", IconKind.Refresh, ButtonVariant.Secondary, (_, _) => RunSafe(ActivateAsync), "Recargar métricas operativas", ToolTipControl);
+        _btnGoPedido = AppTheme.CreateButton("Nueva Solicitud PE/TE", IconKind.Order, ButtonVariant.Success, (_, _) => _nav.NavigateTo(1), "Crear solicitud Planta PE o TE", ToolTipControl);
+        _btnGoGestion = AppTheme.CreateButton("Informes y Moderación", IconKind.Report, ButtonVariant.Primary, (_, _) => _nav.NavigateTo(2), "Panel CRUD completo, moderación e informes PE/TE", ToolTipControl);
+        _btnGoSap = AppTheme.CreateButton("Consulta SAP P020", IconKind.Search, ButtonVariant.Secondary, (_, _) => _nav.NavigateTo(3), "Ir a Consulta de Stock Crítico", ToolTipControl);
+        _btnGoRecepcion = AppTheme.CreateButton("Recepción Bodega", IconKind.Package, ButtonVariant.Gold, (_, _) => _nav.NavigateTo(5), "Registrar recepciones e ingresos SAP", ToolTipControl);
+        _btnGoMdb = AppTheme.CreateButton("Importar BDPañol.mdb", IconKind.Database, ButtonVariant.Warning, (_, _) => _nav.NavigateTo(7), "Auditar o migrar base Access", ToolTipControl);
+        flow.Controls.AddRange([_btnRefresh, _btnGoPedido, _btnGoGestion, _btnGoSap, _btnGoRecepcion, _btnGoMdb]);
 
         _lblConsultaInfo = new Label
         {
@@ -123,7 +125,7 @@ public sealed class DashboardTab : TabControlBase
         {
             if (_gridRecientes.CurrentRow?.DataBoundItem is PedidoImportacion p)
             {
-                _nav.OpenReceptionForOrder(p.IdPedido);
+                _nav.OpenOrderInEditor(p.IdPedido);
             }
         };
         gridCard.Controls.Add(_gridRecientes);

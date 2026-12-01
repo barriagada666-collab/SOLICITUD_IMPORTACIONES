@@ -15,7 +15,7 @@
 
 ```powershell
 # 1. Regenerar iconos, wordmark corporativo y banners Inno Setup desde installer/assets/cambiaso_brand_source.png
-dotnet run --project installer/AssetBuilder/AssetBuilder.csproj -c Release
+dotnet run --project installer/AssetBuilder/AssetBuilder.csproj -c Release -- installer/assets v1.1.0
 
 # 2. Restaurar, compilar Debug y Release (0 advertencias, 0 errores) y ejecutar pruebas
 dotnet restore SolicitudImportaciones.sln
@@ -37,10 +37,10 @@ Ejecute en **PowerShell 7 (`pwsh`)** desde la raíz del repositorio:
 Este script ejecuta de forma determinista:
 1. Resolución automática del SDK **.NET 11** y compilador **Inno Setup 7 (`ISCC.exe`)**.
 2. Compilación limpia en **Debug** y **Release** con `TreatWarningsAsErrors=true`.
-3. Ejecución completa de las **18 pruebas automatizadas** en `Release`.
+3. Ejecución completa de las **21 pruebas automatizadas** en `Release`.
 4. Publicación `dotnet publish -c Release -r win-x64 --self-contained true`.
-5. Compilación de **`Instalador\SolicitudImportaciones_Setup_v1.0.0_x64_SelfContained.exe`**.
-6. Empaquetado portable con bandera **`portable.flag`** en **`Instalador\SolicitudImportaciones_Portable_v1.0.0_win-x64.zip`**.
+5. Compilación de **`Instalador\SolicitudImportaciones_Setup_v1.1.0_x64_SelfContained.exe`**.
+6. Empaquetado portable con bandera **`portable.flag`** en **`Instalador\SolicitudImportaciones_Portable_v1.1.0_win-x64.zip`**.
 7. Generación de **`Instalador\checksums_sha256.txt`**.
 
 ---
@@ -53,4 +53,4 @@ El ejecutable `SolicitudImportaciones.exe` soporta banderas CLI de mantenimiento
 - `--verify-portable`: Reporta si `portable.flag` está activo y muestra rutas de configuración, base y logs.
 - `--audit-mdb <ruta_mdb>`: Ejecuta auditoría no destructiva de `BDPañol.mdb` por consola.
 - `--import-mdb <ruta_mdb> [<ruta_sqlite>]`: Migra en lote un archivo Access hacia SQLite WAL v3.
-- `--capture-screenshots <carpeta_salida> [<ruta_sqlite>]`: Captura automáticamente imágenes PNG de los 8 módulos y diálogo de login.
+- `--capture-screenshots <carpeta_salida> [<ruta_sqlite>]`: Captura automáticamente imágenes PNG de los 9 módulos y diálogos de Login y SAP PRD.

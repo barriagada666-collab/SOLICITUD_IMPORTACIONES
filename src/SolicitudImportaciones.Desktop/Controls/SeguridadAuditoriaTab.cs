@@ -220,38 +220,51 @@ public sealed class SeguridadAuditoriaTab : TabControlBase
     private async Task LoadPerfilesAsync()
     {
         _perfiles = [.. await _app.GetPerfilesAsync()];
-        _cbPerfil.Items.Clear();
-        _gridPerfiles.Rows.Clear();
-
-        foreach (PerfilRol p in _perfiles)
+        DataGridViewRow[] rows = new DataGridViewRow[_perfiles.Count];
+        _cbPerfil.BeginUpdate();
+        try
         {
-            _cbPerfil.Items.Add(p);
-            int idx = _gridPerfiles.Rows.Add(p.Id, p.Nombre, p.Descripcion, p.Permisos.Count);
-            _gridPerfiles.Rows[idx].Tag = p;
+            _cbPerfil.Items.Clear();
+            for (int i = 0; i < _perfiles.Count; i++)
+            {
+                PerfilRol p = _perfiles[i];
+                _cbPerfil.Items.Add(p);
+                rows[i] = AppTheme.CreateStyledRow(_gridPerfiles, p, p.Id, p.Nombre, p.Descripcion, p.Permisos.Count);
+            }
+
+            _cbPerfil.DisplayMember = nameof(PerfilRol.Nombre);
+            if (_cbPerfil.Items.Count > 0 && _cbPerfil.SelectedIndex < 0)
+            {
+                _cbPerfil.SelectedIndex = 0;
+            }
+        }
+        finally
+        {
+            _cbPerfil.EndUpdate();
         }
 
-        _cbPerfil.DisplayMember = nameof(PerfilRol.Nombre);
-        if (_cbPerfil.Items.Count > 0 && _cbPerfil.SelectedIndex < 0)
-        {
-            _cbPerfil.SelectedIndex = 0;
-        }
+        AppTheme.PopulateGridFast(_gridPerfiles, rows);
     }
 
     private async Task LoadUsuariosAsync()
     {
         IReadOnlyList<Usuario> users = await _app.GetUsuariosAsync();
-        _gridUsuarios.Rows.Clear();
-        foreach (Usuario u in users)
+        DataGridViewRow[] rows = new DataGridViewRow[users.Count];
+        for (int i = 0; i < users.Count; i++)
         {
-            int idx = _gridUsuarios.Rows.Add(
+            Usuario u = users[i];
+            rows[i] = AppTheme.CreateStyledRow(
+                _gridUsuarios,
+                u,
                 u.Id,
                 u.NombreUsuario,
                 u.NombreCompleto,
                 u.NombrePerfil,
                 u.Activo ? "Activo" : "Inactivo",
                 string.IsNullOrWhiteSpace(u.UltimoAccesoUtc) ? "—" : u.UltimoAccesoUtc);
-            _gridUsuarios.Rows[idx].Tag = u;
         }
+
+        AppTheme.PopulateGridFast(_gridUsuarios, rows);
     }
 
     private void ClearUserForm()
@@ -380,12 +393,14 @@ public sealed class SeguridadAuditoriaTab : TabControlBase
         DateTime? hasta = _chkUsarFechas.Checked ? _dtpHasta.Value.Date.AddDays(1).AddSeconds(-1).ToUniversalTime() : null;
 
         IReadOnlyList<AuditEntry> rows = await _app.GetAuditLogsAsync(desde, hasta, _txtFiltroAudit.Text, 500);
-        _gridAudit.Rows.Clear();
-        foreach (AuditEntry e in rows)
+        DataGridViewRow[] gridRows = new DataGridViewRow[rows.Count];
+        for (int i = 0; i < rows.Count; i++)
         {
-            _gridAudit.Rows.Add(e.Id, e.TimestampUtc, e.Usuario, e.Accion, e.Entidad, e.RegistroId, e.Detalle);
+            AuditEntry e = rows[i];
+            gridRows[i] = AppTheme.CreateStyledRow(_gridAudit, e, e.Id, e.TimestampUtc, e.Usuario, e.Accion, e.Entidad, e.RegistroId, e.Detalle);
         }
 
+        AppTheme.PopulateGridFast(_gridAudit, gridRows);
         SetStatus($"Auditoría consultada: {rows.Count} eventos mostrados.");
     }
 

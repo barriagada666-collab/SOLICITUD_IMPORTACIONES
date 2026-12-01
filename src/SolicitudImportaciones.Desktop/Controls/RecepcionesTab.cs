@@ -245,9 +245,13 @@ public sealed class RecepcionesTab : TabControlBase
         _lblInfoPedido.Text = $"Solicitud {_currentPedido.IdPedido} ({_currentPedido.Planta}) | Fecha: {_currentPedido.FechaPedido:dd-MM-yyyy} | Proveedor: {_currentPedido.AsuntoProveedor} | Estado: {_currentPedido.EstadoPedido}";
         _txtNumeroSap.Text = _currentPedido.NumeroPedidoSap;
 
-        foreach (DetallePedido det in _currentPedido.Detalles)
+        DataGridViewRow[] rows = new DataGridViewRow[_currentPedido.Detalles.Count];
+        for (int i = 0; i < _currentPedido.Detalles.Count; i++)
         {
-            int idx = _grid.Rows.Add(
+            DetallePedido det = _currentPedido.Detalles[i];
+            rows[i] = AppTheme.CreateStyledRow(
+                _grid,
+                det,
                 det.Posicion,
                 det.CodSap,
                 det.CodProveedor,
@@ -257,9 +261,9 @@ public sealed class RecepcionesTab : TabControlBase
                 det.CantidadPendiente.ToString("N2", CultureInfo.InvariantCulture),
                 det.EstadoRecepcion.ToString(),
                 det.FechaRecepcion?.ToString("dd-MM-yyyy", CultureInfo.InvariantCulture) ?? "—");
-            _grid.Rows[idx].Tag = det;
         }
 
+        AppTheme.PopulateGridFast(_grid, rows);
         SetStatus($"Recepción cargada: {_currentPedido.IdPedido} ({_currentPedido.Detalles.Count} ítems).");
     }
 

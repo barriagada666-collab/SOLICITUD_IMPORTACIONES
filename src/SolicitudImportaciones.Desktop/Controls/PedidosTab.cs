@@ -1,6 +1,7 @@
 using System.Globalization;
 using SolicitudImportaciones.Application.Services;
 using SolicitudImportaciones.Desktop.Forms;
+using SolicitudImportaciones.Desktop.Printing;
 using SolicitudImportaciones.Desktop.Theme;
 using SolicitudImportaciones.Domain.Entities;
 using SolicitudImportaciones.Domain.Enums;
@@ -50,6 +51,7 @@ public sealed class PedidosTab : TabControlBase
     private readonly Button _btnAdjuntarProforma;
     private readonly Button _btnQuitarLinea;
     private readonly Button _btnGuardar;
+    private readonly Button _btnImprimir;
     private readonly Button _btnExcel;
     private readonly Button _btnPdf;
     private readonly Button _btnAnular;
@@ -230,11 +232,12 @@ public sealed class PedidosTab : TabControlBase
 
         FlowLayoutPanel fBot = new() { Dock = DockStyle.Top, AutoSize = true, WrapContents = true };
         _btnGuardar = AppTheme.CreateButton("Guardar Solicitud", IconKind.Save, ButtonVariant.Success, (_, _) => RunSafe(SavePedidoAsync), "Guardar pedido en SQLite WAL v3", ToolTipControl);
+        _btnImprimir = AppTheme.CreateButton("Imprimir", IconKind.Print, ButtonVariant.Secondary, (_, _) => RunSafe(PrintPedidoAsync), "Vista previa e impresión directa del documento", ToolTipControl);
         _btnExcel = AppTheme.CreateButton("Exportar Excel", IconKind.Excel, ButtonVariant.Primary, (_, _) => RunSafe(() => ExportPedidoAsync(false)), "Generar planilla oficial Planta PE/TE (.xlsx)", ToolTipControl);
         _btnPdf = AppTheme.CreateButton("Exportar PDF", IconKind.Pdf, ButtonVariant.Danger, (_, _) => RunSafe(() => ExportPedidoAsync(true)), "Generar comprobante PDF corporativo", ToolTipControl);
         _btnAnular = AppTheme.CreateButton("Anular Pedido", IconKind.Ban, ButtonVariant.Warning, (_, _) => RunSafe(AnularPedidoAsync), "Anular solicitud manteniendo historial", ToolTipControl);
         _btnEliminar = AppTheme.CreateButton("Eliminar Pedido", IconKind.Trash, ButtonVariant.Danger, (_, _) => RunSafe(DeletePedidoAsync), "Eliminar solicitud sin recepciones en bodega", ToolTipControl);
-        fBot.Controls.AddRange([_btnGuardar, _btnExcel, _btnPdf, _btnAnular, _btnEliminar]);
+        fBot.Controls.AddRange([_btnGuardar, _btnImprimir, _btnExcel, _btnPdf, _btnAnular, _btnEliminar]);
         bottomCard.Controls.Add(fBot);
 
         root.Controls.Add(hdrCard, 0, 0);
@@ -352,6 +355,39 @@ public sealed class PedidosTab : TabControlBase
 
         RebindLines();
         RefreshPermissions();
+    }
+
+    public async Task OpenExistingOrderAsync(string idPedido)
+    {
+        PedidoImportacion? ped = await _app.GetPedidoCompletoAsync(idPedido);
+        if (ped is null) return;
+
+        _suppressEvents = true;
+        try
+        {
+            _rbEditar.Checked = true;
+            _cbPlanta.SelectedItem = ped.Planta;
+            _cbPedidosExistentes.Enabled = true;
+        }
+        finally
+        {
+            _suppressEvents = false;
+        }
+
+        await RefreshExistingOrdersComboAsync();
+        _suppressEvents = true;
+        try
+        {
+            _cbPedidosExistentes.SelectedValue = ped.IdPedido;
+        }
+        finally
+        {
+            _suppressEvents = false;
+        }
+
+        await LoadSelectedPedidoAsync();
+        RefreshPermissions();
+        SetStatus($"Solicitud {ped.IdPedido} cargada en Editor PE/TE.");
     }
 
     private async Task SwitchToNewModeAsync()
@@ -661,6 +697,24 @@ public sealed class PedidosTab : TabControlBase
         {
             await SwitchToNewModeAsync();
         }
+    }
+
+    private async Task PrintPedidoAsync()
+    {
+        string id = _txtIdPedido.Text.Trim();
+        if (string.IsNullOrEmpty(id)) return;
+        PedidoImportacion? ped = await _app.GetPedidoCompletoAsync(id);
+        if (ped is null)
+        {
+            await SavePedidoAsync();
+            id = _txtIdPedido.Text.Trim();
+            ped = await _app.GetPedidoCompletoAsync(id);
+            if (ped is null) return;
+        }
+
+        IReadOnlyList<PlantaConfiguracion> plantas = await _app.GetPlantasConfigAsync();
+        PlantaConfiguracion cfg = plantas.FirstOrDefault(p => p.Planta == ped.Planta) ?? new PlantaConfiguracion { Planta = ped.Planta };
+        DirectPrintService.ShowPrintPreviewPedido(this, ped, cfg);
     }
 
     private async Task ExportPedidoAsync(bool asPdf)

@@ -69,7 +69,7 @@ public sealed partial class SqliteImportacionesRepository
             res.ItemsCriticosUltimaConsulta = Convert.ToInt32(await cmdCrit.ExecuteScalarAsync(ct).ConfigureAwait(false), CultureInfo.InvariantCulture);
         }
 
-        res.PedidosRecientes = [.. (await GetPedidosAsync(null, true, null, ct).ConfigureAwait(false)).Take(12)];
+        res.PedidosRecientes = [.. await GetPedidosAsync(null, true, null, null, null, null, null, 12, ct).ConfigureAwait(false)];
         return res;
     }
 
@@ -120,7 +120,7 @@ public sealed partial class SqliteImportacionesRepository
 
         if (idGrupo.HasValue && idGrupo.Value > 0)
         {
-            whereClauses.Add("EXISTS (SELECT 1 FROM grupos_item gi WHERE gi.id_grupo = @idGrupo AND (gi.id_item = i.id_item OR (gi.cod_sap <> '' AND UPPER(gi.cod_sap) = UPPER(ic.cod_sap))))");
+            whereClauses.Add("EXISTS (SELECT 1 FROM grupos_item gi WHERE gi.id_grupo = @idGrupo AND (gi.id_item = i.id_item OR (gi.cod_sap <> '' AND gi.cod_sap = ic.cod_sap COLLATE NOCASE)))");
             cmd.Parameters.AddWithValue("@idGrupo", idGrupo.Value);
         }
 
@@ -151,7 +151,7 @@ public sealed partial class SqliteImportacionesRepository
         string whereSql = string.Join(" AND ", whereClauses);
         cmd.CommandText = $"""
             WITH item_match AS (
-                SELECT cod_sap,
+                SELECT cod_sap COLLATE NOCASE AS cod_sap_nc,
                        MIN(id_item) AS id_item,
                        MAX(cod_proveedor) AS cod_proveedor,
                        MAX(desc_item) AS desc_item,
@@ -160,7 +160,7 @@ public sealed partial class SqliteImportacionesRepository
                        MAX(prioridad_item) AS prioridad_item
                 FROM item
                 WHERE cod_sap <> ''
-                GROUP BY cod_sap
+                GROUP BY cod_sap COLLATE NOCASE
             ),
             pend_agg AS (
                 SELECT dp.id_item,
@@ -191,7 +191,7 @@ public sealed partial class SqliteImportacionesRepository
                    ic.cant_solicitar,
                    COALESCE(pend.cant_pendiente, 0) AS cant_pendiente
             FROM items_consulta ic
-            LEFT JOIN item_match i ON UPPER(i.cod_sap) = UPPER(ic.cod_sap)
+            LEFT JOIN item_match i ON i.cod_sap_nc = ic.cod_sap COLLATE NOCASE
             LEFT JOIN pend_agg pend ON pend.id_item = i.id_item
             WHERE {whereSql}
             ORDER BY ic.cant_solicitar DESC, ic.cod_sap ASC;

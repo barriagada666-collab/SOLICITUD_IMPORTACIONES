@@ -185,6 +185,37 @@ public static class AppTheme
         };
     }
 
+    /// <summary>Carga masiva rápida sin parpadeo ni recálculo intermedio por fila en grillas WinForms.</summary>
+    public static void PopulateGridFast(DataGridView grid, DataGridViewRow[] rows)
+    {
+        grid.SuspendLayout();
+        try
+        {
+            grid.Rows.Clear();
+            if (rows.Length > 0)
+            {
+                grid.Rows.AddRange(rows);
+            }
+        }
+        finally
+        {
+            grid.ResumeLayout(performLayout: true);
+        }
+    }
+
+    public static DataGridViewRow CreateStyledRow(DataGridView grid, object? tag, params object?[] values)
+    {
+        DataGridViewRow row = new();
+        row.CreateCells(grid);
+        for (int i = 0; i < values.Length && i < row.Cells.Count; i++)
+        {
+            row.Cells[i].Value = values[i];
+        }
+
+        row.Tag = tag;
+        return row;
+    }
+
     public static Panel CreateCard(string? title = null)
     {
         Panel card = new()

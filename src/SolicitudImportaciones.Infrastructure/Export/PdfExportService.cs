@@ -1,5 +1,4 @@
 using System.Globalization;
-using System.Reflection;
 using iTextSharp.text;
 using iTextSharp.text.pdf;
 using SolicitudImportaciones.Domain.Entities;
@@ -17,6 +16,15 @@ public sealed partial class ClosedXmlExportService
     private static readonly BaseColor PdfGold = new(201, 164, 110);
     private static readonly BaseColor PdfZebra = new(248, 250, 252);
     private static readonly BaseColor PdfBorder = new(203, 213, 225);
+    private static readonly Font PdfFontTitle = FontFactory.GetFont(FontFactory.HELVETICA_BOLD, 15f, PdfPetrol);
+    private static readonly Font PdfFontSub = FontFactory.GetFont(FontFactory.HELVETICA, 9f, PdfTeal);
+    private static readonly Font PdfFontLbl = FontFactory.GetFont(FontFactory.HELVETICA_BOLD, 8.5f, PdfPetrol);
+    private static readonly Font PdfFontVal = FontFactory.GetFont(FontFactory.HELVETICA, 8.5f, PdfBlack);
+    private static readonly Font PdfFontHdr = FontFactory.GetFont(FontFactory.HELVETICA_BOLD, 8f, PdfWhite);
+    private static readonly Font PdfFontCell = FontFactory.GetFont(FontFactory.HELVETICA, 7.8f, PdfBlack);
+    private static readonly Font PdfFontSummary = FontFactory.GetFont(FontFactory.HELVETICA, 8.5f, PdfBlack);
+    private static readonly Font PdfFontSummaryHi = FontFactory.GetFont(FontFactory.HELVETICA_BOLD, 8.5f, PdfWhite);
+    private static readonly CultureInfo ClCulture = CultureInfo.GetCultureInfo("es-CL");
 
     public string ExportSolicitudImportacionPdf(string filePath, PedidoImportacion pedido, PlantaConfiguracion plantaConfig)
     {
@@ -172,25 +180,68 @@ public sealed partial class ClosedXmlExportService
         return filePath;
     }
 
+    public string ExportInformePedidosPdf(string filePath, IReadOnlyList<PedidoImportacion> pedidos, string tituloFiltro)
+    {
+        EnsureDirectory(filePath);
+        using FileStream fs = File.Create(filePath);
+        using Document doc = new(PageSize.Letter.Rotate(), 22, 22, 22, 24);
+        PdfWriter.GetInstance(doc, fs);
+        doc.Open();
+
+        AddPdfHeader(doc, "INFORME CONSOLIDADO DE SOLICITUDES PE / TE", string.IsNullOrWhiteSpace(tituloFiltro) ? $"Total registros: {pedidos.Count}" : $"{tituloFiltro} ({pedidos.Count} solicitudes)");
+
+        PdfPTable tbl = new(10) { WidthPercentage = 100 };
+        tbl.SetWidths([11f, 6f, 9f, 24f, 15f, 10f, 7f, 10f, 12f, 9f]);
+        AddPdfTableHeaders(tbl, ["N° Pedido", "Planta", "Fecha", "Proveedor / Asunto", "Trámite", "SAP PO", "Mon.", "Total Orig.", "Total CLP", "Estado"]);
+
+        decimal sumClp = 0m;
+        int idx = 0;
+        foreach (PedidoImportacion p in pedidos)
+        {
+            BaseColor bg = idx++ % 2 == 1 ? PdfZebra : PdfWhite;
+            AddPdfCell(tbl, p.IdPedido, bg);
+            AddPdfCell(tbl, p.Planta.ToString(), bg, Element.ALIGN_CENTER);
+            AddPdfCell(tbl, p.FechaPedido.ToString("dd-MM-yyyy", CultureInfo.InvariantCulture), bg, Element.ALIGN_CENTER);
+            AddPdfCell(tbl, p.AsuntoProveedor, bg);
+            AddPdfCell(tbl, SolicitudImportaciones.Domain.Services.DomainNormalizer.ToDisplayText(p.Tramite), bg);
+            AddPdfCell(tbl, p.NumeroPedidoSap, bg);
+            AddPdfCell(tbl, p.MonedaPrincipal.ToString(), bg, Element.ALIGN_CENTER);
+            AddPdfCell(tbl, p.Total.ToString("N2", ClCulture), bg, Element.ALIGN_RIGHT);
+            AddPdfCell(tbl, $"$ {p.TotalPesos.ToString("N0", ClCulture)}", bg, Element.ALIGN_RIGHT);
+            AddPdfCell(tbl, p.EstadoPedido.ToString(), bg, Element.ALIGN_CENTER);
+            if (p.EstadoPedido != SolicitudImportaciones.Domain.Enums.EstadoPedido.Anulado)
+            {
+                sumClp += p.TotalPesos;
+            }
+        }
+
+        tbl.SpacingAfter = 10f;
+        doc.Add(tbl);
+
+        PdfPTable totTbl = new(2) { WidthPercentage = 36, HorizontalAlignment = Element.ALIGN_RIGHT };
+        totTbl.SetWidths([55f, 45f]);
+        AddSummaryRow(totTbl, "TOTAL MONTO ACTIVO (CLP)", $"$ {sumClp.ToString("N0", ClCulture)}", true);
+        doc.Add(totTbl);
+
+        doc.Close();
+        return filePath;
+    }
+
     private static void AddPdfHeader(Document doc, string titulo, string subtitulo)
     {
         PdfPTable hdr = new(2) { WidthPercentage = 100, SpacingAfter = 10f };
         hdr.SetWidths([25f, 75f]);
 
         PdfPCell logoCell = new() { Border = Rectangle.BOTTOM_BORDER, BorderColor = PdfGold, BorderWidth = 2f, PaddingBottom = 6f };
-        Assembly asm = typeof(ClosedXmlExportService).Assembly;
-        using Stream? imgStream = asm.GetManifestResourceStream("SolicitudImportaciones.Infrastructure.Assets.cambiaso_wordmark.png");
-        if (imgStream is not null)
+        if (CachedWordmarkBytes is not null && CachedWordmarkBytes.Length > 0)
         {
-            Image logo = Image.GetInstance(imgStream);
+            Image logo = Image.GetInstance(CachedWordmarkBytes);
             logo.ScaleToFit(120f, 44f);
             logoCell.AddElement(logo);
         }
 
         hdr.AddCell(logoCell);
 
-        Font fTitle = FontFactory.GetFont(FontFactory.HELVETICA_BOLD, 15f, PdfPetrol);
-        Font fSub = FontFactory.GetFont(FontFactory.HELVETICA, 9f, PdfTeal);
         PdfPCell txtCell = new()
         {
             Border = Rectangle.BOTTOM_BORDER,
@@ -200,8 +251,8 @@ public sealed partial class ClosedXmlExportService
             HorizontalAlignment = Element.ALIGN_RIGHT,
             PaddingBottom = 6f
         };
-        Paragraph p1 = new(titulo, fTitle) { Alignment = Element.ALIGN_RIGHT };
-        Paragraph p2 = new(subtitulo, fSub) { Alignment = Element.ALIGN_RIGHT };
+        Paragraph p1 = new(titulo, PdfFontTitle) { Alignment = Element.ALIGN_RIGHT };
+        Paragraph p2 = new(subtitulo, PdfFontSub) { Alignment = Element.ALIGN_RIGHT };
         txtCell.AddElement(p1);
         txtCell.AddElement(p2);
         hdr.AddCell(txtCell);
@@ -221,10 +272,9 @@ public sealed partial class ClosedXmlExportService
 
     private static void AddPdfTableHeaders(PdfPTable tbl, string[] headers)
     {
-        Font fHdr = FontFactory.GetFont(FontFactory.HELVETICA_BOLD, 8f, PdfWhite);
         foreach (string h in headers)
         {
-            PdfPCell c = new(new Phrase(h, fHdr))
+            PdfPCell c = new(new Phrase(h, PdfFontHdr))
             {
                 BackgroundColor = PdfPetrol,
                 BorderColor = PdfBorder,
@@ -238,8 +288,7 @@ public sealed partial class ClosedXmlExportService
 
     private static void AddPdfCell(PdfPTable tbl, string text, BaseColor bg, int align = Element.ALIGN_LEFT)
     {
-        Font fCell = FontFactory.GetFont(FontFactory.HELVETICA, 7.8f, PdfBlack);
-        PdfPCell c = new(new Phrase(text, fCell))
+        PdfPCell c = new(new Phrase(text, PdfFontCell))
         {
             BackgroundColor = bg,
             BorderColor = PdfBorder,
@@ -252,7 +301,7 @@ public sealed partial class ClosedXmlExportService
 
     private static void AddSummaryRow(PdfPTable tbl, string label, string value, bool highlight)
     {
-        Font f = FontFactory.GetFont(highlight ? FontFactory.HELVETICA_BOLD : FontFactory.HELVETICA, 8.5f, highlight ? PdfWhite : PdfBlack);
+        Font f = highlight ? PdfFontSummaryHi : PdfFontSummary;
         BaseColor bg = highlight ? PdfPetrol : PdfZebra;
         tbl.AddCell(new PdfPCell(new Phrase(label, f)) { BackgroundColor = bg, BorderColor = PdfBorder, Padding = 5f });
         tbl.AddCell(new PdfPCell(new Phrase(value, f)) { BackgroundColor = bg, BorderColor = PdfBorder, Padding = 5f, HorizontalAlignment = Element.ALIGN_RIGHT });
@@ -260,8 +309,7 @@ public sealed partial class ClosedXmlExportService
 
     private static void AddSignCell(PdfPTable tbl, string text)
     {
-        Font f = FontFactory.GetFont(FontFactory.HELVETICA, 8.5f, PdfPetrol);
-        PdfPCell cell = new(new Phrase(text, f))
+        PdfPCell cell = new(new Phrase(text, PdfFontLbl))
         {
             Border = Rectangle.TOP_BORDER,
             BorderColor = PdfPetrol,

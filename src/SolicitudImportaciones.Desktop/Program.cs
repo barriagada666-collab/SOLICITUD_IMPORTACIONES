@@ -21,6 +21,7 @@ internal static class Program
         public required SqliteImportacionesRepository Repository { get; init; }
         public required AuthSessionService Session { get; init; }
         public required ImportacionesAppService App { get; init; }
+        public required ISapConnectorService SapConnector { get; init; }
         public required string WalMode { get; init; }
 
         public void Dispose() => Repository.Dispose();
@@ -82,7 +83,7 @@ internal static class Program
                     break;
                 }
 
-                using MainForm main = new(runtime.App, runtime.Session, settingsStore, settings, runtime.WalMode, OnDatabasePathChangedAsync);
+                using MainForm main = new(runtime.App, runtime.Session, settingsStore, settings, runtime.SapConnector, runtime.WalMode, OnDatabasePathChangedAsync);
                 System.Windows.Forms.Application.Run(main);
 
                 if (!main.LogoutRequested)
@@ -127,6 +128,7 @@ internal static class Program
         AuthSessionService session = new(repo);
         MdbMigrationService mdb = new(repo);
         SapStockExcelReader sap = new();
+        SapGuiConnectorService sapConnector = new();
         ClosedXmlExportService exp = new();
         ImportacionesAppService app = new(repo, repo, session, mdb, sap, exp);
 
@@ -136,6 +138,7 @@ internal static class Program
             Repository = repo,
             Session = session,
             App = app,
+            SapConnector = sapConnector,
             WalMode = wal
         };
     }
@@ -248,8 +251,20 @@ internal static class Program
                     loginDlg.Close();
                 }
 
-                // Capturar MainForm y sus 8 módulos sobre contexto STA activo
-                using MainForm main = new(rt.App, rt.Session, store, settings, rt.WalMode, _ => Task.CompletedTask);
+                // Capturar SapConexionDialog
+                using (SapConexionDialog sapDlg = new(store, settings, rt.SapConnector))
+                {
+                    sapDlg.StartPosition = FormStartPosition.Manual;
+                    sapDlg.Location = new Point(80, 80);
+                    sapDlg.Show();
+                    System.Windows.Forms.Application.DoEvents();
+                    await Task.Delay(120);
+                    SaveFormScreenshot(sapDlg, Path.Combine(outDir, "sap_conexion.png"));
+                    sapDlg.Close();
+                }
+
+                // Capturar MainForm y sus 9 módulos sobre contexto STA activo
+                using MainForm main = new(rt.App, rt.Session, store, settings, rt.SapConnector, rt.WalMode, _ => Task.CompletedTask);
                 main.StartPosition = FormStartPosition.Manual;
                 main.Location = new Point(20, 20);
                 main.Size = new Size(1380, 860);
@@ -258,9 +273,10 @@ internal static class Program
                 string[] fileNames =
                 [
                     "dashboard.png",
+                    "pedidos.png",
+                    "gestion_pedidos.png",
                     "consulta_sap.png",
                     "cotizaciones.png",
-                    "pedidos.png",
                     "recepciones.png",
                     "catalogos.png",
                     "migracion_mdb.png",

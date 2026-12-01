@@ -443,6 +443,7 @@ public sealed class MdbMigrationService(IImportacionesRepository repository) : I
         int orphanDet = 0;
         if (data.TryGetValue("DETALLE_PEDIDO", out List<Dictionary<string, object?>>? rawDet))
         {
+            Dictionary<string, HashSet<(int IdItem, int Pos)>> seenKeys = new(StringComparer.OrdinalIgnoreCase);
             foreach (Dictionary<string, object?> r in rawDet)
             {
                 string idp = GetStr(r, "id_pedido", "Id_Pedido");
@@ -454,10 +455,17 @@ public sealed class MdbMigrationService(IImportacionesRepository repository) : I
                 }
 
                 if (idi <= 0) continue;
+                if (!seenKeys.TryGetValue(idp, out HashSet<(int IdItem, int Pos)>? keySet))
+                {
+                    keySet = [];
+                    seenKeys[idp] = keySet;
+                }
+
                 int pos = GetInt(r, "POSICION", "posicion");
-                if (pos <= 0 || pedido.Detalles.Any(d => d.IdItem == idi && d.Posicion == pos))
+                if (pos <= 0 || !keySet.Add((idi, pos)))
                 {
                     pos = pedido.Detalles.Count + 1;
+                    keySet.Add((idi, pos));
                 }
 
                 itemsById.TryGetValue(idi, out RepuestoItem? itemInfo);

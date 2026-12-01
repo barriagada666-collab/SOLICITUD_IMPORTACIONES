@@ -195,7 +195,16 @@ public sealed partial class SqliteImportacionesRepository
         await tx.CommitAsync(ct).ConfigureAwait(false);
     }
 
-    public async Task<IReadOnlyList<PedidoImportacion>> GetPedidosAsync(PlantaCodigo? planta = null, bool incluirAnulados = true, string? filtro = null, CancellationToken ct = default)
+    public async Task<IReadOnlyList<PedidoImportacion>> GetPedidosAsync(
+        PlantaCodigo? planta = null,
+        bool incluirAnulados = true,
+        string? filtro = null,
+        EstadoPedido? estado = null,
+        TipoTramite? tramite = null,
+        DateOnly? desde = null,
+        DateOnly? hasta = null,
+        int? limit = null,
+        CancellationToken ct = default)
     {
         await using SqliteConnection conn = await OpenConnectionAsync(ct).ConfigureAwait(false);
         await using SqliteCommand cmd = conn.CreateCommand();
@@ -203,37 +212,93 @@ public sealed partial class SqliteImportacionesRepository
         List<string> where = [];
         if (planta.HasValue)
         {
-            where.Add("UPPER(planta) = @pl");
+            where.Add("UPPER(p.planta) = @pl");
             cmd.Parameters.AddWithValue("@pl", planta.Value.ToString());
         }
 
         if (!incluirAnulados)
         {
-            where.Add("LOWER(estado_pedido) <> 'anulado'");
+            where.Add("LOWER(p.estado_pedido) <> 'anulado'");
+        }
+
+        if (estado.HasValue)
+        {
+            switch (estado.Value)
+            {
+                case EstadoPedido.Anulado:
+                    where.Add("LOWER(p.estado_pedido) = 'anulado'");
+                    break;
+                case EstadoPedido.Completado:
+                    where.Add("LOWER(p.estado_pedido) IN ('completado', 'recibido')");
+                    break;
+                case EstadoPedido.Pendiente:
+                    where.Add("LOWER(p.estado_pedido) = 'pendiente'");
+                    break;
+                default:
+                    where.Add("LOWER(p.estado_pedido) NOT IN ('anulado', 'completado', 'recibido', 'pendiente')");
+                    break;
+            }
+        }
+
+        if (tramite.HasValue)
+        {
+            where.Add("UPPER(p.tramite_pedido) = @tra");
+            cmd.Parameters.AddWithValue("@tra", DomainNormalizer.ToDisplayText(tramite.Value));
+        }
+
+        if (desde.HasValue)
+        {
+            where.Add("p.fecha_pedido >= @desde");
+            cmd.Parameters.AddWithValue("@desde", desde.Value.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture));
+        }
+
+        if (hasta.HasValue)
+        {
+            where.Add("p.fecha_pedido <= @hasta");
+            cmd.Parameters.AddWithValue("@hasta", hasta.Value.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture));
         }
 
         string q = (filtro ?? string.Empty).Trim();
         if (!string.IsNullOrEmpty(q))
         {
-            where.Add("(id_pedido LIKE @q COLLATE NOCASE OR asunto_pedido LIKE @q COLLATE NOCASE OR n_pedido_sap LIKE @q COLLATE NOCASE)");
+            where.Add("(p.id_pedido LIKE @q COLLATE NOCASE OR p.asunto_pedido LIKE @q COLLATE NOCASE OR p.n_pedido_sap LIKE @q COLLATE NOCASE OR p.creado_por LIKE @q COLLATE NOCASE)");
             cmd.Parameters.AddWithValue("@q", $"%{q}%");
         }
 
         string whereSql = where.Count > 0 ? "WHERE " + string.Join(" AND ", where) : string.Empty;
+        string limitSql = limit.HasValue && limit.Value > 0 ? "LIMIT @lim" : string.Empty;
+        if (!string.IsNullOrEmpty(limitSql))
+        {
+            cmd.Parameters.AddWithValue("@lim", limit!.Value);
+        }
+
         cmd.CommandText = $"""
-            SELECT id_pedido, planta, fecha_pedido, estado_pedido, tramite_pedido, asunto_pedido, moneda_principal,
-                   subtotal, desc_costo_a1, valor_costo_a1, desc_costo_a2, valor_costo_a2, desc_costo_a3, valor_costo_a3, desc_costo_a4, valor_costo_a4,
-                   total, dkk_usd_observado, usd_euro_observado, usd_clp_observado, total_pesos, id_consulta, n_pedido_sap, creado_por, actualizado_en_utc
-            FROM pedidos
+            SELECT p.id_pedido, p.planta, p.fecha_pedido, p.estado_pedido, p.tramite_pedido, p.asunto_pedido, p.moneda_principal,
+                   p.subtotal, p.desc_costo_a1, p.valor_costo_a1, p.desc_costo_a2, p.valor_costo_a2, p.desc_costo_a3, p.valor_costo_a3, p.desc_costo_a4, p.valor_costo_a4,
+                   p.total, p.dkk_usd_observado, p.usd_euro_observado, p.usd_clp_observado, p.total_pesos, p.id_consulta, p.n_pedido_sap, p.creado_por, p.actualizado_en_utc,
+                   COALESCE(agg.cant_lineas, 0) AS cant_lineas,
+                   COALESCE(agg.recibidas, 0) AS recibidas
+            FROM pedidos p
+            LEFT JOIN (
+                SELECT id_pedido,
+                       COUNT(*) AS cant_lineas,
+                       SUM(CASE WHEN LOWER(estado_recepcion) = 'recibido' THEN 1 ELSE 0 END) AS recibidas
+                FROM detalle_pedido
+                GROUP BY id_pedido
+            ) agg ON agg.id_pedido = p.id_pedido
             {whereSql}
-            ORDER BY fecha_pedido DESC, id_pedido DESC;
+            ORDER BY p.fecha_pedido DESC, p.id_pedido DESC
+            {limitSql};
             """;
 
         List<PedidoImportacion> list = [];
         await using SqliteDataReader rdr = await cmd.ExecuteReaderAsync(ct).ConfigureAwait(false);
         while (await rdr.ReadAsync(ct).ConfigureAwait(false))
         {
-            list.Add(ReadPedidoHeader(rdr));
+            PedidoImportacion item = ReadPedidoHeader(rdr);
+            item.CantidadLineas = rdr.GetInt32(25);
+            item.LineasRecibidas = rdr.GetInt32(26);
+            list.Add(item);
         }
 
         return list;
@@ -386,7 +451,7 @@ public sealed partial class SqliteImportacionesRepository
             ("@id", pedido.IdPedido.Trim()),
             ("@pl", pedido.Planta.ToString()),
             ("@fec", pedido.FechaPedido.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture)),
-            ("@est", pedido.EstadoPedido == EstadoPedido.Anulado ? "anulado" : "estado"),
+            ("@est", ToDbEstadoPedido(pedido.EstadoPedido)),
             ("@tra", DomainNormalizer.ToDisplayText(pedido.Tramite)),
             ("@asu", pedido.AsuntoProveedor.Trim()),
             ("@mon", pedido.MonedaPrincipal.ToString()),
@@ -488,6 +553,38 @@ public sealed partial class SqliteImportacionesRepository
         await AddAuditTxAsync(conn, tx, usuario, esNuevo ? "CREAR_PEDIDO" : "ACTUALIZAR_PEDIDO", "Pedidos", pedido.IdPedido, $"{pedido.Planta} | {pedido.AsuntoProveedor} | {pedido.MonedaPrincipal} {pedido.Total:N2}", ct).ConfigureAwait(false);
         await tx.CommitAsync(ct).ConfigureAwait(false);
         return pedido;
+    }
+
+    public async Task UpdateEstadoPedidoAsync(string idPedido, EstadoPedido nuevoEstado, string motivo, string usuario, CancellationToken ct = default)
+    {
+        await using SqliteConnection conn = await OpenConnectionAsync(ct).ConfigureAwait(false);
+        await using SqliteTransaction tx = conn.BeginTransaction();
+        string dbEstado = ToDbEstadoPedido(nuevoEstado);
+        await ExecuteTxAsync(
+            conn,
+            tx,
+            "UPDATE pedidos SET estado_pedido = @est, actualizado_en_utc = @ts WHERE id_pedido = @id;",
+            ct,
+            ("@id", idPedido),
+            ("@est", dbEstado),
+            ("@ts", DateTime.UtcNow.ToString("O", CultureInfo.InvariantCulture))).ConfigureAwait(false);
+
+        if (nuevoEstado == EstadoPedido.Anulado)
+        {
+            await ExecuteTxAsync(conn, tx, "UPDATE detalle_pedido SET estado_recepcion = 'anulado' WHERE id_pedido = @id;", ct, ("@id", idPedido)).ConfigureAwait(false);
+        }
+        else if (nuevoEstado == EstadoPedido.Completado)
+        {
+            await ExecuteTxAsync(conn, tx, "UPDATE detalle_pedido SET estado_recepcion = 'Recibido' WHERE id_pedido = @id AND LOWER(estado_recepcion) <> 'anulado';", ct, ("@id", idPedido)).ConfigureAwait(false);
+        }
+        else
+        {
+            await ExecuteTxAsync(conn, tx, "UPDATE detalle_pedido SET estado_recepcion = 'Pendiente' WHERE id_pedido = @id AND LOWER(estado_recepcion) = 'anulado';", ct, ("@id", idPedido)).ConfigureAwait(false);
+        }
+
+        string detalleAudit = string.IsNullOrWhiteSpace(motivo) ? $"Estado -> {nuevoEstado}" : $"Estado -> {nuevoEstado} ({motivo.Trim()})";
+        await AddAuditTxAsync(conn, tx, usuario, "MODERAR_ESTADO_PEDIDO", "Pedidos", idPedido, detalleAudit, ct).ConfigureAwait(false);
+        await tx.CommitAsync(ct).ConfigureAwait(false);
     }
 
     public async Task AnularPedidoAsync(string idPedido, string usuario, CancellationToken ct = default)
@@ -1073,7 +1170,7 @@ public sealed partial class SqliteImportacionesRepository
                 cmdPed.Parameters["@id"].Value = p.IdPedido;
                 cmdPed.Parameters["@pl"].Value = p.Planta.ToString();
                 cmdPed.Parameters["@fec"].Value = p.FechaPedido.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
-                cmdPed.Parameters["@est"].Value = p.EstadoPedido == EstadoPedido.Anulado ? "anulado" : "estado";
+                cmdPed.Parameters["@est"].Value = ToDbEstadoPedido(p.EstadoPedido);
                 cmdPed.Parameters["@tra"].Value = DomainNormalizer.ToDisplayText(p.Tramite);
                 cmdPed.Parameters["@asu"].Value = p.AsuntoProveedor;
                 cmdPed.Parameters["@mon"].Value = p.MonedaPrincipal.ToString();
@@ -1480,6 +1577,14 @@ public sealed partial class SqliteImportacionesRepository
 
         return list;
     }
+
+    private static string ToDbEstadoPedido(EstadoPedido estado) => estado switch
+    {
+        EstadoPedido.Anulado => "anulado",
+        EstadoPedido.Pendiente => "pendiente",
+        EstadoPedido.Completado => "completado",
+        _ => "estado"
+    };
 
     private static PedidoImportacion ReadPedidoHeader(SqliteDataReader rdr) => new()
     {

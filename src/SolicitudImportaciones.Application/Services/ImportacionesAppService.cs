@@ -235,11 +235,25 @@ public sealed class ImportacionesAppService(
         return _repo.DeleteCotizacionAsync(idCotizacion, _session.CurrentUsername, ct);
     }
 
-    // Pedidos
+    // Pedidos y Moderación CRUD
     public Task<IReadOnlyList<PedidoImportacion>> GetPedidosAsync(PlantaCodigo? planta = null, bool incluirAnulados = true, string? filtro = null, CancellationToken ct = default)
     {
         _session.DemandPermission(PermisoSistema.ConsultarStockSap);
-        return _repo.GetPedidosAsync(planta, incluirAnulados, filtro, ct);
+        return _repo.GetPedidosAsync(planta, incluirAnulados, filtro, null, null, null, null, null, ct);
+    }
+
+    public Task<IReadOnlyList<PedidoImportacion>> GetPedidosFiltradosAsync(
+        PlantaCodigo? planta = null,
+        EstadoPedido? estado = null,
+        TipoTramite? tramite = null,
+        DateOnly? desde = null,
+        DateOnly? hasta = null,
+        string? filtro = null,
+        int? limit = null,
+        CancellationToken ct = default)
+    {
+        _session.DemandPermission(PermisoSistema.ConsultarStockSap);
+        return _repo.GetPedidosAsync(planta, incluirAnulados: true, filtro, estado, tramite, desde, hasta, limit, ct);
     }
 
     public Task<PedidoImportacion?> GetPedidoCompletoAsync(string idPedido, CancellationToken ct = default)
@@ -270,6 +284,67 @@ public sealed class ImportacionesAppService(
         ImportacionCalculator.AplicarCalculo(pedido);
         pedido.CreadoPor = _session.CurrentUsername;
         return _repo.SavePedidoAsync(pedido, esNuevo, _session.CurrentUsername, ct);
+    }
+
+    public Task UpdateEstadoPedidoAsync(string idPedido, EstadoPedido nuevoEstado, string motivo, CancellationToken ct = default)
+    {
+        _session.DemandPermission(nuevoEstado == EstadoPedido.Anulado ? PermisoSistema.AnularEliminarPedidos : PermisoSistema.ModificarPedidos);
+        return _repo.UpdateEstadoPedidoAsync(idPedido, nuevoEstado, motivo, _session.CurrentUsername, ct);
+    }
+
+    public async Task<PedidoImportacion> DuplicatePedidoAsync(string sourceIdPedido, PlantaCodigo? targetPlanta = null, CancellationToken ct = default)
+    {
+        _session.DemandPermission(PermisoSistema.CrearPedidos);
+        PedidoImportacion orig = await _repo.GetPedidoCompletoAsync(sourceIdPedido, ct).ConfigureAwait(false)
+            ?? throw new InvalidOperationException($"No existe la solicitud '{sourceIdPedido}'.");
+
+        PlantaCodigo planta = targetPlanta ?? orig.Planta;
+        string nextId = await _repo.GetNextPedidoIdAsync(planta, ct).ConfigureAwait(false);
+        PedidoImportacion clone = new()
+        {
+            IdPedido = nextId,
+            Planta = planta,
+            FechaPedido = DateOnly.FromDateTime(DateTime.Today),
+            EstadoPedido = EstadoPedido.Activo,
+            Tramite = orig.Tramite,
+            AsuntoProveedor = orig.AsuntoProveedor,
+            MonedaPrincipal = orig.MonedaPrincipal,
+            DescCostoA1 = orig.DescCostoA1,
+            ValorCostoA1 = orig.ValorCostoA1,
+            DescCostoA2 = orig.DescCostoA2,
+            ValorCostoA2 = orig.ValorCostoA2,
+            DescCostoA3 = orig.DescCostoA3,
+            ValorCostoA3 = orig.ValorCostoA3,
+            DescCostoA4 = orig.DescCostoA4,
+            ValorCostoA4 = orig.ValorCostoA4,
+            TasaDkkLibraUsd = orig.TasaDkkLibraUsd,
+            TasaUsdEuro = orig.TasaUsdEuro,
+            TasaClp = orig.TasaClp,
+            IdConsulta = orig.IdConsulta,
+            CreadoPor = _session.CurrentUsername,
+            Detalles =
+            [
+                .. orig.Detalles.Select((d, idx) => new DetallePedido
+                {
+                    IdPedido = nextId,
+                    IdItem = d.IdItem,
+                    Posicion = idx + 1,
+                    CodSap = d.CodSap,
+                    CodProveedor = d.CodProveedor,
+                    Descripcion = d.Descripcion,
+                    Destino = d.Destino,
+                    Proforma = d.Proforma,
+                    PathProforma = d.PathProforma,
+                    Cantidad = d.Cantidad,
+                    CostoUnitario = d.CostoUnitario,
+                    Moneda = d.Moneda,
+                    EstadoRecepcion = EstadoRecepcion.Pendiente
+                })
+            ]
+        };
+
+        ImportacionCalculator.AplicarCalculo(clone);
+        return await _repo.SavePedidoAsync(clone, esNuevo: true, _session.CurrentUsername, ct).ConfigureAwait(false);
     }
 
     public Task AnularPedidoAsync(string idPedido, CancellationToken ct = default)
@@ -401,6 +476,27 @@ public sealed class ImportacionesAppService(
         _session.DemandPermission(PermisoSistema.AdministrarSeguridad);
         IReadOnlyList<AuditEntry> rows = await _authRepo.GetAuditLogsAsync(desdeUtc, hastaUtc, filtro, 2000, ct).ConfigureAwait(false);
         return _exporter.ExportAuditoriaExcel(filePath, rows);
+    }
+
+    public async Task<string> ExportInformePedidosAsync(
+        PlantaCodigo? planta,
+        EstadoPedido? estado,
+        TipoTramite? tramite,
+        DateOnly? desde,
+        DateOnly? hasta,
+        string? filtro,
+        string tituloFiltro,
+        string filePath,
+        bool asPdf,
+        CancellationToken ct = default)
+    {
+        _session.DemandPermission(PermisoSistema.ConsultarStockSap);
+        IReadOnlyList<PedidoImportacion> pedidos = await _repo.GetPedidosAsync(planta, true, filtro, estado, tramite, desde, hasta, null, ct).ConfigureAwait(false);
+        string outPath = asPdf
+            ? _exporter.ExportInformePedidosPdf(filePath, pedidos, tituloFiltro)
+            : _exporter.ExportInformePedidosExcel(filePath, pedidos, tituloFiltro);
+        await _authRepo.AddAuditAsync(_session.CurrentUsername, asPdf ? "EXPORT_PDF" : "EXPORT_XLSX", "InformePedidos", $"N={pedidos.Count}", outPath, ct).ConfigureAwait(false);
+        return outPath;
     }
 
     // Seguridad / RBAC

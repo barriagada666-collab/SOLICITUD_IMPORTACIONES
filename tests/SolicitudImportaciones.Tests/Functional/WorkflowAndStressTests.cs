@@ -127,4 +127,121 @@ public sealed class WorkflowAndStressTests
         Assert.True(sw.ElapsedMilliseconds < 10_000, $"Las 30 consultas concurrentes tardaron demasiado: {sw.ElapsedMilliseconds}ms");
         Assert.Equal("ok", await ctx.App.QuickCheckAsync());
     }
+
+    [Fact]
+    public async Task BenchmarkRendimientoConsultasDashboardModeracionYExportacion()
+    {
+        using TestAppContext ctx = await TestAppContext.CreateAsync();
+
+        List<RepuestoItem> batchItems = new(1500);
+        List<ItemConsultaStock> stockRows = new(1500);
+        for (int i = 1; i <= 1500; i++)
+        {
+            string sap = $"300{i:00000}";
+            batchItems.Add(new RepuestoItem
+            {
+                IdItem = i,
+                CodSap = sap,
+                CodProveedor = $"BMK-{i:0000}",
+                Descripcion = $"REPUESTO BENCHMARK #{i}",
+                DiasStockUnidad = 2m,
+                DiasEntrega = 20m,
+                Prioridad = (i % 3) + 1
+            });
+            stockRows.Add(new ItemConsultaStock
+            {
+                IdConsulta = 1,
+                IdItem = i,
+                CodSap = sap,
+                CodProveedor = $"BMK-{i:0000}",
+                Descripcion = $"REPUESTO BENCHMARK #{i}",
+                StockMinimo = 10m,
+                StockMaximo = 30m,
+                StockLibre = i % 15,
+                CantidadSolicitar = i % 15 < 10 ? 10m - (i % 15) : 0m
+            });
+        }
+
+        List<PedidoImportacion> pedidos = new(120);
+        DateOnly baseDate = DateOnly.FromDateTime(DateTime.Today);
+        for (int i = 1; i <= 120; i++)
+        {
+            PlantaCodigo pl = i % 2 == 0 ? PlantaCodigo.TE : PlantaCodigo.PE;
+            string idPed = $"{pl}-8{i:000}";
+            RepuestoItem it = batchItems[i - 1];
+            pedidos.Add(new PedidoImportacion
+            {
+                IdPedido = idPed,
+                Planta = pl,
+                FechaPedido = baseDate.AddDays(-(i % 45)),
+                Tramite = TipoTramite.Repuesto,
+                AsuntoProveedor = $"PROVEEDOR BENCHMARK {i}",
+                EstadoPedido = i % 10 == 0 ? EstadoPedido.Anulado : EstadoPedido.Activo,
+                NumeroPedidoSap = $"4508{i:00000}",
+                MonedaPrincipal = MonedaCodigo.EURO,
+                Subtotal = 250m,
+                Total = 250m,
+                TasaClp = 980m,
+                TotalPesos = 245000m,
+                Detalles =
+                [
+                    new DetallePedido
+                    {
+                        IdPedido = idPed,
+                        IdItem = it.IdItem,
+                        Posicion = 1,
+                        CodSap = it.CodSap,
+                        CodProveedor = it.CodProveedor,
+                        Descripcion = it.Descripcion,
+                        Cantidad = 5m,
+                        CostoUnitario = 50m,
+                        Moneda = MonedaCodigo.EURO
+                    }
+                ]
+            });
+        }
+
+        await ctx.Repository.ApplyMdbBatchAsync(
+            batchItems,
+            [],
+            [],
+            [],
+            [],
+            [],
+            [new ConsultaStockSap { IdConsulta = 1, FechaConsulta = baseDate, UsuarioSap = "BARRIAGADA" }],
+            stockRows,
+            [],
+            pedidos,
+            [],
+            0,
+            [],
+            "BENCHMARK",
+            "barriagada");
+
+        Stopwatch sw = Stopwatch.StartNew();
+        DashboardResumen dash = await ctx.App.GetDashboardResumenAsync();
+        long dashMs = sw.ElapsedMilliseconds;
+        Assert.Equal(1500, dash.TotalItemsMaestro);
+        Assert.True(dash.PedidosRecientes.Count <= 12);
+        Assert.True(dashMs < 2000, $"Dashboard lento: {dashMs} ms");
+
+        sw.Restart();
+        IReadOnlyList<PedidoImportacion> filtered = await ctx.App.GetPedidosFiltradosAsync(PlantaCodigo.PE, null, null, null, null, "PROVEEDOR BENCHMARK 1");
+        long filterMs = sw.ElapsedMilliseconds;
+        Assert.NotEmpty(filtered);
+        Assert.True(filterMs < 1500, $"Filtro SQLite PE lento: {filterMs} ms");
+
+        sw.Restart();
+        IReadOnlyList<ItemConsultaStock> sapRows = await ctx.App.GetItemsConsultaAsync(1);
+        long sapMs = sw.ElapsedMilliseconds;
+        Assert.Equal(1500, sapRows.Count);
+        Assert.True(sapMs < 1500, $"Join SAP P020 lento: {sapMs} ms");
+
+        sw.Restart();
+        string xl = await ctx.App.ExportInformePedidosAsync(null, null, null, null, null, null, "Benchmark 120", Path.Combine(ctx.TempDirectory, "bench.xlsx"), asPdf: false);
+        string pdf = await ctx.App.ExportInformePedidosAsync(null, null, null, null, null, null, "Benchmark 120", Path.Combine(ctx.TempDirectory, "bench.pdf"), asPdf: true);
+        long exportMs = sw.ElapsedMilliseconds;
+        Assert.True(File.Exists(xl) && File.Exists(pdf));
+        Assert.True(exportMs < 10_000, $"Exportación combinada XLSX+PDF lenta: {exportMs} ms");
+    }
 }

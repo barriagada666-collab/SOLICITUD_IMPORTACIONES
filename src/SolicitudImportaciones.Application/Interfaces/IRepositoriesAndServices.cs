@@ -23,6 +23,9 @@ public sealed class AppSettings
 
     /// <summary>Último usuario autenticado (recordar usuario).</summary>
     public string UltimoUsuario { get; set; } = "barriagada";
+
+    /// <summary>Configuración local de conexión SAP (contraseña almacenada solo cifrada localmente con DPAPI).</summary>
+    public SapConnectionSettings SapConfig { get; set; } = new();
 }
 
 /// <summary>Almacén de configuración local o portable (<c>portable.flag</c>).</summary>
@@ -79,11 +82,21 @@ public interface IImportacionesRepository : IDisposable
     Task<Cotizacion> SaveCotizacionAsync(Cotizacion cotizacion, string usuario, CancellationToken ct = default);
     Task DeleteCotizacionAsync(int idCotizacion, string usuario, CancellationToken ct = default);
 
-    // Pedidos de Importación
-    Task<IReadOnlyList<PedidoImportacion>> GetPedidosAsync(PlantaCodigo? planta = null, bool incluirAnulados = true, string? filtro = null, CancellationToken ct = default);
+    // Pedidos de Importación y Moderación CRUD
+    Task<IReadOnlyList<PedidoImportacion>> GetPedidosAsync(
+        PlantaCodigo? planta = null,
+        bool incluirAnulados = true,
+        string? filtro = null,
+        EstadoPedido? estado = null,
+        TipoTramite? tramite = null,
+        DateOnly? desde = null,
+        DateOnly? hasta = null,
+        int? limit = null,
+        CancellationToken ct = default);
     Task<PedidoImportacion?> GetPedidoCompletoAsync(string idPedido, CancellationToken ct = default);
     Task<string> GetNextPedidoIdAsync(PlantaCodigo planta, CancellationToken ct = default);
     Task<PedidoImportacion> SavePedidoAsync(PedidoImportacion pedido, bool esNuevo, string usuario, CancellationToken ct = default);
+    Task UpdateEstadoPedidoAsync(string idPedido, EstadoPedido nuevoEstado, string motivo, string usuario, CancellationToken ct = default);
     Task AnularPedidoAsync(string idPedido, string usuario, CancellationToken ct = default);
     Task DeletePedidoControladoAsync(string idPedido, string usuario, CancellationToken ct = default);
     Task UpdateNumeroPedidoSapAsync(string idPedido, string numeroPedidoSap, string usuario, CancellationToken ct = default);
@@ -160,4 +173,16 @@ public interface IExportService
     string ExportPendientesPdf(string filePath, int idConsulta, string grupoNombre, DateOnly fecha, IReadOnlyList<ItemPendienteDetalle> pendientes);
     string ExportRecepcionPedidoExcel(string filePath, PedidoImportacion pedido);
     string ExportAuditoriaExcel(string filePath, IReadOnlyList<AuditEntry> entradas);
+    string ExportInformePedidosExcel(string filePath, IReadOnlyList<PedidoImportacion> pedidos, string tituloFiltro);
+    string ExportInformePedidosPdf(string filePath, IReadOnlyList<PedidoImportacion> pedidos, string tituloFiltro);
+}
+
+/// <summary>Diagnóstico e integración opcional con cliente SAP GUI instalado localmente.</summary>
+public interface ISapConnectorService
+{
+    string? FindSapShortcutExecutable();
+    Task<(bool Reachable, long LatencyMs, string DiagnosticMessage)> TestConnectionAsync(SapConnectionSettings config, CancellationToken ct = default);
+    bool TryLaunchSapGuiTransaction(SapConnectionSettings config, string? plainPassword, out string message);
+    string ProtectSecret(string plainText);
+    string UnprotectSecret(string encryptedBase64);
 }
