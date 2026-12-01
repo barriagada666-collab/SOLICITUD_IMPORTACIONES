@@ -25,20 +25,43 @@ jobs:
       - name: Install Inno Setup 7
         shell: pwsh
         run: |
-          choco install innosetup --yes --no-progress
+          $isUrl = "https://jrsoftware.org/download.php/is.exe"
+          $installer = Join-Path $env:TEMP "innosetup7.exe"
+          Invoke-WebRequest -Uri $isUrl -OutFile $installer
+          $proc = Start-Process -FilePath $installer -ArgumentList "/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART", "/CURRENTUSER" -Wait -PassThru
+          if ($proc.ExitCode -ne 0) { throw "Error instalando Inno Setup 7: $($proc.ExitCode)" }
 
       - name: Build, Test & Package Release Artifacts
         shell: pwsh
         run: |
           .\scripts\Build-Release.ps1
 
-      - name: Create GitHub Release
-        uses: softprops/action-github-release@v2
-        with:
-          files: |
-            Instalador/SolicitudImportaciones_Setup_*.exe
-            Instalador/SolicitudImportaciones_Portable_*.zip
-            Instalador/checksums_sha256.txt
-            Instalador/README.md
-          body_path: CHANGELOG.md
-          generate_release_notes: true
+      - name: Publish GitHub Release Assets
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          $tag = $env:GITHUB_REF_NAME
+          if (-not $tag -or $tag -eq "main" -or $tag -eq "release") {
+            $ver = (Get-Content VERSION.txt -Raw).Trim()
+            $tag = "v$ver"
+          }
+
+          Copy-Item "Instalador\README.md" "Instalador\README-$tag.md" -Force
+          $files = @(
+            (Get-Item "Instalador\SolicitudImportaciones_Setup_*_x64_SelfContained.exe").FullName,
+            (Get-Item "Instalador\SolicitudImportaciones_Portable_*_win-x64.zip").FullName,
+            (Get-Item "Instalador\checksums_sha256.txt").FullName,
+            (Get-Item "Instalador\README-$tag.md").FullName
+          )
+
+          $exists = $false
+          gh release view $tag *> $null
+          if ($LASTEXITCODE -eq 0) { $exists = $true }
+
+          if (-not $exists) {
+            gh release create $tag @files --title "Solicitud de Importaciones $tag (.NET 11 + Inno Setup 7 Zero Dependencias)" --notes-file "Instalador\README.md"
+          } else {
+            gh release edit $tag --notes-file "Instalador\README.md"
+            gh release upload $tag @files --clobber
+          }
