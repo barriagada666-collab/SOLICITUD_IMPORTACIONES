@@ -2,6 +2,19 @@
 
 Todas las modificaciones relevantes de **Solicitud de Importaciones** se documentan en este archivo siguiendo [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) y [Versionado Semántico](https://semver.org/lang/es/).
 
+## [1.2.0] - 01-12-2026
+
+### Agregado
+- **Menús Contextuales Completos (Clic Derecho) en Todos los Formularios y Grillas (`ContextMenuHelper`):**
+  - Integración unificada en las **14 grillas de módulos y catálogos/diálogos** más **todos los formularios y paneles sin grilla** (`DashboardTab`, `PedidosTab`, `PedidosGestionTab`, `ConsultaSapTab`, `CotizacionesTab`, `RecepcionesTab`, `CatalogosTab`, `MigracionMdbTab`, `SeguridadAuditoriaTab`, `LoginDialog`, `SapConexionDialog`, `ConfiguracionDbDialog`, `ChangePasswordDialog`, `AboutDialog`, `ItemEditorDialog`, `ItemPickerDialog`, `ItemCostosDialog`, `ItemDestinosDialog`, `ItemPendientesDialog`, `RecepcionIngresoDialog`).
+  - Selección automática de fila bajo el puntero al hacer clic derecho y habilitación dinámica según permisos RBAC y selección activa.
+  - Opciones consistentes en todo el sistema: **Visualizar Ficha / Detalle...**, **Previsualizar Impresión...**, **Imprimir Directo...**, acciones **CRUD completas** específicas de cada entidad, **Copiar Valor / Fila** y **Actualizar**.
+- **Visualizador Corporativo de Fichas (`EntityPreviewDialog`):**
+  - Modal corporativo de solo lectura para inspeccionar todos los atributos de cualquier fila o formulario con **Previsualizar Impresión**, **Imprimir Directo** y **Copiar Resumen** en un clic.
+- **Motor Universal de Vista Previa e Impresión Directa (`DirectPrintService` Extendido):**
+  - Soporte nativo GDI+ extendido para **Cotizaciones (`CreateCotizacionPrintDocument`)**, cualquier **Grilla (`CreateGridPrintDocument`)** con paginación automática y ajuste proporcional de columnas, **Fichas de Formulario (`CreateFichaPrintDocument`)** y envío a impresora mediante `PrintDialog` (`PrintWithDialog`) con botón **Imprimir** agregado también en Cotizaciones.
+- **Auditoría UI Ampliada (`DesktopUiAuditTests`):** Verifica automáticamente presencia de menú contextual (`Visualizar`, `Previsualizar`, `Imprimir`, iconos) en cada grilla y formulario más renderizado GDI+ multi-formato.
+
 ## [1.1.0] - 01-12-2026
 
 ### Agregado

@@ -240,6 +240,43 @@ public sealed class PedidosGestionTab : TabControlBase
             b.Margin = new Padding(0, 0, 4, 2);
         }
 
+        ContextMenuHelper.AttachGridMenu(
+            _gridPedidos,
+            this,
+            () => "Listado Maestro de Solicitudes PE / TE",
+            () => GetFilterParams().Descripcion,
+            onVisualizar: _ => RunSafe(PreviewSelectedOrderFichaAsync),
+            onRefresh: () => RunSafe(LoadPedidosAsync),
+            crudAndExtraActions:
+            [
+                new ContextMenuEntry("Previsualizar Solicitud Individual...", IconKind.Report, () => RunSafe(() => PrintSelectedOrderAsync(directPrint: false)), () => GetSelectedOrder() is not null),
+                new ContextMenuEntry("Imprimir Solicitud Directo...", IconKind.Print, () => RunSafe(() => PrintSelectedOrderAsync(directPrint: true)), () => GetSelectedOrder() is not null),
+                new ContextMenuEntry("Previsualizar Informe Consolidado...", IconKind.Report, () => PrintConsolidatedReport(directPrint: false), () => _currentPedidos.Count > 0),
+                new ContextMenuEntry("Imprimir Informe Consolidado Directo...", IconKind.Print, () => PrintConsolidatedReport(directPrint: true), () => _currentPedidos.Count > 0),
+                new ContextMenuEntry("Nueva Solicitud PE/TE", IconKind.Plus, OpenNewOrderInEditor, () => _session.HasPermission(PermisoSistema.CrearPedidos), SeparatorBefore: true),
+                new ContextMenuEntry("Editar en Solicitudes PE/TE", IconKind.Edit, OpenSelectedInEditor, () => GetSelectedOrder() is not null),
+                new ContextMenuEntry("Duplicar Solicitud...", IconKind.Copy, () => RunSafe(DuplicateSelectedAsync), () => GetSelectedOrder() is not null && _session.HasPermission(PermisoSistema.CrearPedidos)),
+                new ContextMenuEntry("Aplicar Moderación de Estado", IconKind.Check, () => RunSafe(ApplyModerationAsync), () => GetSelectedOrder() is not null && (_session.HasPermission(PermisoSistema.ModificarPedidos) || _session.HasPermission(PermisoSistema.AnularEliminarPedidos))),
+                new ContextMenuEntry("Eliminar Solicitud...", IconKind.Trash, () => RunSafe(DeleteSelectedAsync), () => GetSelectedOrder() is not null && _session.HasPermission(PermisoSistema.AnularEliminarPedidos)),
+                new ContextMenuEntry("Ir a Recepción Bodega", IconKind.Package, OpenSelectedInReception, () => GetSelectedOrder() is not null, SeparatorBefore: true),
+                new ContextMenuEntry("Exportar Solicitud a Excel", IconKind.Excel, () => RunSafe(() => ExportSelectedOrderAsync(false)), () => GetSelectedOrder() is not null),
+                new ContextMenuEntry("Exportar Solicitud a PDF", IconKind.Pdf, () => RunSafe(() => ExportSelectedOrderAsync(true)), () => GetSelectedOrder() is not null),
+                new ContextMenuEntry("Exportar Informe Filtrado Excel", IconKind.Excel, () => RunSafe(() => ExportReportAsync(false)), () => _currentPedidos.Count > 0),
+                new ContextMenuEntry("Exportar Informe Filtrado PDF", IconKind.Pdf, () => RunSafe(() => ExportReportAsync(true)), () => _currentPedidos.Count > 0)
+            ]);
+
+        ContextMenuHelper.AttachGridMenu(
+            _gridDetalle,
+            this,
+            () => $"Detalle Ítems — {GetSelectedOrder()?.IdPedido ?? "Solicitud"}",
+            () => GetSelectedOrder()?.AsuntoProveedor ?? string.Empty,
+            onRefresh: () => RunSafe(LoadSelectedOrderDetailAsync),
+            crudAndExtraActions:
+            [
+                new ContextMenuEntry("Editar Solicitud en PE/TE", IconKind.Edit, OpenSelectedInEditor, () => GetSelectedOrder() is not null),
+                new ContextMenuEntry("Ir a Recepción Bodega", IconKind.Package, OpenSelectedInReception, () => GetSelectedOrder() is not null)
+            ]);
+
         fActions.Controls.AddRange([_btnNuevo, _btnEditar, _btnDuplicar, _btnEliminar, _btnRecepcion, _btnImprimirPed, _btnPedExcel, _btnPedPdf, _btnImprimirInf, _btnInfExcel, _btnInfPdf]);
 
         root.Controls.Add(fFilter, 0, 0);
@@ -524,7 +561,46 @@ public sealed class PedidosGestionTab : TabControlBase
         _nav.OpenReceptionForOrder(sel.IdPedido);
     }
 
-    private async Task PrintSelectedOrderAsync()
+    private async Task PreviewSelectedOrderFichaAsync()
+    {
+        PedidoImportacion? sel = GetSelectedOrder();
+        if (sel is null) return;
+        PedidoImportacion? full = await _app.GetPedidoCompletoAsync(sel.IdPedido);
+        if (full is null) return;
+
+        IReadOnlyList<PlantaConfiguracion> plantas = await _app.GetPlantasConfigAsync();
+        PlantaConfiguracion cfg = plantas.FirstOrDefault(p => p.Planta == full.Planta) ?? new PlantaConfiguracion { Planta = full.Planta };
+        CultureInfo esCl = CultureInfo.GetCultureInfo("es-CL");
+        IReadOnlyList<(string Campo, string Valor)> campos =
+        [
+            ("N° Solicitud", full.IdPedido),
+            ("Planta", full.Planta.ToString()),
+            ("Fecha", full.FechaPedido.ToString("dd-MM-yyyy", CultureInfo.InvariantCulture)),
+            ("Estado", full.EstadoPedido.ToString()),
+            ("Proveedor / Asunto", full.AsuntoProveedor),
+            ("Trámite", DomainNormalizer.ToDisplayText(full.Tramite)),
+            ("N° Pedido SAP", string.IsNullOrWhiteSpace(full.NumeroPedidoSap) ? "Sin asignar" : full.NumeroPedidoSap),
+            ("Moneda Principal", full.MonedaPrincipal.ToString()),
+            ("Sub-Total Detalle", full.Subtotal.ToString("N2", esCl)),
+            ("Sub-Total Origen", full.Total.ToString("N2", esCl)),
+            ("Tasa CLP", full.TasaClp.ToString("N2", esCl)),
+            ("Total Pesos CLP", $"$ {full.TotalPesos.ToString("N0", esCl)}"),
+            ("Creado Por", full.CreadoPor),
+            ("Líneas de Detalle", full.Detalles.Count.ToString(CultureInfo.InvariantCulture))
+        ];
+
+        using Forms.EntityPreviewDialog dlg = new(
+            $"Solicitud {full.IdPedido} ({full.Planta})",
+            full.AsuntoProveedor,
+            campos,
+            _gridDetalle,
+            () => DirectPrintService.CreatePedidoPrintDocument(full, cfg));
+        dlg.ShowDialog(this);
+    }
+
+    private Task PrintSelectedOrderAsync() => PrintSelectedOrderAsync(directPrint: false);
+
+    private async Task PrintSelectedOrderAsync(bool directPrint)
     {
         PedidoImportacion? sel = GetSelectedOrder();
         if (sel is null) return;
@@ -532,10 +608,19 @@ public sealed class PedidosGestionTab : TabControlBase
         if (full is null) return;
         IReadOnlyList<PlantaConfiguracion> plantas = await _app.GetPlantasConfigAsync();
         PlantaConfiguracion cfg = plantas.FirstOrDefault(p => p.Planta == full.Planta) ?? new PlantaConfiguracion { Planta = full.Planta };
-        DirectPrintService.ShowPrintPreviewPedido(this, full, cfg);
+        if (directPrint)
+        {
+            DirectPrintService.PrintPedidoDirect(this, full, cfg);
+        }
+        else
+        {
+            DirectPrintService.ShowPrintPreviewPedido(this, full, cfg);
+        }
     }
 
-    private void PrintConsolidatedReport()
+    private void PrintConsolidatedReport() => PrintConsolidatedReport(directPrint: false);
+
+    private void PrintConsolidatedReport(bool directPrint)
     {
         if (_currentPedidos.Count == 0)
         {
@@ -543,7 +628,14 @@ public sealed class PedidosGestionTab : TabControlBase
             return;
         }
 
-        DirectPrintService.ShowPrintPreviewInformePedidos(this, _currentPedidos, GetFilterParams().Descripcion);
+        if (directPrint)
+        {
+            DirectPrintService.PrintInformePedidosDirect(this, _currentPedidos, GetFilterParams().Descripcion);
+        }
+        else
+        {
+            DirectPrintService.ShowPrintPreviewInformePedidos(this, _currentPedidos, GetFilterParams().Descripcion);
+        }
     }
 
     private async Task ExportSelectedOrderAsync(bool asPdf)

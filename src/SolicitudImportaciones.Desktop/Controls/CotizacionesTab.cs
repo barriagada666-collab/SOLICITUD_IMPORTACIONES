@@ -2,6 +2,7 @@ using System.Globalization;
 using SolicitudImportaciones.Application.Services;
 using SolicitudImportaciones.Desktop.Forms;
 using SolicitudImportaciones.Desktop.Helpers;
+using SolicitudImportaciones.Desktop.Printing;
 using SolicitudImportaciones.Desktop.Theme;
 using SolicitudImportaciones.Domain.Entities;
 using SolicitudImportaciones.Domain.Enums;
@@ -128,12 +129,56 @@ public sealed class CotizacionesTab : TabControlBase
 
         FlowLayoutPanel fBot = new() { Dock = DockStyle.Top, AutoSize = true, WrapContents = true };
         _btnGuardar = AppTheme.CreateButton("Guardar Cotización", IconKind.Save, ButtonVariant.Success, (_, _) => RunSafe(SaveQuoteAsync), "Guardar cotización en SQLite WAL v3", ToolTipControl);
+        Button btnImprimir = AppTheme.CreateButton("Imprimir", IconKind.Print, ButtonVariant.Secondary, (_, _) => DirectPrintService.ShowPrintPreviewCotizacion(this, BuildCurrentQuoteModel()), "Vista previa e impresión directa de la cotización", ToolTipControl);
         _btnExcel = AppTheme.CreateButton("Exportar Excel", IconKind.Excel, ButtonVariant.Primary, (_, _) => RunSafe(() => ExportQuoteAsync(false)), "Exportar a Plantilla Cotización (.xlsx)", ToolTipControl);
         _btnPdf = AppTheme.CreateButton("Exportar PDF", IconKind.Pdf, ButtonVariant.Danger, (_, _) => RunSafe(() => ExportQuoteAsync(true)), "Exportar cotización a PDF", ToolTipControl);
         _btnEliminar = AppTheme.CreateButton("Eliminar", IconKind.Trash, ButtonVariant.Warning, (_, _) => RunSafe(DeleteQuoteAsync), "Eliminar cotización seleccionada", ToolTipControl);
         _btnPasarAPedido = AppTheme.CreateButton("Pasar a Nuevo Pedido", IconKind.Move, ButtonVariant.Gold, (_, _) => TransferToNewOrder(), "Cargar ítems y proveedor en Nueva Solicitud de Importación", ToolTipControl);
-        fBot.Controls.AddRange([_btnGuardar, _btnExcel, _btnPdf, _btnEliminar, _btnPasarAPedido]);
+        fBot.Controls.AddRange([_btnGuardar, btnImprimir, _btnExcel, _btnPdf, _btnEliminar, _btnPasarAPedido]);
         bottomCard.Controls.Add(fBot);
+
+        ContextMenuHelper.AttachGridMenu(
+            _grid,
+            this,
+            () => $"Cotización N° {_txtNumero.Text}",
+            () => $"Proveedor: {_txtProveedor.Text.Trim()} · {_lines.Count} ítems",
+            customDocFactory: () => DirectPrintService.CreateCotizacionPrintDocument(BuildCurrentQuoteModel()),
+            onRefresh: () => RunSafe(ActivateAsync),
+            crudAndExtraActions:
+            [
+                new ContextMenuEntry("Agregar Ítem del Catálogo...", IconKind.Search, AddFromPicker, () => _session.HasPermission(PermisoSistema.GestionarCotizaciones)),
+                new ContextMenuEntry("Nuevo Ítem Maestro...", IconKind.Plus, AddNewManualItem, () => _session.HasPermission(PermisoSistema.GestionarCotizaciones)),
+                new ContextMenuEntry("Adjuntar Archivo Anexo...", IconKind.Link, AttachFile, () => _session.HasPermission(PermisoSistema.GestionarCotizaciones) && _grid.CurrentRow?.DataBoundItem is DetalleCotizacion),
+                new ContextMenuEntry("Quitar Línea(s) Seleccionada(s)", IconKind.Trash, RemoveSelectedLines, () => _session.HasPermission(PermisoSistema.GestionarCotizaciones) && _grid.SelectedRows.Count > 0),
+                new ContextMenuEntry("Nueva Cotización", IconKind.Plus, () => RunSafe(StartNewQuoteAsync), () => _session.HasPermission(PermisoSistema.GestionarCotizaciones), SeparatorBefore: true),
+                new ContextMenuEntry("Guardar Cotización", IconKind.Save, () => RunSafe(SaveQuoteAsync), () => _session.HasPermission(PermisoSistema.GestionarCotizaciones)),
+                new ContextMenuEntry("Eliminar Cotización", IconKind.Trash, () => RunSafe(DeleteQuoteAsync), () => _editingCotId > 0 && _session.HasPermission(PermisoSistema.GestionarCotizaciones)),
+                new ContextMenuEntry("Exportar Excel", IconKind.Excel, () => RunSafe(() => ExportQuoteAsync(false)), SeparatorBefore: true),
+                new ContextMenuEntry("Exportar PDF", IconKind.Pdf, () => RunSafe(() => ExportQuoteAsync(true))),
+                new ContextMenuEntry("Pasar a Nuevo Pedido PE/TE", IconKind.Move, TransferToNewOrder, () => _lines.Count > 0 && _session.HasPermission(PermisoSistema.CrearPedidos))
+            ]);
+
+        ContextMenuHelper.AttachContainerMenu(
+            hdrCard,
+            this,
+            "Ficha de Cotización a Proveedor",
+            () => $"Cotización N° {_txtNumero.Text} · {_txtProveedor.Text.Trim()}",
+            () =>
+            [
+                ("Cotización N°", _txtNumero.Text),
+                ("Fecha", _dtpFecha.Value.ToString("dd-MM-yyyy", CultureInfo.InvariantCulture)),
+                ("Proveedor", _txtProveedor.Text.Trim()),
+                ("Dirección", _txtDireccion.Text.Trim()),
+                ("Contacto", _txtContacto.Text.Trim()),
+                ("Correo", _txtCorreo.Text.Trim()),
+                ("Fono / Fax", _txtFono.Text.Trim()),
+                ("Observación", _txtObservacion.Text.Trim()),
+                ("Ítems en Cotización", _lines.Count.ToString(CultureInfo.InvariantCulture))
+            ],
+            () => DirectPrintService.CreateCotizacionPrintDocument(BuildCurrentQuoteModel()),
+            new ContextMenuEntry("Nueva Cotización", IconKind.Plus, () => RunSafe(StartNewQuoteAsync), () => _session.HasPermission(PermisoSistema.GestionarCotizaciones)),
+            new ContextMenuEntry("Guardar Cotización", IconKind.Save, () => RunSafe(SaveQuoteAsync), () => _session.HasPermission(PermisoSistema.GestionarCotizaciones)),
+            new ContextMenuEntry("Eliminar Cotización", IconKind.Trash, () => RunSafe(DeleteQuoteAsync), () => _editingCotId > 0 && _session.HasPermission(PermisoSistema.GestionarCotizaciones)));
 
         root.Controls.Add(hdrCard, 0, 0);
         root.Controls.Add(lineBarCard, 0, 1);
@@ -352,12 +397,12 @@ public sealed class CotizacionesTab : TabControlBase
         _grid.DataSource = _lines.ToList();
     }
 
-    private async Task SaveQuoteAsync()
+    private Cotizacion BuildCurrentQuoteModel()
     {
         _grid.EndEdit();
-        Cotizacion cot = new()
+        return new Cotizacion
         {
-            IdCotizacion = _editingCotId,
+            IdCotizacion = int.TryParse(_txtNumero.Text, out int num) ? num : _editingCotId,
             FechaCotizacion = DateOnly.FromDateTime(_dtpFecha.Value),
             Proveedor = _txtProveedor.Text.Trim(),
             Direccion = _txtDireccion.Text.Trim(),
@@ -367,6 +412,12 @@ public sealed class CotizacionesTab : TabControlBase
             Observacion = _txtObservacion.Text.Trim(),
             Detalles = [.. _lines]
         };
+    }
+
+    private async Task SaveQuoteAsync()
+    {
+        Cotizacion cot = BuildCurrentQuoteModel();
+        cot.IdCotizacion = _editingCotId;
         Cotizacion saved = await _app.SaveCotizacionAsync(cot);
         _editingCotId = saved.IdCotizacion;
         _txtNumero.Text = saved.IdCotizacion.ToString(CultureInfo.InvariantCulture);

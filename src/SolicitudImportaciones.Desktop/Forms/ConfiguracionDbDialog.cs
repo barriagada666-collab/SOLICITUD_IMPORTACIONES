@@ -1,5 +1,6 @@
 using SolicitudImportaciones.Application.Interfaces;
 using SolicitudImportaciones.Application.Services;
+using SolicitudImportaciones.Desktop.Helpers;
 using SolicitudImportaciones.Desktop.Theme;
 
 namespace SolicitudImportaciones.Desktop.Forms;
@@ -93,6 +94,24 @@ public sealed class ConfiguracionDbDialog : Form
 
         bar.Controls.AddRange([_btnClose, _btnSave, _btnBackup, _btnTest]);
         Controls.AddRange([lblModo, lblDb, _txtDbPath, _btnBrowse, _txtLog, bar]);
+
+        ContextMenuHelper.AttachContainerMenu(
+            this,
+            this,
+            "Configuración Base SQLite WAL v3",
+            () => Path.GetFileName(_txtDbPath.Text.Trim()),
+            () =>
+            [
+                ("Modo Ejecución", _settingsStore.IsPortableMode ? "PORTABLE" : "INSTALADO"),
+                ("Archivo Settings", _settingsStore.SettingsFilePath),
+                ("Ruta Base SQLite", _txtDbPath.Text.Trim()),
+                ("Resultado Diagnóstico", _txtLog.Text)
+            ],
+            null,
+            new ContextMenuEntry("Examinar Archivo...", IconKind.Folder, () => OnBrowseClick(null, EventArgs.Empty)),
+            new ContextMenuEntry("Probar Ruta y WAL", IconKind.Check, () => OnTestClick(null, EventArgs.Empty)),
+            new ContextMenuEntry("Respaldar BD...", IconKind.Import, () => OnBackupClick(null, EventArgs.Empty), () => _appService is not null),
+            new ContextMenuEntry("Guardar y Aplicar", IconKind.Save, () => OnSaveClick(null, EventArgs.Empty)));
     }
 
     private void OnBrowseClick(object? sender, EventArgs e)

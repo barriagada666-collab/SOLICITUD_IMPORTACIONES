@@ -1,5 +1,6 @@
 using System.Globalization;
 using SolicitudImportaciones.Application.Interfaces;
+using SolicitudImportaciones.Desktop.Helpers;
 using SolicitudImportaciones.Desktop.Theme;
 using SolicitudImportaciones.Domain.Entities;
 
@@ -121,6 +122,29 @@ public sealed class SapConexionDialog : Form
         bar.Controls.AddRange([_btnClose, _btnSave, _btnLaunch, _btnTest]);
 
         Controls.AddRange([top, _lblDiag, bar]);
+
+        ContextMenuHelper.AttachContainerMenu(
+            this,
+            this,
+            "Configuración Conexión SAP PRD",
+            () => $"{_txtDesc.Text.Trim()} · {_txtServer.Text.Trim()}",
+            () =>
+            [
+                ("Descripción", _txtDesc.Text.Trim()),
+                ("Servidor SAP", _txtServer.Text.Trim()),
+                ("Instancia", _txtInst.Text.Trim()),
+                ("ID Sistema", _txtSid.Text.Trim()),
+                ("Mandante", _txtMandante.Text.Trim()),
+                ("Transacción", _txtTrx.Text.Trim()),
+                ("SAProuter", string.IsNullOrWhiteSpace(_txtRouter.Text) ? "(Vacío)" : _txtRouter.Text.Trim()),
+                ("Usuario SAP", _txtUser.Text.Trim()),
+                ("Protección Clave", "Windows DPAPI Local (sin texto plano)"),
+                ("Diagnóstico", _lblDiag.Text)
+            ],
+            null,
+            new ContextMenuEntry("Probar Conectividad TCP", IconKind.Audit, () => _ = TestTcpAsync()),
+            new ContextMenuEntry("Abrir SAP GUI...", IconKind.Move, LaunchSap),
+            new ContextMenuEntry("Guardar Configuración SAP", IconKind.Save, () => SaveConfig(showToast: true)));
     }
 
     private static void AddRow(TableLayoutPanel tbl, int row, string l1, Control c1, string l2, Control c2)

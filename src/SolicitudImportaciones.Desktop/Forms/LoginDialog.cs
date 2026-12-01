@@ -1,5 +1,6 @@
 using SolicitudImportaciones.Application.Interfaces;
 using SolicitudImportaciones.Application.Services;
+using SolicitudImportaciones.Desktop.Helpers;
 using SolicitudImportaciones.Desktop.Theme;
 using SolicitudImportaciones.Infrastructure.Persistence;
 
@@ -132,6 +133,22 @@ public sealed class LoginDialog : Form
 
         AcceptButton = _btnLogin;
         CancelButton = _btnCancel;
+
+        ContextMenuHelper.AttachContainerMenu(
+            this,
+            this,
+            "Inicio de Sesión — Solicitud de Importaciones",
+            () => Path.GetFileName(_settings.DatabasePath),
+            () =>
+            [
+                ("Usuario", _txtUser.Text.Trim()),
+                ("Modo Ejecución", _settingsStore.IsPortableMode ? "Portable" : "Instalado"),
+                ("Base de Datos Activa", _settings.DatabasePath),
+                ("Archivo Settings", _settingsStore.SettingsFilePath)
+            ],
+            null,
+            new ContextMenuEntry("Ingresar al Sistema", IconKind.Key, () => _ = ExecuteLoginAsync()),
+            new ContextMenuEntry("Configurar Base de Datos...", IconKind.Database, () => OnConfigDbClick(null, EventArgs.Empty)));
     }
 
     private void OnLoginClick(object? sender, EventArgs e)

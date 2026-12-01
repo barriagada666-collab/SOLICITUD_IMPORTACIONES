@@ -2,6 +2,7 @@ using System.Globalization;
 using SolicitudImportaciones.Application.Services;
 using SolicitudImportaciones.Desktop.Controls;
 using SolicitudImportaciones.Desktop.Helpers;
+using SolicitudImportaciones.Desktop.Printing;
 using SolicitudImportaciones.Desktop.Theme;
 using SolicitudImportaciones.Domain.Entities;
 using SolicitudImportaciones.Domain.Enums;
@@ -130,6 +131,55 @@ public sealed class DashboardTab : TabControlBase
         };
         gridCard.Controls.Add(_gridRecientes);
         _gridRecientes.BringToFront();
+
+        ContextMenuHelper.AttachGridMenu(
+            _gridRecientes,
+            this,
+            () => "Solicitudes de Importación Recientes (PE / TE)",
+            () => _lblConsultaInfo.Text,
+            onRefresh: () => RunSafe(ActivateAsync),
+            crudAndExtraActions:
+            [
+                new ContextMenuEntry("Nueva Solicitud PE/TE", IconKind.Plus, () => _nav.NavigateTo(1), () => _session.HasPermission(PermisoSistema.CrearPedidos)),
+                new ContextMenuEntry("Editar en Solicitudes PE/TE", IconKind.Edit, () =>
+                {
+                    if (_gridRecientes.CurrentRow?.DataBoundItem is PedidoImportacion p) _nav.OpenOrderInEditor(p.IdPedido);
+                }, () => _gridRecientes.CurrentRow?.DataBoundItem is PedidoImportacion),
+                new ContextMenuEntry("Abrir Informes y Moderación", IconKind.Report, () => _nav.NavigateTo(2)),
+                new ContextMenuEntry("Ir a Recepción en Bodega", IconKind.Package, () =>
+                {
+                    if (_gridRecientes.CurrentRow?.DataBoundItem is PedidoImportacion p) _nav.OpenReceptionForOrder(p.IdPedido);
+                }, () => _gridRecientes.CurrentRow?.DataBoundItem is PedidoImportacion && _session.HasPermission(PermisoSistema.GestionarRecepciones), SeparatorBefore: true)
+            ]);
+
+        ContextMenuHelper.AttachContainerMenu(
+            kpiRow,
+            this,
+            "Dashboard Ejecutivo — Cambiaso Hnos.",
+            () => _lblConsultaInfo.Text,
+            () =>
+            [
+                ("Maestro de Repuestos", _lblKpiItems.Text),
+                ("Críticos SAP (P020)", _lblKpiCriticos.Text),
+                ("Solicitudes PE / TE", _lblKpiPedidos.Text),
+                ("Líneas Pendientes", _lblKpiPendientes.Text),
+                ("Monto Activo CLP", _lblKpiMonto.Text),
+                ("Estado Consulta SAP", _lblConsultaInfo.Text)
+            ],
+            () => DirectPrintService.CreateFichaPrintDocument(
+                "DASHBOARD EJECUTIVO — SOLICITUDES DE IMPORTACIÓN",
+                _lblConsultaInfo.Text,
+                [
+                    ("Maestro de Repuestos", _lblKpiItems.Text),
+                    ("Críticos SAP (P020)", _lblKpiCriticos.Text),
+                    ("Solicitudes PE / TE", _lblKpiPedidos.Text),
+                    ("Líneas Pendientes", _lblKpiPendientes.Text),
+                    ("Monto Activo CLP", _lblKpiMonto.Text)
+                ],
+                _gridRecientes),
+            new ContextMenuEntry("Nueva Solicitud PE/TE", IconKind.Order, () => _nav.NavigateTo(1), () => _session.HasPermission(PermisoSistema.CrearPedidos)),
+            new ContextMenuEntry("Informes y Moderación", IconKind.Report, () => _nav.NavigateTo(2)),
+            new ContextMenuEntry("Actualizar KPIs", IconKind.Refresh, () => RunSafe(ActivateAsync)));
 
         root.Controls.Add(kpiRow, 0, 0);
         root.Controls.Add(actionBar, 0, 1);

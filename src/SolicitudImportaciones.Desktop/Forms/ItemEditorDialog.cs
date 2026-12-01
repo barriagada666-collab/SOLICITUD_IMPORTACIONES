@@ -1,5 +1,6 @@
 using System.Globalization;
 using SolicitudImportaciones.Application.Services;
+using SolicitudImportaciones.Desktop.Helpers;
 using SolicitudImportaciones.Desktop.Theme;
 using SolicitudImportaciones.Domain.Entities;
 using SolicitudImportaciones.Domain.Services;
@@ -81,6 +82,24 @@ public sealed class ItemEditorDialog : Form
         Controls.AddRange([l1, _txtSap, l2, _txtProv, l3, _txtDesc, l4, _txtDiasStock, l5, _txtDiasEntrega, l6, _nudPrioridad, bar]);
         AcceptButton = _btnSave;
         CancelButton = _btnCancel;
+
+        ContextMenuHelper.AttachContainerMenu(
+            this,
+            this,
+            Text,
+            () => _txtSap.Text.Trim(),
+            () =>
+            [
+                ("ID Ítem", _item.IdItem.ToString(CultureInfo.InvariantCulture)),
+                ("Código SAP", _txtSap.Text.Trim()),
+                ("Código Proveedor", _txtProv.Text.Trim()),
+                ("Descripción", _txtDesc.Text.Trim()),
+                ("Días Stock / Unidad", _txtDiasStock.Text.Trim()),
+                ("Tiempo Entrega (días)", _txtDiasEntrega.Text.Trim()),
+                ("Prioridad", _nudPrioridad.Value.ToString(CultureInfo.InvariantCulture))
+            ],
+            null,
+            new ContextMenuEntry("Guardar Repuesto", IconKind.Save, () => _ = SaveAsync()));
     }
 
     private void OnSaveClick(object? sender, EventArgs e)

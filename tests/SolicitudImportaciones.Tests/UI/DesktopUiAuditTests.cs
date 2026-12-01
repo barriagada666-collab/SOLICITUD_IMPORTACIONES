@@ -63,7 +63,7 @@ public sealed class DesktopUiAuditTests
         await TestAppContext.RunOnStaAsync(async () =>
         {
             // 1. Auditar diálogos individuales
-            using (SplashForm splash = new()) AuditButtons(splash, requireButtons: false);
+            using (SplashForm splash = new()) AuditButtons(splash, requireButtons: false, requireContextMenus: false);
             using (LoginDialog login = new(ctx.Session, ctx.SettingsStore, ctx.Settings, _ => Task.CompletedTask)) AuditButtons(login);
             using (ConfiguracionDbDialog cfg = new(ctx.SettingsStore, ctx.Settings, ctx.App)) AuditButtons(cfg);
             using (SapConexionDialog sapDlg = new(ctx.SettingsStore, ctx.Settings, ctx.SapConnector)) AuditButtons(sapDlg);
@@ -75,6 +75,7 @@ public sealed class DesktopUiAuditTests
             using (ItemPendientesDialog ipend = new(ctx.App, item.IdItem, item.CodSap, item.Descripcion)) AuditButtons(ipend);
             using (RecepcionIngresoDialog irec = new(ctx.App, "PE-9001", "4500001", item.IdItem, item.CodSap, item.Descripcion, 2m)) AuditButtons(irec);
             using (ItemPickerDialog ipick = new(ctx.App)) AuditButtons(ipick);
+            using (EntityPreviewDialog previewDlg = new("Ficha de Auditoría", "Subtítulo UI", [("Campo 1", "Valor 1"), ("Campo 2", "Valor 2")])) AuditButtons(previewDlg, requireContextMenus: false);
 
             // 2. Auditar MainForm y sus 9 módulos reordenados navegando secuencialmente
             using MainForm main = new(ctx.App, ctx.Session, ctx.SettingsStore, ctx.Settings, ctx.SapConnector, "wal", _ => Task.CompletedTask);
@@ -83,7 +84,7 @@ public sealed class DesktopUiAuditTests
             main.Show();
             System.Windows.Forms.Application.DoEvents();
 
-            AuditButtons(main);
+            AuditButtons(main, requireContextMenus: false);
             Assert.Equal(9, main.Modules.Count);
 
             for (int tab = 0; tab < main.Modules.Count; tab++)
@@ -144,6 +145,39 @@ public sealed class DesktopUiAuditTests
                 PreviewPageInfo[] pages = controller.GetPreviewPageInfo();
                 Assert.NotEmpty(pages);
                 Assert.NotNull(pages[0].Image);
+            }
+
+            Cotizacion cotSample = new()
+            {
+                IdCotizacion = 77,
+                Proveedor = "FESTO CHILE",
+                Contacto = "Juan Pérez",
+                Detalles = [new DetalleCotizacion { Posicion = 1, CodSap = item.CodSap, CodProveedor = item.CodProveedor, Descripcion = item.Descripcion, Cantidad = 4m }]
+            };
+            using (PrintDocument cotDoc = DirectPrintService.CreateCotizacionPrintDocument(cotSample))
+            {
+                PreviewPrintController controller = new();
+                cotDoc.PrintController = controller;
+                cotDoc.Print();
+                Assert.NotEmpty(controller.GetPreviewPageInfo());
+            }
+
+            DataGridView? anyGrid = CollectGrids(main.Modules[2]).FirstOrDefault();
+            Assert.NotNull(anyGrid);
+            using (PrintDocument gridDoc = DirectPrintService.CreateGridPrintDocument(anyGrid, "Grilla Auditada", "Prueba GDI+"))
+            {
+                PreviewPrintController controller = new();
+                gridDoc.PrintController = controller;
+                gridDoc.Print();
+                Assert.NotEmpty(controller.GetPreviewPageInfo());
+            }
+
+            using (PrintDocument fichaDoc = DirectPrintService.CreateFichaPrintDocument("Ficha Auditada", "Prueba Ficha", [("N° Pedido", "PE-9001"), ("Proveedor", "PROVEEDOR UI")]))
+            {
+                PreviewPrintController controller = new();
+                fichaDoc.PrintController = controller;
+                fichaDoc.Print();
+                Assert.NotEmpty(controller.GetPreviewPageInfo());
             }
 
             main.Close();
@@ -265,7 +299,7 @@ public sealed class DesktopUiAuditTests
         });
     }
 
-    private static void AuditButtons(Control root, bool requireButtons = true)
+    private static void AuditButtons(Control root, bool requireButtons = true, bool requireContextMenus = true)
     {
         List<Button> buttons = CollectButtons(root);
         if (requireButtons)
@@ -294,11 +328,57 @@ public sealed class DesktopUiAuditTests
             Assert.True(del is not null, $"Botón '{btn.Text.Trim()}' en {root.GetType().Name} no tiene evento Click asociado.");
         }
 
+        if (requireContextMenus)
+        {
+            List<DataGridView> grids = CollectGrids(root);
+            foreach (DataGridView g in grids)
+            {
+                AssertValidContextMenu(g.ContextMenuStrip, $"{root.GetType().Name}/{g.Name}");
+            }
+
+            if (grids.Count == 0 && root is Form)
+            {
+                AssertValidContextMenu(root.ContextMenuStrip, root.GetType().Name);
+            }
+        }
+
         if (root is Form form)
         {
             Assert.NotNull(form.Icon);
             AssertNoButtonOverlaps(form);
         }
+    }
+
+    private static void AssertValidContextMenu(ContextMenuStrip? menu, string ownerName)
+    {
+        Assert.True(menu is not null, $"Falta menú contextual en {ownerName}");
+        List<string> labels = menu.Items.OfType<ToolStripMenuItem>().Select(i => i.Text ?? string.Empty).ToList();
+        Assert.True(labels.Any(l => l.Contains("Visualizar", StringComparison.OrdinalIgnoreCase)), $"Falta opción Visualizar en {ownerName}");
+        Assert.True(labels.Any(l => l.Contains("Previsualizar", StringComparison.OrdinalIgnoreCase)), $"Falta opción Previsualizar en {ownerName}");
+        Assert.True(labels.Any(l => l.Contains("Imprimir", StringComparison.OrdinalIgnoreCase)), $"Falta opción Imprimir en {ownerName}");
+        foreach (ToolStripMenuItem mi in menu.Items.OfType<ToolStripMenuItem>())
+        {
+            Assert.NotNull(mi.Image);
+        }
+    }
+
+    private static List<DataGridView> CollectGrids(Control parent)
+    {
+        List<DataGridView> list = [];
+        foreach (Control c in parent.Controls)
+        {
+            if (c is DataGridView g)
+            {
+                list.Add(g);
+            }
+
+            if (c.HasChildren)
+            {
+                list.AddRange(CollectGrids(c));
+            }
+        }
+
+        return list;
     }
 
     private static void AssertNoButtonOverlaps(Control container)

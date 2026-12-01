@@ -1,5 +1,6 @@
 using SolicitudImportaciones.Application.Services;
 using SolicitudImportaciones.Desktop.Controls;
+using SolicitudImportaciones.Desktop.Helpers;
 using SolicitudImportaciones.Desktop.Theme;
 using SolicitudImportaciones.Domain.Entities;
 
@@ -50,6 +51,13 @@ public sealed class ItemPendientesDialog : Form
 
         Controls.AddRange([lblHead, _grid, btnClose]);
         Load += (_, _) => _ = LoadRowsAsync();
+
+        ContextMenuHelper.AttachGridMenu(
+            _grid,
+            this,
+            () => $"Pedidos Pendientes — {codSap}",
+            () => $"{codSap} — {descripcion}",
+            onRefresh: () => _ = LoadRowsAsync());
     }
 
     private async Task LoadRowsAsync()

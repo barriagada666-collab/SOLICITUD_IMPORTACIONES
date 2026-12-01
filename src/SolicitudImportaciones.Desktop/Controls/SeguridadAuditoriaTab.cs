@@ -1,5 +1,6 @@
 using SolicitudImportaciones.Application.Interfaces;
 using SolicitudImportaciones.Application.Services;
+using SolicitudImportaciones.Desktop.Helpers;
 using SolicitudImportaciones.Desktop.Theme;
 using SolicitudImportaciones.Domain.Entities;
 using SolicitudImportaciones.Domain.Enums;
@@ -196,6 +197,41 @@ public sealed class SeguridadAuditoriaTab : TabControlBase
 
         _tabs.TabPages.AddRange([tpUsers, tpPerfiles, tpAudit]);
         Controls.Add(_tabs);
+
+        ContextMenuHelper.AttachGridMenu(
+            _gridUsuarios,
+            this,
+            () => "Usuarios del Sistema (RBAC)",
+            () => $"Total: {_gridUsuarios.Rows.Count} cuentas",
+            onRefresh: () => RunSafe(LoadUsuariosAsync),
+            crudAndExtraActions:
+            [
+                new ContextMenuEntry("Nuevo Usuario", IconKind.Plus, ClearUserForm, () => _session.HasPermission(PermisoSistema.AdministrarSeguridad)),
+                new ContextMenuEntry("Guardar Usuario Actual", IconKind.Save, () => RunSafe(SaveUsuarioAsync), () => _session.HasPermission(PermisoSistema.AdministrarSeguridad))
+            ]);
+
+        ContextMenuHelper.AttachGridMenu(
+            _gridPerfiles,
+            this,
+            () => "Perfiles y Permisos RBAC",
+            () => $"Total: {_gridPerfiles.Rows.Count} perfiles",
+            onRefresh: () => RunSafe(LoadPerfilesAsync),
+            crudAndExtraActions:
+            [
+                new ContextMenuEntry("Nuevo Perfil RBAC", IconKind.Plus, ClearPerfilForm, () => _session.HasPermission(PermisoSistema.AdministrarSeguridad)),
+                new ContextMenuEntry("Guardar Perfil y Permisos", IconKind.Save, () => RunSafe(SavePerfilAsync), () => _session.HasPermission(PermisoSistema.AdministrarSeguridad))
+            ]);
+
+        ContextMenuHelper.AttachGridMenu(
+            _gridAudit,
+            this,
+            () => "Bitácora de Auditoría e Inicios de Sesión",
+            () => $"Filtro: '{_txtFiltroAudit.Text.Trim()}' · {_gridAudit.Rows.Count} eventos",
+            onRefresh: () => RunSafe(LoadAuditAsync),
+            crudAndExtraActions:
+            [
+                new ContextMenuEntry("Exportar Bitácora a Excel (.xlsx)", IconKind.Excel, () => RunSafe(ExportAuditExcelAsync), () => _session.HasPermission(PermisoSistema.AdministrarSeguridad))
+            ]);
     }
 
     public override async Task ActivateAsync()

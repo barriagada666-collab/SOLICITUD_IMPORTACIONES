@@ -1,15 +1,16 @@
-# Manual Funcional de Usuario — Solicitud de Importaciones v1.1.0
+# Manual Funcional de Usuario — Solicitud de Importaciones v1.2.0
 
-## 1. Inicio de Sesión, Base de Datos y SAP PRD
+## 1. Inicio de Sesión, SAP PRD y Menús Contextuales
 
-| Inicio de Sesión | Conexión SAP PRD (`DPAPI`) |
-| :---: | :---: |
-| ![Inicio de Sesión](screenshots/login.png) | ![Conexión SAP PRD](screenshots/sap_conexion.png) |
+| Inicio de Sesión | Conexión SAP PRD (`DPAPI`) | Visualizador Corporativo (`Clic Derecho`) |
+| :---: | :---: | :---: |
+| ![Inicio de Sesión](screenshots/login.png) | ![Conexión SAP PRD](screenshots/sap_conexion.png) | ![Visualizador](screenshots/entity_preview.png) |
 
 1. Al iniciar el sistema tras el arranque **Splash**, ingrese usuario y contraseña.
    - Credencial inicial administrativa de instalación nueva: **`barriagada` / `Cambias0`** (`barriagada` se recuerda en configuración local). Se recomienda actualizar periódicamente la contraseña desde el botón **Clave** en la barra superior o en **Seguridad y Auditoría (`Ctrl+9`)**.
 2. Si necesita apuntar a una base SQLite distinta o validar conectividad/respaldo en caliente, pulse **Base de Datos** antes de ingresar o **Base SQLite** desde la barra superior como Administrador.
 3. Pulse **SAP PRD** en la barra superior (o desde Consulta SAP P020) para validar conectividad TCP (`192.168.3.87:3201`), guardar opcionalmente su clave SAP cifrada localmente con **Windows DPAPI** o abrir la transacción `ZMM_PAP` en SAP GUI.
+4. **Clic Derecho en Todo el Sistema:** En cualquier grilla o formulario (incluidos diálogos de costos, destinos, ingresos, catálogos, migración y seguridad) puede hacer **clic derecho** para acceder al instante a **Visualizar Ficha / Detalle...** (`EntityPreviewDialog`), **Previsualizar Impresión...**, **Imprimir Directo...**, operaciones **CRUD completas** según perfil RBAC y copia rápida al portapapeles.
 
 ---
 

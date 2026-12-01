@@ -1,5 +1,6 @@
 using System.Reflection;
 using SolicitudImportaciones.Application.Interfaces;
+using SolicitudImportaciones.Desktop.Helpers;
 using SolicitudImportaciones.Desktop.Theme;
 
 namespace SolicitudImportaciones.Desktop.Forms;
@@ -68,6 +69,20 @@ public sealed class AboutDialog : Form
         Controls.AddRange([top, info, btnClose]);
         AcceptButton = btnClose;
         CancelButton = btnClose;
+
+        ContextMenuHelper.AttachContainerMenu(
+            this,
+            this,
+            $"Acerca de Solicitud de Importaciones v{ver}",
+            () => "Cambiaso Hnos. S.A.C.",
+            () =>
+            [
+                ("Versión", ver),
+                ("Plataforma", "Microsoft .NET 11 (Windows x64 Zero-Dependencias)"),
+                ("Motor BD", $"SQLite WAL v3 ({walMode})"),
+                ("Modo Ejecución", settingsStore.IsPortableMode ? "Portable" : "Instalado"),
+                ("Base de Datos", settings.DatabasePath)
+            ]);
     }
 
     protected override void Dispose(bool disposing)

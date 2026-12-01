@@ -1,6 +1,7 @@
 using System.Globalization;
 using SolicitudImportaciones.Application.Services;
 using SolicitudImportaciones.Desktop.Forms;
+using SolicitudImportaciones.Desktop.Helpers;
 using SolicitudImportaciones.Desktop.Theme;
 using SolicitudImportaciones.Domain.Entities;
 using SolicitudImportaciones.Domain.Enums;
@@ -223,6 +224,64 @@ public sealed class CatalogosTab : TabControlBase
 
         _tabs.TabPages.AddRange([tpItems, tpGrupos, tpDestinos, tpPlantas]);
         Controls.Add(_tabs);
+
+        ContextMenuHelper.AttachGridMenu(
+            _gridItems,
+            this,
+            () => "Maestro de Repuestos (ITEM)",
+            () => $"Filtro: {_cbCampoItem.SelectedItem} '{_txtBuscarItem.Text.Trim()}'",
+            onRefresh: () => RunSafe(LoadItemsAsync),
+            crudAndExtraActions:
+            [
+                new ContextMenuEntry("Nuevo Repuesto...", IconKind.Plus, () => RunSafe(NewItemAsync), () => _session.HasPermission(PermisoSistema.EditarMaestroItems)),
+                new ContextMenuEntry("Editar Repuesto Seleccionado...", IconKind.Edit, () => RunSafe(EditItemAsync), () => _session.HasPermission(PermisoSistema.EditarMaestroItems) && SelectedItem() is not null),
+                new ContextMenuEntry("Destinos del Repuesto...", IconKind.Tag, () => RunSafe(OpenDestinosAsync), () => _session.HasPermission(PermisoSistema.EditarMaestroItems) && SelectedItem() is not null),
+                new ContextMenuEntry("Historial de Costos...", IconKind.Dollar, () => RunSafe(OpenCostosAsync), () => _session.HasPermission(PermisoSistema.EditarMaestroItems) && SelectedItem() is not null)
+            ]);
+
+        ContextMenuHelper.AttachGridMenu(
+            _gridGrupos,
+            this,
+            () => "Grupos Operativos de Repuestos",
+            () => $"Total: {_gridGrupos.Rows.Count} grupos",
+            onRefresh: () => RunSafe(LoadGruposAsync),
+            crudAndExtraActions:
+            [
+                new ContextMenuEntry("Nuevo Grupo", IconKind.Plus, () => { _selectedGrupoId = 0; _txtGrupoNombre.Clear(); _txtGrupoNombre.Focus(); }, () => _session.HasPermission(PermisoSistema.AdministrarCatalogos)),
+                new ContextMenuEntry("Guardar Grupo", IconKind.Save, () => RunSafe(SaveGrupoAsync), () => _session.HasPermission(PermisoSistema.AdministrarCatalogos)),
+                new ContextMenuEntry("Eliminar Grupo Seleccionado...", IconKind.Trash, () => RunSafe(DeleteGrupoAsync), () => _session.HasPermission(PermisoSistema.AdministrarCatalogos) && _selectedGrupoId > 0)
+            ]);
+
+        ContextMenuHelper.AttachGridMenu(
+            _gridDestinos,
+            this,
+            () => "Catálogo de Destinos / Máquinas",
+            () => $"Total: {_gridDestinos.Rows.Count} destinos",
+            onRefresh: () => RunSafe(LoadDestinosAsync),
+            crudAndExtraActions:
+            [
+                new ContextMenuEntry("Nuevo Destino", IconKind.Plus, () => { _selectedDestinoId = 0; _txtDestinoNombre.Clear(); _txtDestinoNombre.Focus(); }, () => _session.HasPermission(PermisoSistema.AdministrarCatalogos)),
+                new ContextMenuEntry("Guardar Destino", IconKind.Save, () => RunSafe(SaveDestinoAsync), () => _session.HasPermission(PermisoSistema.AdministrarCatalogos))
+            ]);
+
+        ContextMenuHelper.AttachContainerMenu(
+            pCard,
+            this,
+            "Firmantes Oficiales por Planta (PE / TE)",
+            () => $"Planta {_cbPlantaCfg.SelectedItem}",
+            () =>
+            [
+                ("Planta", _cbPlantaCfg.SelectedItem?.ToString() ?? "PE"),
+                ("Nombre Descriptivo", _txtPlantaNombre.Text.Trim()),
+                ("Gerente de Planta", _txtGerente.Text.Trim()),
+                ("Cargo Gerente", _txtCargoGerente.Text.Trim()),
+                ("Sub-Gerente Mantención", _txtSubGerente.Text.Trim()),
+                ("Cargo Sub-Gerente", _txtCargoSubGerente.Text.Trim()),
+                ("Destinatario PARA", _txtPara.Text.Trim()),
+                ("Destinatario CC", _txtCc.Text.Trim())
+            ],
+            null,
+            new ContextMenuEntry("Guardar Firmantes de Planta", IconKind.Save, () => RunSafe(SavePlantaCfgAsync), () => _session.HasPermission(PermisoSistema.AdministrarCatalogos)));
     }
 
     public override async Task ActivateAsync()

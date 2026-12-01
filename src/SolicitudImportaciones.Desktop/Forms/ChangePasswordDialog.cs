@@ -1,4 +1,5 @@
 using SolicitudImportaciones.Application.Services;
+using SolicitudImportaciones.Desktop.Helpers;
 using SolicitudImportaciones.Desktop.Theme;
 
 namespace SolicitudImportaciones.Desktop.Forms;
@@ -57,6 +58,21 @@ public sealed class ChangePasswordDialog : Form
         Controls.AddRange([lblInfo, l1, _txtActual, l2, _txtNueva, l3, _txtConfirm, _lblError, _btnCancel, _btnSave]);
         AcceptButton = _btnSave;
         CancelButton = _btnCancel;
+
+        ContextMenuHelper.AttachContainerMenu(
+            this,
+            this,
+            "Seguridad — Cambio de Contraseña",
+            () => _session.CurrentUsername,
+            () =>
+            [
+                ("Usuario Actual", _session.CurrentUsername),
+                ("Perfil RBAC", _session.CurrentUser?.NombrePerfil ?? "—"),
+                ("Política", "Mínimo 8 caracteres, letras y dígitos (PBKDF2-HMAC-SHA256)"),
+                ("Estado", string.IsNullOrWhiteSpace(_lblError.Text) ? "Listo" : _lblError.Text)
+            ],
+            null,
+            new ContextMenuEntry("Guardar Nueva Contraseña", IconKind.Save, () => _ = ExecuteChangeAsync()));
     }
 
     private void OnSaveClick(object? sender, EventArgs e)

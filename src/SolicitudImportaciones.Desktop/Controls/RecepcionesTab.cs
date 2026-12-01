@@ -2,6 +2,7 @@ using System.Globalization;
 using SolicitudImportaciones.Application.Interfaces;
 using SolicitudImportaciones.Application.Services;
 using SolicitudImportaciones.Desktop.Forms;
+using SolicitudImportaciones.Desktop.Helpers;
 using SolicitudImportaciones.Desktop.Theme;
 using SolicitudImportaciones.Domain.Entities;
 using SolicitudImportaciones.Domain.Enums;
@@ -138,6 +139,38 @@ public sealed class RecepcionesTab : TabControlBase
         root.Controls.Add(gridCard, 0, 2);
         root.Controls.Add(bottom, 0, 3);
         Controls.Add(root);
+
+        ContextMenuHelper.AttachGridMenu(
+            _grid,
+            this,
+            () => $"Recepción en Bodega — {_currentPedido?.IdPedido ?? "Sin Selección"}",
+            () => _lblInfoPedido.Text,
+            onRefresh: () => RunSafe(LoadSelectedOrderDetailsAsync),
+            crudAndExtraActions:
+            [
+                new ContextMenuEntry("Registrar Ingreso Bodega...", IconKind.Package, () => RunSafe(OpenIngresoDialogAsync), () => _session.HasPermission(PermisoSistema.GestionarRecepciones) && GetSelectedDetail() is not null),
+                new ContextMenuEntry("Marcar 100% Recibido", IconKind.Check, () => RunSafe(() => SetManualStatusAsync(EstadoRecepcion.Recibido)), () => _session.HasPermission(PermisoSistema.GestionarRecepciones) && GetSelectedDetail() is not null),
+                new ContextMenuEntry("Volver a Pendiente", IconKind.Refresh, () => RunSafe(() => SetManualStatusAsync(EstadoRecepcion.Pendiente)), () => _session.HasPermission(PermisoSistema.GestionarRecepciones) && GetSelectedDetail() is not null),
+                new ContextMenuEntry("Guardar N° Pedido SAP", IconKind.Save, () => RunSafe(SaveSapNumberAsync), () => _session.HasPermission(PermisoSistema.GestionarRecepciones) && _currentPedido is not null, SeparatorBefore: true),
+                new ContextMenuEntry("Exportar Recepción Excel (.xlsx)", IconKind.Excel, () => RunSafe(ExportExcelAsync), () => _currentPedido is not null)
+            ]);
+
+        ContextMenuHelper.AttachContainerMenu(
+            hdrCard,
+            this,
+            "Recepción en Bodega",
+            () => _currentPedido?.IdPedido ?? string.Empty,
+            () =>
+            [
+                ("Solicitud", _currentPedido?.IdPedido ?? "—"),
+                ("Planta", _currentPedido?.Planta.ToString() ?? "—"),
+                ("Proveedor", _currentPedido?.AsuntoProveedor ?? "—"),
+                ("Estado", _currentPedido?.EstadoPedido.ToString() ?? "—"),
+                ("N° Pedido SAP", _txtNumeroSap.Text.Trim())
+            ],
+            null,
+            new ContextMenuEntry("Guardar N° Pedido SAP", IconKind.Save, () => RunSafe(SaveSapNumberAsync), () => _session.HasPermission(PermisoSistema.GestionarRecepciones) && _currentPedido is not null),
+            new ContextMenuEntry("Exportar Recepción Excel", IconKind.Excel, () => RunSafe(ExportExcelAsync), () => _currentPedido is not null));
     }
 
     public override async Task ActivateAsync()

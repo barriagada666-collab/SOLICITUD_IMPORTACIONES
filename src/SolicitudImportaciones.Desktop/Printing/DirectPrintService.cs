@@ -19,6 +19,12 @@ public static class DirectPrintService
         ShowPreviewDialog(owner, doc, $"Vista Previa de Impresión — {pedido.IdPedido}");
     }
 
+    public static void PrintPedidoDirect(IWin32Window owner, PedidoImportacion pedido, PlantaConfiguracion cfg)
+    {
+        using PrintDocument doc = CreatePedidoPrintDocument(pedido, cfg);
+        PrintWithDialog(owner, doc);
+    }
+
     public static PrintDocument CreatePedidoPrintDocument(PedidoImportacion pedido, PlantaConfiguracion cfg)
     {
         int lineCursor = 0;
@@ -125,6 +131,339 @@ public static class DirectPrintService
     {
         using PrintDocument doc = CreateInformePrintDocument(pedidos, tituloFiltro);
         ShowPreviewDialog(owner, doc, "Vista Previa — Informe Consolidado PE / TE");
+    }
+
+    public static void PrintInformePedidosDirect(IWin32Window owner, IReadOnlyList<PedidoImportacion> pedidos, string tituloFiltro)
+    {
+        using PrintDocument doc = CreateInformePrintDocument(pedidos, tituloFiltro);
+        PrintWithDialog(owner, doc);
+    }
+
+    public static void ShowPrintPreviewCotizacion(IWin32Window owner, Cotizacion cotizacion)
+    {
+        using PrintDocument doc = CreateCotizacionPrintDocument(cotizacion);
+        ShowPreviewDialog(owner, doc, $"Vista Previa — Cotización N° {cotizacion.IdCotizacion}");
+    }
+
+    public static void PrintCotizacionDirect(IWin32Window owner, Cotizacion cotizacion)
+    {
+        using PrintDocument doc = CreateCotizacionPrintDocument(cotizacion);
+        PrintWithDialog(owner, doc);
+    }
+
+    public static PrintDocument CreateCotizacionPrintDocument(Cotizacion cotizacion)
+    {
+        int cursor = 0;
+        PrintDocument doc = new();
+        doc.DocumentName = $"Cotizacion_{cotizacion.IdCotizacion}";
+        doc.DefaultPageSettings.Landscape = true;
+        doc.DefaultPageSettings.Margins = new Margins(40, 40, 38, 42);
+
+        doc.PrintPage += (_, e) =>
+        {
+            Graphics g = e.Graphics!;
+            RectangleF bounds = e.MarginBounds;
+            float y = DrawHeader(g, bounds, $"SOLICITUD DE COTIZACIÓN N° {cotizacion.IdCotizacion}", $"Fecha: {cotizacion.FechaCotizacion:dd-MM-yyyy}");
+
+            if (cursor == 0)
+            {
+                using Font fLbl = new("Segoe UI", 8.5f, FontStyle.Bold);
+                using Font fVal = new("Segoe UI", 8.5f, FontStyle.Regular);
+                using SolidBrush bNavy = new(AppTheme.SidebarDark);
+                using SolidBrush bTxt = new(AppTheme.TextPrimary);
+
+                g.DrawString($"Proveedor: {cotizacion.Proveedor}", fLbl, bNavy, bounds.Left, y);
+                g.DrawString($"Contacto: {cotizacion.Contacto} ({cotizacion.CorreoContacto})", fVal, bTxt, bounds.Left + bounds.Width * 0.48f, y);
+                y += 18f;
+                g.DrawString($"Dirección: {cotizacion.Direccion}   |   Fono: {cotizacion.FonoFaxContacto}", fVal, bTxt, bounds.Left, y);
+                g.DrawString($"Obs.: {cotizacion.Observacion}", fVal, bTxt, bounds.Left + bounds.Width * 0.48f, y);
+                y += 22f;
+            }
+
+            float[] cols = [36f, 108f, 122f, 200f, 70f, 165f];
+            float fixedW = cols[0] + cols[1] + cols[2] + cols[4] + cols[5];
+            cols[3] = Math.Max(130f, bounds.Width - fixedW);
+            y = DrawTableHeader(g, bounds.Left, y, cols, ["N°", "Cód. SAP", "Cód. Prov.", "Descripción Repuesto", "Cant.", "Archivo / Anexo"]);
+
+            using Font fRow = new("Segoe UI", 8f);
+            using SolidBrush bCell = new(AppTheme.TextPrimary);
+            using SolidBrush bAlt = new(AppTheme.GridAltRow);
+            using Pen borderPen = new(AppTheme.CardBorder, 0.7f);
+
+            while (cursor < cotizacion.Detalles.Count)
+            {
+                if (y + 20f > bounds.Bottom - 26f)
+                {
+                    e.HasMorePages = true;
+                    return;
+                }
+
+                DetalleCotizacion d = cotizacion.Detalles[cursor];
+                if (cursor % 2 == 1)
+                {
+                    g.FillRectangle(bAlt, bounds.Left, y, bounds.Width, 20f);
+                }
+
+                string anexo = string.IsNullOrWhiteSpace(d.NombreAnexo) ? d.RutaAnexo : d.NombreAnexo;
+                string[] vals =
+                [
+                    d.Posicion.ToString(CultureInfo.InvariantCulture),
+                    d.CodSap,
+                    d.CodProveedor,
+                    d.Descripcion,
+                    d.Cantidad.ToString("0.##", ClCulture),
+                    anexo
+                ];
+                DrawTableRow(g, bounds.Left, y, 20f, cols, vals, fRow, bCell, borderPen, rightAlignFromCol: 4);
+                y += 20f;
+                cursor++;
+            }
+
+            e.HasMorePages = false;
+        };
+
+        return doc;
+    }
+
+    public static void ShowPrintPreviewGrid(IWin32Window owner, DataGridView grid, string titulo, string subtitulo = "")
+    {
+        using PrintDocument doc = CreateGridPrintDocument(grid, titulo, subtitulo);
+        ShowPreviewDialog(owner, doc, $"Vista Previa — {titulo}");
+    }
+
+    public static void PrintGridDirect(IWin32Window owner, DataGridView grid, string titulo, string subtitulo = "")
+    {
+        using PrintDocument doc = CreateGridPrintDocument(grid, titulo, subtitulo);
+        PrintWithDialog(owner, doc);
+    }
+
+    public static PrintDocument CreateGridPrintDocument(DataGridView grid, string titulo, string subtitulo = "", bool landscape = true)
+    {
+        List<DataGridViewColumn> visCols = [];
+        foreach (DataGridViewColumn c in grid.Columns)
+        {
+            if (c.Visible) visCols.Add(c);
+        }
+
+        List<DataGridViewRow> dataRows = [];
+        foreach (DataGridViewRow r in grid.Rows)
+        {
+            if (!r.IsNewRow) dataRows.Add(r);
+        }
+
+        int cursor = 0;
+        int pageNum = 0;
+        PrintDocument doc = new();
+        doc.DocumentName = titulo.Replace(' ', '_');
+        doc.DefaultPageSettings.Landscape = landscape;
+        doc.DefaultPageSettings.Margins = new Margins(36, 36, 36, 38);
+
+        doc.PrintPage += (_, e) =>
+        {
+            Graphics g = e.Graphics!;
+            RectangleF bounds = e.MarginBounds;
+            pageNum++;
+            string sub = string.IsNullOrWhiteSpace(subtitulo)
+                ? $"Registros: {dataRows.Count} · Página {pageNum}"
+                : $"{subtitulo} ({dataRows.Count} reg.) · Pág. {pageNum}";
+            float y = DrawHeader(g, bounds, titulo.ToUpperInvariant(), sub);
+
+            if (visCols.Count == 0)
+            {
+                e.HasMorePages = false;
+                return;
+            }
+
+            float rawSum = visCols.Sum(c => Math.Max(40f, (float)c.Width));
+            float scale = bounds.Width / Math.Max(1f, rawSum);
+            float[] widths = [.. visCols.Select(c => Math.Max(34f, c.Width * scale))];
+            // Reajuste mínimo para encajar exacto dentro de bounds.Width
+            float wDiff = bounds.Width - widths.Sum();
+            widths[^1] = Math.Max(34f, widths[^1] + wDiff);
+            string[] headers = [.. visCols.Select(c => c.HeaderText)];
+            y = DrawTableHeader(g, bounds.Left, y, widths, headers);
+
+            using Font fRow = new("Segoe UI", 7.8f);
+            using SolidBrush bCell = new(AppTheme.TextPrimary);
+            using SolidBrush bAlt = new(AppTheme.GridAltRow);
+            using Pen borderPen = new(AppTheme.CardBorder, 0.7f);
+
+            if (dataRows.Count == 0)
+            {
+                g.DrawString("Sin registros para mostrar.", fRow, bCell, bounds.Left, y + 8f);
+                e.HasMorePages = false;
+                return;
+            }
+
+            while (cursor < dataRows.Count)
+            {
+                if (y + 19f > bounds.Bottom - 26f)
+                {
+                    e.HasMorePages = true;
+                    return;
+                }
+
+                DataGridViewRow row = dataRows[cursor];
+                if (cursor % 2 == 1)
+                {
+                    g.FillRectangle(bAlt, bounds.Left, y, bounds.Width, 19f);
+                }
+
+                string[] vals = new string[visCols.Count];
+                for (int c = 0; c < visCols.Count; c++)
+                {
+                    object? formatted = row.Cells[visCols[c].Index].FormattedValue ?? row.Cells[visCols[c].Index].Value;
+                    vals[c] = Convert.ToString(formatted, ClCulture) ?? string.Empty;
+                }
+
+                DrawTableRow(g, bounds.Left, y, 19f, widths, vals, fRow, bCell, borderPen, rightAlignFromCol: int.MaxValue);
+                y += 19f;
+                cursor++;
+            }
+
+            using Font fFoot = new("Segoe UI", 7.5f, FontStyle.Italic);
+            using SolidBrush bGray = new(AppTheme.TextSecondary);
+            g.DrawString($"Cambiaso Hnos. S.A.C. · Impreso el {DateTime.Now:dd-MM-yyyy HH:mm}", fFoot, bGray, bounds.Left, bounds.Bottom - 16f);
+            e.HasMorePages = false;
+        };
+
+        return doc;
+    }
+
+    public static void ShowPrintPreviewFicha(
+        IWin32Window owner,
+        string titulo,
+        string subtitulo,
+        IReadOnlyList<(string Campo, string Valor)> campos,
+        DataGridView? tablaOpcional = null)
+    {
+        using PrintDocument doc = CreateFichaPrintDocument(titulo, subtitulo, campos, tablaOpcional);
+        ShowPreviewDialog(owner, doc, $"Vista Previa — {titulo}");
+    }
+
+    public static void PrintFichaDirect(
+        IWin32Window owner,
+        string titulo,
+        string subtitulo,
+        IReadOnlyList<(string Campo, string Valor)> campos,
+        DataGridView? tablaOpcional = null)
+    {
+        using PrintDocument doc = CreateFichaPrintDocument(titulo, subtitulo, campos, tablaOpcional);
+        PrintWithDialog(owner, doc);
+    }
+
+    public static PrintDocument CreateFichaPrintDocument(
+        string titulo,
+        string subtitulo,
+        IReadOnlyList<(string Campo, string Valor)> campos,
+        DataGridView? tablaOpcional = null)
+    {
+        int fieldIdx = 0;
+        int rowIdx = 0;
+        bool fieldsDone = false;
+
+        List<DataGridViewColumn> visCols = [];
+        List<DataGridViewRow> dataRows = [];
+        if (tablaOpcional is not null)
+        {
+            foreach (DataGridViewColumn c in tablaOpcional.Columns)
+            {
+                if (c.Visible) visCols.Add(c);
+            }
+
+            foreach (DataGridViewRow r in tablaOpcional.Rows)
+            {
+                if (!r.IsNewRow) dataRows.Add(r);
+            }
+        }
+
+        PrintDocument doc = new();
+        doc.DocumentName = titulo.Replace(' ', '_');
+        doc.DefaultPageSettings.Landscape = visCols.Count > 5;
+        doc.DefaultPageSettings.Margins = new Margins(42, 42, 38, 42);
+
+        doc.PrintPage += (_, e) =>
+        {
+            Graphics g = e.Graphics!;
+            RectangleF bounds = e.MarginBounds;
+            float y = DrawHeader(g, bounds, titulo.ToUpperInvariant(), subtitulo);
+
+            using Font fKey = new("Segoe UI", 8.5f, FontStyle.Bold);
+            using Font fVal = new("Segoe UI", 8.5f, FontStyle.Regular);
+            using SolidBrush bNavy = new(AppTheme.SidebarDark);
+            using SolidBrush bTxt = new(AppTheme.TextPrimary);
+            using SolidBrush bAlt = new(AppTheme.GridAltRow);
+            using Pen borderPen = new(AppTheme.CardBorder, 0.7f);
+
+            if (!fieldsDone)
+            {
+                float wKey = Math.Min(210f, bounds.Width * 0.34f);
+                float wVal = bounds.Width - wKey;
+                while (fieldIdx < campos.Count)
+                {
+                    if (y + 22f > bounds.Bottom - 36f)
+                    {
+                        e.HasMorePages = true;
+                        return;
+                    }
+
+                    if (fieldIdx % 2 == 0)
+                    {
+                        g.FillRectangle(bAlt, bounds.Left, y, bounds.Width, 21f);
+                    }
+
+                    (string campo, string valor) = campos[fieldIdx];
+                    g.DrawString(campo, fKey, bNavy, new RectangleF(bounds.Left + 4f, y + 3f, wKey - 8f, 16f));
+                    g.DrawString(valor, fVal, bTxt, new RectangleF(bounds.Left + wKey + 4f, y + 3f, wVal - 8f, 16f));
+                    g.DrawLine(borderPen, bounds.Left, y + 21f, bounds.Right, y + 21f);
+                    y += 21f;
+                    fieldIdx++;
+                }
+
+                fieldsDone = true;
+                y += 14f;
+            }
+
+            if (visCols.Count > 0 && dataRows.Count > 0)
+            {
+                float rawSum = visCols.Sum(c => Math.Max(40f, (float)c.Width));
+                float scale = bounds.Width / Math.Max(1f, rawSum);
+                float[] widths = [.. visCols.Select(c => Math.Max(34f, c.Width * scale))];
+                widths[^1] = Math.Max(34f, widths[^1] + (bounds.Width - widths.Sum()));
+                y = DrawTableHeader(g, bounds.Left, y, widths, [.. visCols.Select(c => c.HeaderText)]);
+
+                using Font fRow = new("Segoe UI", 7.8f);
+                while (rowIdx < dataRows.Count)
+                {
+                    if (y + 19f > bounds.Bottom - 28f)
+                    {
+                        e.HasMorePages = true;
+                        return;
+                    }
+
+                    DataGridViewRow row = dataRows[rowIdx];
+                    if (rowIdx % 2 == 1) g.FillRectangle(bAlt, bounds.Left, y, bounds.Width, 19f);
+
+                    string[] vals = new string[visCols.Count];
+                    for (int c = 0; c < visCols.Count; c++)
+                    {
+                        object? v = row.Cells[visCols[c].Index].FormattedValue ?? row.Cells[visCols[c].Index].Value;
+                        vals[c] = Convert.ToString(v, ClCulture) ?? string.Empty;
+                    }
+
+                    DrawTableRow(g, bounds.Left, y, 19f, widths, vals, fRow, bTxt, borderPen, rightAlignFromCol: int.MaxValue);
+                    y += 19f;
+                    rowIdx++;
+                }
+            }
+
+            using Font fFoot = new("Segoe UI", 7.5f, FontStyle.Italic);
+            using SolidBrush bGray = new(AppTheme.TextSecondary);
+            g.DrawString($"Cambiaso Hnos. S.A.C. · Impreso el {DateTime.Now:dd-MM-yyyy HH:mm}", fFoot, bGray, bounds.Left, bounds.Bottom - 16f);
+            e.HasMorePages = false;
+        };
+
+        return doc;
     }
 
     public static PrintDocument CreateInformePrintDocument(IReadOnlyList<PedidoImportacion> pedidos, string tituloFiltro)
@@ -258,7 +597,7 @@ public static class DirectPrintService
         g.DrawLine(borderPen, startX, y + h, x, y + h);
     }
 
-    private static void ShowPreviewDialog(IWin32Window owner, PrintDocument doc, string caption)
+    public static void ShowPreviewDialog(IWin32Window owner, PrintDocument doc, string caption)
     {
         using PrintPreviewDialog dlg = new()
         {
@@ -269,5 +608,30 @@ public static class DirectPrintService
             UseAntiAlias = true
         };
         dlg.ShowDialog(owner);
+    }
+
+    public static void PrintWithDialog(IWin32Window owner, PrintDocument doc)
+    {
+        try
+        {
+            using PrintDialog pd = new()
+            {
+                Document = doc,
+                UseEXDialog = true,
+                AllowSomePages = false
+            };
+            if (pd.ShowDialog(owner) == DialogResult.OK)
+            {
+                doc.Print();
+            }
+        }
+        catch (InvalidPrinterException ex)
+        {
+            MessageBox.Show(owner, $"No se detectó una impresora configurada en Windows.\nUse 'Previsualizar Impresión' o exporte a PDF.\n\nDetalle: {ex.Message}", "Impresora No Disponible", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+        }
+        catch (Exception ex)
+        {
+            MessageBox.Show(owner, $"No se pudo enviar el documento a imprimir:\n{ex.Message}", "Error de Impresión", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+        }
     }
 }

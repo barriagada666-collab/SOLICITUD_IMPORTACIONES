@@ -1,5 +1,6 @@
 using SolicitudImportaciones.Application.Services;
 using SolicitudImportaciones.Desktop.Controls;
+using SolicitudImportaciones.Desktop.Helpers;
 using SolicitudImportaciones.Desktop.Theme;
 using SolicitudImportaciones.Domain.Entities;
 
@@ -79,6 +80,20 @@ public sealed class ItemDestinosDialog : Form
 
         Controls.AddRange([lblHead, lCat, _cbCatalogo, _btnAsignar, lNew, _txtNuevoDestino, _btnCrear, _grid, bar]);
         Load += (_, _) => _ = RefreshAsync();
+
+        ContextMenuHelper.AttachGridMenu(
+            _grid,
+            this,
+            () => $"Destinos / Máquinas — {codSap}",
+            () => $"{codSap} — {descripcion}",
+            onRefresh: () => _ = RefreshAsync(),
+            crudAndExtraActions:
+            [
+                new ContextMenuEntry("Asignar Destino Seleccionado", IconKind.Link, () => _ = AssignAsync()),
+                new ContextMenuEntry("Crear y Asignar Destino...", IconKind.Plus, () => _ = CreateAndAssignAsync(), () => !string.IsNullOrWhiteSpace(_txtNuevoDestino.Text)),
+                new ContextMenuEntry("Usar Destino en Línea", IconKind.Check, SelectAndClose, () => _grid.CurrentRow?.DataBoundItem is DestinoItem),
+                new ContextMenuEntry("Quitar Vínculo Seleccionado", IconKind.Trash, () => _ = RemoveAsync(), () => _grid.CurrentRow?.DataBoundItem is DestinoItem)
+            ]);
     }
 
     private async Task RefreshAsync()

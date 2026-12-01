@@ -1,5 +1,6 @@
 using SolicitudImportaciones.Application.Services;
 using SolicitudImportaciones.Desktop.Controls;
+using SolicitudImportaciones.Desktop.Helpers;
 using SolicitudImportaciones.Desktop.Theme;
 using SolicitudImportaciones.Domain.Entities;
 using SolicitudImportaciones.Domain.Enums;
@@ -91,6 +92,18 @@ public sealed class ItemPickerDialog : Form
 
         Controls.AddRange([_cbCampo, _txtBuscar, _btnBuscar, _btnNuevo, _grid, bar]);
         Load += (_, _) => _ = SearchAsync();
+
+        ContextMenuHelper.AttachGridMenu(
+            _grid,
+            this,
+            () => "Selector de Repuestos del Catálogo",
+            () => $"Filtro: {_cbCampo.SelectedItem} '{_txtBuscar.Text.Trim()}'",
+            onRefresh: () => _ = SearchAsync(),
+            crudAndExtraActions:
+            [
+                new ContextMenuEntry("Agregar Seleccionado(s)", IconKind.Check, ConfirmSelection, () => _grid.SelectedRows.Count > 0 || _grid.CurrentRow is not null),
+                new ContextMenuEntry("Crear Nuevo Repuesto...", IconKind.Plus, CreateNewItem)
+            ]);
     }
 
     private async Task SearchAsync()

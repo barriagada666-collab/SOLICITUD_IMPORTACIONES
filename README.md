@@ -1,4 +1,4 @@
-# Solicitud de Importaciones v1.1.0 — Cambiaso Hnos. S.A.C.
+# Solicitud de Importaciones v1.2.0 — Cambiaso Hnos. S.A.C.
 
 <div align="center">
 
@@ -10,7 +10,7 @@
 ![SQLite WAL v3](https://img.shields.io/badge/Database-SQLite%20WAL%20v3-0891B2?style=for-the-badge)
 ![Inno Setup 7](https://img.shields.io/badge/Installer-Inno%20Setup%207%20Zero--Dep-059669?style=for-the-badge)
 ![Tests](https://img.shields.io/badge/Automated%20Tests-21%2F21%20Passed-059669?style=for-the-badge)
-![Version](https://img.shields.io/badge/Release-v1.1.0-C9A46E?style=for-the-badge)
+![Version](https://img.shields.io/badge/Release-v1.2.0-C9A46E?style=for-the-badge)
 
 </div>
 
@@ -18,50 +18,53 @@
 
 ## Descripción General
 
-**Solicitud de Importaciones v1.1.0** moderniza y reemplaza íntegramente la plataforma legacy basada en Excel VBA (`Generacion de pedidos Repuestos P020.xls`, `Recepcion De Importaciones P020.xls`) y Microsoft Access (`BDPañol.mdb`), migrando toda la lógica de negocio a **.NET 11 (`net11.0-windows` WinForms x64)** con persistencia transaccional **SQLite WAL v3**, **cero dependencias externas en el cliente**, integración **SAP PRD (DPAPI local)** e **impresión directa nativa**.
+**Solicitud de Importaciones v1.2.0** moderniza y reemplaza íntegramente la plataforma legacy basada en Excel VBA (`Generacion de pedidos Repuestos P020.xls`, `Recepcion De Importaciones P020.xls`) y Microsoft Access (`BDPañol.mdb`), migrando toda la lógica de negocio a **.NET 11 (`net11.0-windows` WinForms x64)** con persistencia transaccional **SQLite WAL v3**, **cero dependencias externas en el cliente**, integración **SAP PRD (DPAPI local)**, **impresión directa nativa** y **menús contextuales de clic derecho completos en todos los formularios**.
 
-### Mejoras Clave (`v1.1.0`)
+### Mejoras Clave (`v1.2.0`)
 
+- **Menús Contextuales (Clic Derecho) de Visualización, Impresión y CRUD en Todo el Sistema:**
+  - Botón derecho sobre **cualquier grilla o formulario** abre inmediatamente acciones contextuales RBAC: **Visualizar Ficha / Detalle** (`EntityPreviewDialog`), **Previsualizar Impresión**, **Imprimir Directo** (`PrintDialog`), **CRUD completo** específico del módulo (**Nuevo**, **Editar**, **Duplicar**, **Moderar Estado**, **Eliminar**, **Adjuntar**, **Exportar**) y copia rápida de celdas/filas.
 - **Flujo Prioritario Solicitudes PE / TE (`Ctrl+2`) + Panel Informes y Moderación (`Ctrl+3`):**
   - Acceso directo prioritario al editor de solicitudes Planta **PE** / **TE** desde el Dashboard y navegación lateral.
-  - Nuevo panel **CRUD de Informes y Moderación (`PedidosGestionTab`)** con filtros multicriterio (Planta, Estado, Trámite, Fechas, búsqueda en vivo), moderación auditada de estados (`Activo`, `Pendiente`, `Completado`, `Anulado`), duplicación rápida hacia `PE` / `TE`, eliminación controlada e informes consolidados **Excel (`.xlsx`)**, **PDF** e **Impresión Directa GDI+**.
+  - Panel **CRUD de Informes y Moderación (`PedidosGestionTab`)** con filtros multicriterio, moderación auditada de estados (`Activo`, `Pendiente`, `Completado`, `Anulado`), duplicación rápida hacia `PE` / `TE`, eliminación controlada e informes consolidados **Excel (`.xlsx`)**, **PDF** e **Impresión Directa GDI+**.
 - **Conector SAP PRD (`192.168.3.87:3201` / `PRD` / `barriagada`) con DPAPI:**
-  - Diálogo dedicado **SAP PRD** (`SapConexionDialog`) para prueba TCP en caliente y apertura directa de `ZMM_PAP` vía `sapshcut.exe`, almacenando opcionalmente la clave SAP cifrada por usuario Windows mediante **DPAPI (`crypt32.dll`)** (nunca en texto plano ni en el repositorio).
+  - Diálogo dedicado **SAP PRD** (`SapConexionDialog`) para prueba TCP en caliente y apertura directa de `ZMM_PAP` vía `sapshcut.exe`, almacenando opcionalmente la clave SAP cifrada por usuario Windows mediante **DPAPI (`crypt32.dll`)**.
 - **Optimización Integral de Velocidad:**
   - SQLite WAL v3 afinado (`cache_size = 32 MB`, `temp_store = MEMORY`, índices `COLLATE NOCASE` compuestos), consultas de tablero acotadas en SQL, carga masiva por lotes en grillas (`PopulateGridFast`), debounce de búsqueda en vivo (`220 ms`), pestañas diferidas en Catálogos y caché en memoria para PDF/Excel.
 - **Zero Dependencias & Migración Access `BDPañol.mdb`:**
   - No requiere .NET Runtime, Excel, Access Database Engine ni impresoras PDF en el equipo cliente. Audita e importa las **14 tablas** de `BDPañol.mdb` saneando **9.355 anomalías históricas**.
-- **Empaquetado Dual:** Instalador Windows x64 **Inno Setup 7** (`SolicitudImportaciones_Setup_v1.1.0_x64_SelfContained.exe`) + Paquete **Portable ZIP** (`portable.flag`).
+- **Empaquetado Dual:** Instalador Windows x64 **Inno Setup 7** (`SolicitudImportaciones_Setup_v1.2.0_x64_SelfContained.exe`) + Paquete **Portable ZIP** (`portable.flag`).
 
 ---
 
-## Vistas del Sistema (Capturas Reales v1.1.0)
+## Vistas del Sistema (Capturas Reales v1.2.0)
 
-### Inicio de Sesión, Conexión SAP PRD y Tablero Ejecutivo
-| Autenticación RBAC | Conector SAP PRD (DPAPI Local) | Dashboard Ejecutivo (KPIs y Recientes) |
+### Inicio de Sesión, Conector SAP PRD y Visualizador de Fichas
+| Autenticación RBAC | Conector SAP PRD (DPAPI Local) | Visualizador Corporativo (`EntityPreviewDialog`) |
 | :---: | :---: | :---: |
-| ![Login](docs/screenshots/login.png) | ![SAP PRD](docs/screenshots/sap_conexion.png) | ![Dashboard](docs/screenshots/dashboard.png) |
+| ![Login](docs/screenshots/login.png) | ![SAP PRD](docs/screenshots/sap_conexion.png) | ![Visualizador](docs/screenshots/entity_preview.png) |
 
-### Prioridad Solicitudes PE / TE, Informes y Moderación, y SAP P020
-| Solicitudes Planta PE / TE (`Ctrl+2`) | Informes y Moderación CRUD (`Ctrl+3`) | Consulta SAP P020 (`Ctrl+4`) |
+### Tablero Ejecutivo, Solicitudes PE/TE e Informes y Moderación
+| Dashboard Ejecutivo (`Ctrl+1`) | Solicitudes Planta PE / TE (`Ctrl+2`) | Informes y Moderación CRUD (`Ctrl+3`) |
 | :---: | :---: | :---: |
-| ![Pedidos PE/TE](docs/screenshots/pedidos.png) | ![Informes y Moderación](docs/screenshots/gestion_pedidos.png) | ![Consulta SAP](docs/screenshots/consulta_sap.png) |
+| ![Dashboard](docs/screenshots/dashboard.png) | ![Pedidos PE/TE](docs/screenshots/pedidos.png) | ![Informes y Moderación](docs/screenshots/gestion_pedidos.png) |
 
-### Cotizaciones, Bodega, Catálogos, Migración Access y Seguridad
-| Solicitudes de Cotización (`Ctrl+5`) | Recepción en Bodega (`Ctrl+6`) | Catálogos y Firmantes (`Ctrl+7`) |
+### Consulta SAP P020, Cotizaciones y Recepción en Bodega
+| Consulta SAP P020 (`Ctrl+4`) | Solicitudes de Cotización (`Ctrl+5`) | Recepción en Bodega (`Ctrl+6`) |
 | :---: | :---: | :---: |
-| ![Cotizaciones](docs/screenshots/cotizaciones.png) | ![Recepción](docs/screenshots/recepciones.png) | ![Catálogos](docs/screenshots/catalogos.png) |
+| ![Consulta SAP](docs/screenshots/consulta_sap.png) | ![Cotizaciones](docs/screenshots/cotizaciones.png) | ![Recepción](docs/screenshots/recepciones.png) |
 
-| Migración `BDPañol.mdb` → SQLite (`Ctrl+8`) | Seguridad RBAC y Auditoría (`Ctrl+9`) |
-| :---: | :---: |
-| ![Migración MDB](docs/screenshots/migracion_mdb.png) | ![Seguridad](docs/screenshots/seguridad.png) |
+### Catálogos, Migración Access y Seguridad
+| Catálogos y Firmantes (`Ctrl+7`) | Migración `BDPañol.mdb` → SQLite (`Ctrl+8`) | Seguridad RBAC y Auditoría (`Ctrl+9`) |
+| :---: | :---: | :---: |
+| ![Catálogos](docs/screenshots/catalogos.png) | ![Migración MDB](docs/screenshots/migracion_mdb.png) | ![Seguridad](docs/screenshots/seguridad.png) |
 
 ---
 
 ## Instalación y Uso Rápido (Usuario Final)
 
 ### Opción A — Instalador Corporativo Zero Dependencias (Recomendado)
-1. Descargue **`SolicitudImportaciones_Setup_v1.1.0_x64_SelfContained.exe`** desde la sección [Releases](https://github.com/barriagada666-collab/SOLICITUD_IMPORTACIONES/releases) (ver detalles y SHA-256 en [Instalador/README.md](Instalador/README.md)).
+1. Descargue **`SolicitudImportaciones_Setup_v1.2.0_x64_SelfContained.exe`** desde la sección [Releases](https://github.com/barriagada666-collab/SOLICITUD_IMPORTACIONES/releases) (ver detalles y SHA-256 en [Instalador/README.md](Instalador/README.md)).
 2. Ejecute el asistente (no requiere permisos de administrador elevados; instala en `%LocalAppData%\Cambiaso\SolicitudImportaciones`).
 3. Al iniciar por primera vez:
    - Administrador preconfigurado: **`barriagada`** / clave inicial **`Cambias0`** (cámbiela o adminístrela en **Clave** o **Seguridad y Auditoría (`Ctrl+9`)**).
@@ -69,7 +72,7 @@
    - Para importar la historia productiva desde Microsoft Access, vaya a **Migración Access (`Ctrl+8`)**, seleccione **`BDPañol.mdb`**, pulse **Auditar BD** y luego **Migrar SQLite WAL**.
 
 ### Opción B — Paquete Portable (`portable.flag`)
-1. Descargue y descomprima **`SolicitudImportaciones_Portable_v1.1.0_win-x64.zip`** en cualquier carpeta o unidad de red/USB con permisos de escritura.
+1. Descargue y descomprima **`SolicitudImportaciones_Portable_v1.2.0_win-x64.zip`** en cualquier carpeta o unidad de red/USB con permisos de escritura.
 2. Ejecute **`SolicitudImportaciones.exe`**. Al detectar **`portable.flag`**, el sistema guardará automáticamente `Config\appsettings.json`, `Data\solicitud_importaciones.db` y `Logs\` junto al ejecutable.
 
 ---
@@ -79,8 +82,8 @@
 ```text
 SOLICITUD_IMPORTACIONES/
 ├── .github/workflows/           # Pipelines CI (.NET 11) y Release (Inno Setup 7)
-├── docs/                        # Manuales, auditoría BDPañol.mdb, arquitectura y capturas v1.1.0
-├── installer/                   # Script Inno Setup 7, AssetBuilder GDI+ y assets v1.1.0
+├── docs/                        # Manuales, auditoría BDPañol.mdb, arquitectura y capturas v1.2.0
+├── installer/                   # Script Inno Setup 7, AssetBuilder GDI+ y assets v1.2.0
 ├── Instalador/                  # Artefactos finales Release, paquete portable y SHA-256
 ├── legacy/                      # Referencia histórica (conexion.udl y plantillas/macros .xls)
 ├── scripts/Build-Release.ps1    # Automatización integral Build + Test + Publish + Inno Setup 7

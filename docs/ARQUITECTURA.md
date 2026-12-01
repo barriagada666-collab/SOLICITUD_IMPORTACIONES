@@ -6,7 +6,7 @@ La solución **Solicitud de Importaciones** (`SolicitudImportaciones.sln`) adopt
 
 ```mermaid
 flowchart TB
-    UI["SolicitudImportaciones.Desktop<br/>WinForms PerMonitorV2 · 9 Módulos · GDI+ Icons & DirectPrint"]
+    UI["SolicitudImportaciones.Desktop<br/>WinForms PerMonitorV2 · 9 Módulos · ContextMenu CRUD · DirectPrint"]
     APP["SolicitudImportaciones.Application<br/>Casos de Uso · RBAC · PBKDF2-SHA256 · Contratos"]
     INF["SolicitudImportaciones.Infrastructure<br/>SQLite WAL v3 · OLE DB 32-bit · SAP DPAPI · ExcelDataReader · ClosedXML · iTextSharp"]
     DOM["SolicitudImportaciones.Domain<br/>Entidades · Enums · Reglas Financieras · Normalización Legacy"]
@@ -25,8 +25,8 @@ flowchart TB
 | `SolicitudImportaciones.Domain` | `net11.0` | Entidades (`RepuestoItem`, `PedidoImportacion`, `SapConnectionSettings`, `Cotizacion`, `Usuario`, `PerfilRol`), `ImportacionCalculator`, `DomainNormalizer`. Cero dependencias externas. |
 | `SolicitudImportaciones.Application` | `net11.0` | `ImportacionesAppService`, `AuthSessionService`, `PasswordSecurity`, `DefaultRoleProfiles`, `SettingsDiagnosticsService`, interfaces (`ISapConnectorService`, repositorios y exportadores). |
 | `SolicitudImportaciones.Infrastructure` | `net11.0` | `SqliteImportacionesRepository` (WAL v3 optimizado), `MdbMigrationService`, `SapStockExcelReader`, `SapGuiConnectorService` (TCP/SAP GUI/DPAPI), `ClosedXmlExportService` (Excel + PDF), `AppSettingsStore`, `AppLogger`. |
-| `SolicitudImportaciones.Desktop` | `net11.0-windows` | Shell MDI moderno (`MainForm`), `INavigationBridge`, `IconFactory`, `DirectPrintService`, 9 `TabControlBase` y 12 diálogos modales especializados. |
-| `SolicitudImportaciones.Tests` | `net11.0-windows` | Pruebas Unitarias, Integración, Funcionales, Estrés/Benchmark WAL, Auditoría UI (WinForms STA + GDI+ Print) y RBAC. |
+| `SolicitudImportaciones.Desktop` | `net11.0-windows` | Shell MDI moderno (`MainForm`), `INavigationBridge`, `ContextMenuHelper` (clic derecho global), `IconFactory`, `DirectPrintService`, 9 `TabControlBase` y 13 diálogos modales especializados (incl. `EntityPreviewDialog`). |
+| `SolicitudImportaciones.Tests` | `net11.0-windows` | Pruebas Unitarias, Integración, Funcionales, Estrés/Benchmark WAL, Auditoría UI (WinForms STA + Menús Contextuales + GDI+ Print) y RBAC. |
 
 ---
 

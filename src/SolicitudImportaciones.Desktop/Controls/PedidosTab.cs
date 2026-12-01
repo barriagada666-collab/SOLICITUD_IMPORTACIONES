@@ -1,6 +1,7 @@
 using System.Globalization;
 using SolicitudImportaciones.Application.Services;
 using SolicitudImportaciones.Desktop.Forms;
+using SolicitudImportaciones.Desktop.Helpers;
 using SolicitudImportaciones.Desktop.Printing;
 using SolicitudImportaciones.Desktop.Theme;
 using SolicitudImportaciones.Domain.Entities;
@@ -239,6 +240,43 @@ public sealed class PedidosTab : TabControlBase
         _btnEliminar = AppTheme.CreateButton("Eliminar Pedido", IconKind.Trash, ButtonVariant.Danger, (_, _) => RunSafe(DeletePedidoAsync), "Eliminar solicitud sin recepciones en bodega", ToolTipControl);
         fBot.Controls.AddRange([_btnGuardar, _btnImprimir, _btnExcel, _btnPdf, _btnAnular, _btnEliminar]);
         bottomCard.Controls.Add(fBot);
+
+        ContextMenuHelper.AttachGridMenu(
+            _grid,
+            this,
+            () => $"Solicitud {_txtIdPedido.Text.Trim()} ({_cbPlanta.SelectedItem})",
+            () => $"Proveedor: {_txtProveedor.Text.Trim()} | Moneda: {_cbMoneda.SelectedItem} | Total: {_lblTotalPesos.Text}",
+            onRefresh: () => { if (_rbEditar.Checked) RunSafe(LoadSelectedPedidoAsync); },
+            crudAndExtraActions:
+            [
+                new ContextMenuEntry("Previsualizar Solicitud Oficial...", IconKind.Report, () => RunSafe(() => PrintPedidoAsync(directPrint: false))),
+                new ContextMenuEntry("Imprimir Solicitud Oficial Directo...", IconKind.Print, () => RunSafe(() => PrintPedidoAsync(directPrint: true))),
+                new ContextMenuEntry("Agregar Ítem del Catálogo...", IconKind.Search, AddFromPicker, () => CanWriteCurrentOrder(), SeparatorBefore: true),
+                new ContextMenuEntry("Nuevo Ítem Maestro...", IconKind.Plus, AddNewManualItem, () => CanWriteCurrentOrder()),
+                new ContextMenuEntry("Asignar Destino a Línea...", IconKind.Tag, () => RunSafe(AssignDestinoModalAsync), () => CanWriteCurrentOrder() && _grid.CurrentRow?.DataBoundItem is DetallePedido),
+                new ContextMenuEntry("Asignar Costo / Histórico...", IconKind.Dollar, () => RunSafe(AssignCostoModalAsync), () => CanWriteCurrentOrder() && _grid.CurrentRow?.DataBoundItem is DetallePedido),
+                new ContextMenuEntry("Adjuntar Proforma...", IconKind.Link, AttachProformaFile, () => CanWriteCurrentOrder() && _grid.CurrentRow?.DataBoundItem is DetallePedido),
+                new ContextMenuEntry("Quitar Línea(s) Seleccionada(s)", IconKind.Trash, RemoveSelectedLines, () => CanWriteCurrentOrder() && _grid.SelectedRows.Count > 0),
+                new ContextMenuEntry("Guardar Solicitud", IconKind.Save, () => RunSafe(SavePedidoAsync), () => CanWriteCurrentOrder(), SeparatorBefore: true),
+                new ContextMenuEntry("Nueva Solicitud PE/TE", IconKind.Plus, () => { _rbNuevo.Checked = true; RunSafe(SwitchToNewModeAsync); }, () => _session.HasPermission(PermisoSistema.CrearPedidos)),
+                new ContextMenuEntry("Exportar Excel Oficial", IconKind.Excel, () => RunSafe(() => ExportPedidoAsync(false))),
+                new ContextMenuEntry("Exportar PDF Corporativo", IconKind.Pdf, () => RunSafe(() => ExportPedidoAsync(true))),
+                new ContextMenuEntry("Anular Solicitud", IconKind.Ban, () => RunSafe(AnularPedidoAsync), () => _rbEditar.Checked && _session.HasPermission(PermisoSistema.AnularEliminarPedidos), SeparatorBefore: true),
+                new ContextMenuEntry("Eliminar Solicitud", IconKind.Trash, () => RunSafe(DeletePedidoAsync), () => _rbEditar.Checked && _session.HasPermission(PermisoSistema.AnularEliminarPedidos))
+            ]);
+
+        ContextMenuEntry[] headerOrderActions =
+        [
+            new ContextMenuEntry("Nueva Solicitud PE/TE", IconKind.Plus, () => { _rbNuevo.Checked = true; RunSafe(SwitchToNewModeAsync); }, () => _session.HasPermission(PermisoSistema.CrearPedidos)),
+            new ContextMenuEntry("Guardar Solicitud", IconKind.Save, () => RunSafe(SavePedidoAsync), () => CanWriteCurrentOrder()),
+            new ContextMenuEntry("Previsualizar Solicitud Oficial...", IconKind.Report, () => RunSafe(() => PrintPedidoAsync(directPrint: false))),
+            new ContextMenuEntry("Imprimir Solicitud Oficial Directo...", IconKind.Print, () => RunSafe(() => PrintPedidoAsync(directPrint: true))),
+            new ContextMenuEntry("Exportar Excel Oficial", IconKind.Excel, () => RunSafe(() => ExportPedidoAsync(false))),
+            new ContextMenuEntry("Exportar PDF Corporativo", IconKind.Pdf, () => RunSafe(() => ExportPedidoAsync(true))),
+            new ContextMenuEntry("Anular / Eliminar Solicitud", IconKind.Trash, () => RunSafe(AnularPedidoAsync), () => _rbEditar.Checked && _session.HasPermission(PermisoSistema.AnularEliminarPedidos), SeparatorBefore: true)
+        ];
+        ContextMenuHelper.AttachContainerMenu(hdrCard, this, "Solicitud de Importación PE / TE", () => $"N° {_txtIdPedido.Text.Trim()} · {_txtProveedor.Text.Trim()}", BuildCurrentOrderSummaryFields, null, headerOrderActions);
+        ContextMenuHelper.AttachContainerMenu(totCard, this, "Resumen Financiero Solicitud PE / TE", () => $"N° {_txtIdPedido.Text.Trim()} · {_lblTotalPesos.Text}", BuildCurrentOrderSummaryFields, null, headerOrderActions);
 
         root.Controls.Add(hdrCard, 0, 0);
         root.Controls.Add(toolsCard, 0, 1);
@@ -699,7 +737,28 @@ public sealed class PedidosTab : TabControlBase
         }
     }
 
-    private async Task PrintPedidoAsync()
+    private bool CanWriteCurrentOrder() => _rbNuevo.Checked
+        ? _session.HasPermission(PermisoSistema.CrearPedidos)
+        : _session.HasPermission(PermisoSistema.ModificarPedidos);
+
+    private IReadOnlyList<(string Campo, string Valor)> BuildCurrentOrderSummaryFields() =>
+    [
+        ("N° Solicitud", _txtIdPedido.Text.Trim()),
+        ("Planta", _cbPlanta.SelectedItem?.ToString() ?? "PE"),
+        ("Fecha", _dtpFecha.Value.ToString("dd-MM-yyyy", CultureInfo.InvariantCulture)),
+        ("Trámite", _cbTramite.SelectedItem?.ToString() ?? "Repuesto"),
+        ("Moneda", _cbMoneda.SelectedItem?.ToString() ?? "EURO"),
+        ("Proveedor / Asunto", _txtProveedor.Text.Trim()),
+        ("N° Pedido SAP", _txtPedidoSap.Text.Trim()),
+        ("Cantidad de Líneas", _lines.Count.ToString(CultureInfo.InvariantCulture)),
+        ("Sub-Total Detalle", _lblSubtotalDet.Text),
+        ("Sub-Total Moneda", _lblTotalOrigen.Text),
+        ("Total CLP", _lblTotalPesos.Text)
+    ];
+
+    private Task PrintPedidoAsync() => PrintPedidoAsync(directPrint: false);
+
+    private async Task PrintPedidoAsync(bool directPrint)
     {
         string id = _txtIdPedido.Text.Trim();
         if (string.IsNullOrEmpty(id)) return;
@@ -714,7 +773,14 @@ public sealed class PedidosTab : TabControlBase
 
         IReadOnlyList<PlantaConfiguracion> plantas = await _app.GetPlantasConfigAsync();
         PlantaConfiguracion cfg = plantas.FirstOrDefault(p => p.Planta == ped.Planta) ?? new PlantaConfiguracion { Planta = ped.Planta };
-        DirectPrintService.ShowPrintPreviewPedido(this, ped, cfg);
+        if (directPrint)
+        {
+            DirectPrintService.PrintPedidoDirect(this, ped, cfg);
+        }
+        else
+        {
+            DirectPrintService.ShowPrintPreviewPedido(this, ped, cfg);
+        }
     }
 
     private async Task ExportPedidoAsync(bool asPdf)

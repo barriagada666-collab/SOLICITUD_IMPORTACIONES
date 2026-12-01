@@ -1,6 +1,7 @@
 using System.Globalization;
 using SolicitudImportaciones.Application.Services;
 using SolicitudImportaciones.Desktop.Controls;
+using SolicitudImportaciones.Desktop.Helpers;
 using SolicitudImportaciones.Desktop.Theme;
 using SolicitudImportaciones.Domain.Entities;
 using SolicitudImportaciones.Domain.Enums;
@@ -99,6 +100,19 @@ public sealed class ItemCostosDialog : Form
 
         Controls.AddRange([lblHead, lMon, _cbMoneda, lFec, _dtpFecha, lVal, _txtCosto, _btnAdd, _grid, bar]);
         Load += (_, _) => _ = RefreshAsync();
+
+        ContextMenuHelper.AttachGridMenu(
+            _grid,
+            this,
+            () => $"Historial de Costos — {_codSap}",
+            () => lblHead.Text,
+            onRefresh: () => _ = RefreshAsync(),
+            crudAndExtraActions:
+            [
+                new ContextMenuEntry("Agregar Precio Ingresado", IconKind.Plus, () => _ = AddAsync()),
+                new ContextMenuEntry("Usar Precio Seleccionado", IconKind.Check, UseAndClose, () => _grid.CurrentRow?.DataBoundItem is CostoItem),
+                new ContextMenuEntry("Eliminar Costo Seleccionado...", IconKind.Trash, () => _ = DeleteAsync(), () => _grid.CurrentRow?.DataBoundItem is CostoItem)
+            ]);
     }
 
     private async Task RefreshAsync()

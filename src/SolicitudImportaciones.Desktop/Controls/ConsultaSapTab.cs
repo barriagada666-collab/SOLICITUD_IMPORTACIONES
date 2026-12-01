@@ -210,6 +210,29 @@ public sealed class ConsultaSapTab : TabControlBase
         root.Controls.Add(gridCard, 0, 2);
         root.Controls.Add(bottomBar, 0, 3);
         Controls.Add(root);
+
+        ContextMenuHelper.AttachGridMenu(
+            _grid,
+            this,
+            () => $"Consulta SAP P020 (#{_cbConsultas.SelectedValue ?? 0})",
+            () => _lblInfo.Text,
+            onRefresh: () => RunSafe(LoadGridAsync),
+            crudAndExtraActions:
+            [
+                new ContextMenuEntry("Nuevo Repuesto Maestro...", IconKind.Plus, CreateItem, () => _session.HasPermission(PermisoSistema.EditarMaestroItems)),
+                new ContextMenuEntry("Editar Repuesto Seleccionado...", IconKind.Edit, EditSelectedItem, () => _session.HasPermission(PermisoSistema.EditarMaestroItems) && _grid.CurrentRow?.DataBoundItem is ItemConsultaStock it && it.IdItem > 0),
+                new ContextMenuEntry("Ver / Editar Destinos...", IconKind.Tag, OpenDestinos, () => _grid.CurrentRow?.DataBoundItem is ItemConsultaStock d && d.IdItem > 0),
+                new ContextMenuEntry("Ver / Editar Costos...", IconKind.Dollar, OpenCostos, () => _grid.CurrentRow?.DataBoundItem is ItemConsultaStock c && c.IdItem > 0),
+                new ContextMenuEntry("Ver Pedidos Pendientes...", IconKind.Package, OpenPendientes, () => _grid.CurrentRow?.DataBoundItem is ItemConsultaStock p && p.IdItem > 0),
+                new ContextMenuEntry("Agrupar Ítems Marcados...", IconKind.Group, () => RunSafe(GroupMarkedAsync), () => _session.HasPermission(PermisoSistema.EditarMaestroItems)),
+                new ContextMenuEntry("Enviar a Cotización", IconKind.Quote, () => SendMarkedTo(0), () => _session.HasPermission(PermisoSistema.GestionarCotizaciones), SeparatorBefore: true),
+                new ContextMenuEntry("Enviar a Nueva Solicitud PE/TE", IconKind.Order, () => SendMarkedTo(1), () => _session.HasPermission(PermisoSistema.CrearPedidos)),
+                new ContextMenuEntry("Agregar a Solicitud en Edición", IconKind.Move, () => SendMarkedTo(2), () => _session.HasPermission(PermisoSistema.ModificarPedidos)),
+                new ContextMenuEntry("Importar Planilla P020...", IconKind.Import, () => RunSafe(ImportSapFileAsync), () => _session.HasPermission(PermisoSistema.ImportarConsultaSap), SeparatorBefore: true),
+                new ContextMenuEntry("Conexión SAP PRD...", IconKind.Link, OpenSapDialog),
+                new ContextMenuEntry("Exportar Pendientes Excel", IconKind.Excel, () => RunSafe(() => ExportPendientesAsync(false))),
+                new ContextMenuEntry("Exportar Pendientes PDF", IconKind.Pdf, () => RunSafe(() => ExportPendientesAsync(true)))
+            ]);
     }
 
     private void BuildGridColumns()

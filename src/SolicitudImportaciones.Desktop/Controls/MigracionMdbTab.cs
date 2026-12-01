@@ -2,6 +2,7 @@ using System.Globalization;
 using System.Text;
 using SolicitudImportaciones.Application.Interfaces;
 using SolicitudImportaciones.Application.Services;
+using SolicitudImportaciones.Desktop.Helpers;
 using SolicitudImportaciones.Desktop.Theme;
 using SolicitudImportaciones.Domain.Entities;
 using SolicitudImportaciones.Domain.Enums;
@@ -114,6 +115,44 @@ public sealed class MigracionMdbTab : TabControlBase
         root.Controls.Add(mid, 0, 1);
         root.Controls.Add(histCard, 0, 2);
         Controls.Add(root);
+
+        ContextMenuHelper.AttachGridMenu(
+            _gridConteos,
+            this,
+            () => "Auditoría de Tablas Microsoft Access (BDPañol.mdb)",
+            () => _txtMdbPath.Text.Trim(),
+            crudAndExtraActions:
+            [
+                new ContextMenuEntry("Explorar Archivo MDB...", IconKind.Folder, BrowseMdb, () => _session.HasPermission(PermisoSistema.MigrarBaseDatos)),
+                new ContextMenuEntry("Auditar BDPañol.mdb (Solo Lectura)", IconKind.Audit, () => RunSafe(AuditMdbAsync), () => _session.HasPermission(PermisoSistema.MigrarBaseDatos)),
+                new ContextMenuEntry("Migrar hacia SQLite WAL v3", IconKind.Import, () => RunSafe(MigrateMdbAsync), () => _session.HasPermission(PermisoSistema.MigrarBaseDatos))
+            ]);
+
+        ContextMenuHelper.AttachGridMenu(
+            _gridHistorial,
+            this,
+            () => "Historial de Importaciones y Migraciones",
+            () => "Registro de import_history SQLite WAL v3",
+            onRefresh: () => RunSafe(LoadHistoryAsync),
+            crudAndExtraActions:
+            [
+                new ContextMenuEntry("Auditar BDPañol.mdb", IconKind.Audit, () => RunSafe(AuditMdbAsync), () => _session.HasPermission(PermisoSistema.MigrarBaseDatos)),
+                new ContextMenuEntry("Migrar hacia SQLite WAL v3", IconKind.Import, () => RunSafe(MigrateMdbAsync), () => _session.HasPermission(PermisoSistema.MigrarBaseDatos))
+            ]);
+
+        ContextMenuHelper.AttachContainerMenu(
+            logCard,
+            this,
+            "Informe de Auditoría y Migración Access",
+            () => _txtMdbPath.Text.Trim(),
+            () =>
+            [
+                ("Ruta Origen Access", _txtMdbPath.Text.Trim()),
+                ("Resultado Auditoría / Migración", _txtLog.Text)
+            ],
+            null,
+            new ContextMenuEntry("Auditar BD Access", IconKind.Audit, () => RunSafe(AuditMdbAsync), () => _session.HasPermission(PermisoSistema.MigrarBaseDatos)),
+            new ContextMenuEntry("Migrar hacia SQLite WAL", IconKind.Import, () => RunSafe(MigrateMdbAsync), () => _session.HasPermission(PermisoSistema.MigrarBaseDatos)));
     }
 
     public override async Task ActivateAsync()

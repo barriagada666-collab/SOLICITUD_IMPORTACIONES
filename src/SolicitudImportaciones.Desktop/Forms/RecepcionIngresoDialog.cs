@@ -1,6 +1,7 @@
 using System.Globalization;
 using SolicitudImportaciones.Application.Services;
 using SolicitudImportaciones.Desktop.Controls;
+using SolicitudImportaciones.Desktop.Helpers;
 using SolicitudImportaciones.Desktop.Theme;
 using SolicitudImportaciones.Domain.Entities;
 using SolicitudImportaciones.Domain.Services;
@@ -99,6 +100,18 @@ public sealed class RecepcionIngresoDialog : Form
 
         Controls.AddRange([lblTop, _lblResumen, lCant, _txtCantidad, lFec, _dtpFecha, lObs, _txtObs, _btnAdd, _grid, bar]);
         Load += (_, _) => _ = RefreshAsync();
+
+        ContextMenuHelper.AttachGridMenu(
+            _grid,
+            this,
+            () => $"Ingresos Bodega — {idPedido} / {codSap}",
+            () => _lblResumen.Text,
+            onRefresh: () => _ = RefreshAsync(),
+            crudAndExtraActions:
+            [
+                new ContextMenuEntry("Registrar Ingreso...", IconKind.Plus, () => _ = AddAsync()),
+                new ContextMenuEntry("Eliminar Ingreso Seleccionado...", IconKind.Trash, () => _ = DeleteAsync(), () => _grid.CurrentRow?.DataBoundItem is RecepcionItem)
+            ]);
     }
 
     private async Task RefreshAsync()

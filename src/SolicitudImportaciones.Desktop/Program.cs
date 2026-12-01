@@ -263,6 +263,30 @@ internal static class Program
                     sapDlg.Close();
                 }
 
+                // Capturar EntityPreviewDialog (Visualizador Corporativo)
+                using (EntityPreviewDialog prevDlg = new(
+                    "Solicitud PE-111444 (Planta PE)",
+                    "AMUTEC · Repuesto · Estado: Activo",
+                    [
+                        ("N° Solicitud", "PE-111444"),
+                        ("Planta", "PE (Planta PE)"),
+                        ("Proveedor / Asunto", "AMUTEC"),
+                        ("Trámite", "Repuesto"),
+                        ("Moneda Principal", "EURO"),
+                        ("Sub-Total Origen", "414,00"),
+                        ("Total Pesos CLP", "$ 466.893"),
+                        ("Estado", "Activo")
+                    ]))
+                {
+                    prevDlg.StartPosition = FormStartPosition.Manual;
+                    prevDlg.Location = new Point(90, 90);
+                    prevDlg.Show();
+                    System.Windows.Forms.Application.DoEvents();
+                    await Task.Delay(120);
+                    SaveFormScreenshot(prevDlg, Path.Combine(outDir, "entity_preview.png"));
+                    prevDlg.Close();
+                }
+
                 // Capturar MainForm y sus 9 módulos sobre contexto STA activo
                 using MainForm main = new(rt.App, rt.Session, store, settings, rt.SapConnector, rt.WalMode, _ => Task.CompletedTask);
                 main.StartPosition = FormStartPosition.Manual;
