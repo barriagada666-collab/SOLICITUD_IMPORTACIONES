@@ -19,6 +19,7 @@ public sealed class PedidosGestionTab : TabControlBase
     private readonly ImportacionesAppService _app;
     private readonly AuthSessionService _session;
     private readonly AppSettings _settings;
+    private readonly IAppSettingsStore? _settingsStore;
     private readonly INavigationBridge _nav;
 
     private readonly ComboBox _cbPlanta;
@@ -55,27 +56,18 @@ public sealed class PedidosGestionTab : TabControlBase
     private readonly System.Windows.Forms.Timer _detailDebounce;
     private List<PedidoImportacion> _currentPedidos = [];
     private bool _suppressReload;
+    private bool _suppressSelectionDetail;
 
-    public PedidosGestionTab(ImportacionesAppService app, AuthSessionService session, AppSettings settings, INavigationBridge nav)
+    public PedidosGestionTab(ImportacionesAppService app, AuthSessionService session, AppSettings settings, INavigationBridge nav, IAppSettingsStore? settingsStore = null)
     {
         _app = app;
         _session = session;
         _settings = settings;
+        _settingsStore = settingsStore;
         _nav = nav;
 
-        _searchDebounce = new System.Windows.Forms.Timer { Interval = 220 };
-        _searchDebounce.Tick += (_, _) =>
-        {
-            _searchDebounce.Stop();
-            RunSafe(LoadPedidosAsync);
-        };
-
-        _detailDebounce = new System.Windows.Forms.Timer { Interval = 90 };
-        _detailDebounce.Tick += (_, _) =>
-        {
-            _detailDebounce.Stop();
-            RunSafe(LoadSelectedOrderDetailAsync);
-        };
+        _searchDebounce = CreateDebounceTimer(220, () => RunSafe(LoadPedidosAsync));
+        _detailDebounce = CreateDebounceTimer(90, () => RunSafe(LoadSelectedOrderDetailAsync));
 
         TableLayoutPanel root = new() { Dock = DockStyle.Fill, RowCount = 4, ColumnCount = 1 };
         root.RowStyles.Add(new RowStyle(SizeType.AutoSize));
@@ -124,6 +116,8 @@ public sealed class PedidosGestionTab : TabControlBase
             _dtpHasta.Enabled = _chkFechas.Checked;
             if (!_suppressReload) RunSafe(LoadPedidosAsync);
         };
+        _dtpDesde.ValueChanged += (_, _) => { if (_chkFechas.Checked && !_suppressReload) RunSafe(LoadPedidosAsync); };
+        _dtpHasta.ValueChanged += (_, _) => { if (_chkFechas.Checked && !_suppressReload) RunSafe(LoadPedidosAsync); };
         fFilter.Controls.AddRange([_chkFechas, _dtpDesde, _dtpHasta]);
 
         _txtFiltro = AppTheme.CreateTextBox(120, "Pedido, Prov., SAP...");
@@ -194,6 +188,8 @@ public sealed class PedidosGestionTab : TabControlBase
         _gridPedidos.CellFormatting += OnMasterCellFormatting;
         _gridPedidos.SelectionChanged += (_, _) =>
         {
+            UpdateSelectionButtonStates();
+            if (_suppressSelectionDetail) return;
             _detailDebounce.Stop();
             _detailDebounce.Start();
         };
@@ -256,9 +252,9 @@ public sealed class PedidosGestionTab : TabControlBase
                 new ContextMenuEntry("Nueva Solicitud PE/TE", IconKind.Plus, OpenNewOrderInEditor, () => _session.HasPermission(PermisoSistema.CrearPedidos), SeparatorBefore: true),
                 new ContextMenuEntry("Editar en Solicitudes PE/TE", IconKind.Edit, OpenSelectedInEditor, () => GetSelectedOrder() is not null),
                 new ContextMenuEntry("Duplicar Solicitud...", IconKind.Copy, () => RunSafe(DuplicateSelectedAsync), () => GetSelectedOrder() is not null && _session.HasPermission(PermisoSistema.CrearPedidos)),
-                new ContextMenuEntry("Aplicar Moderación de Estado", IconKind.Check, () => RunSafe(ApplyModerationAsync), () => GetSelectedOrder() is not null && (_session.HasPermission(PermisoSistema.ModificarPedidos) || _session.HasPermission(PermisoSistema.AnularEliminarPedidos))),
-                new ContextMenuEntry("Eliminar Solicitud...", IconKind.Trash, () => RunSafe(DeleteSelectedAsync), () => GetSelectedOrder() is not null && _session.HasPermission(PermisoSistema.AnularEliminarPedidos)),
-                new ContextMenuEntry("Ir a Recepción Bodega", IconKind.Package, OpenSelectedInReception, () => GetSelectedOrder() is not null, SeparatorBefore: true),
+                new ContextMenuEntry("Aplicar Moderación de Estado", IconKind.Check, () => RunSafe(ApplyModerationAsync, _btnModerar), () => GetSelectedOrder() is not null && CanModerateSelectedTarget(), SeparatorBefore: false),
+                new ContextMenuEntry("Eliminar Solicitud...", IconKind.Trash, () => RunSafe(DeleteSelectedAsync, _btnEliminar), () => GetSelectedOrder() is not null && _session.HasPermission(PermisoSistema.AnularEliminarPedidos)),
+                new ContextMenuEntry("Ir a Recepción Bodega", IconKind.Package, OpenSelectedInReception, () => GetSelectedOrder() is not null && _session.HasPermission(PermisoSistema.GestionarRecepciones), SeparatorBefore: true),
                 new ContextMenuEntry("Exportar Solicitud a Excel", IconKind.Excel, () => RunSafe(() => ExportSelectedOrderAsync(false)), () => GetSelectedOrder() is not null),
                 new ContextMenuEntry("Exportar Solicitud a PDF", IconKind.Pdf, () => RunSafe(() => ExportSelectedOrderAsync(true)), () => GetSelectedOrder() is not null),
                 new ContextMenuEntry("Exportar Informe Filtrado Excel", IconKind.Excel, () => RunSafe(() => ExportReportAsync(false)), () => _currentPedidos.Count > 0),
@@ -274,7 +270,7 @@ public sealed class PedidosGestionTab : TabControlBase
             crudAndExtraActions:
             [
                 new ContextMenuEntry("Editar Solicitud en PE/TE", IconKind.Edit, OpenSelectedInEditor, () => GetSelectedOrder() is not null),
-                new ContextMenuEntry("Ir a Recepción Bodega", IconKind.Package, OpenSelectedInReception, () => GetSelectedOrder() is not null)
+                new ContextMenuEntry("Ir a Recepción Bodega", IconKind.Package, OpenSelectedInReception, () => GetSelectedOrder() is not null && _session.HasPermission(PermisoSistema.GestionarRecepciones))
             ]);
 
         fActions.Controls.AddRange([_btnNuevo, _btnEditar, _btnDuplicar, _btnEliminar, _btnRecepcion, _btnImprimirPed, _btnPedExcel, _btnPedPdf, _btnImprimirInf, _btnInfExcel, _btnInfPdf]);
@@ -297,12 +293,39 @@ public sealed class PedidosGestionTab : TabControlBase
         bool canCreate = _session.HasPermission(PermisoSistema.CrearPedidos);
         bool canEdit = _session.HasPermission(PermisoSistema.ModificarPedidos);
         bool canDelete = _session.HasPermission(PermisoSistema.AnularEliminarPedidos);
+        bool canModerate = canEdit || canDelete;
 
         _btnNuevo.Enabled = canCreate;
-        _btnDuplicar.Enabled = canCreate;
-        _btnEditar.Enabled = canEdit || _session.HasPermission(PermisoSistema.ConsultarStockSap);
-        _btnModerar.Enabled = canEdit || canDelete;
-        _btnEliminar.Enabled = canDelete;
+        _cbModEstado.Enabled = canModerate;
+        _txtMotivo.ReadOnly = !canModerate;
+        _btnModerar.Enabled = canModerate;
+        UpdateSelectionButtonStates();
+    }
+
+    private bool CanModerateSelectedTarget()
+    {
+        EstadoPedido target = _cbModEstado.SelectedItem is EstadoPedido st ? st : EstadoPedido.Activo;
+        return target == EstadoPedido.Anulado
+            ? _session.HasPermission(PermisoSistema.AnularEliminarPedidos)
+            : _session.HasPermission(PermisoSistema.ModificarPedidos);
+    }
+
+    private void UpdateSelectionButtonStates()
+    {
+        bool hasOrder = GetSelectedOrder() is not null;
+        bool canCreate = _session.HasPermission(PermisoSistema.CrearPedidos);
+        bool canDelete = _session.HasPermission(PermisoSistema.AnularEliminarPedidos);
+        bool canEdit = _session.HasPermission(PermisoSistema.ModificarPedidos);
+        bool canRecep = _session.HasPermission(PermisoSistema.GestionarRecepciones);
+
+        _btnEditar.Enabled = hasOrder && (canEdit || _session.HasPermission(PermisoSistema.ConsultarStockSap));
+        _btnDuplicar.Enabled = hasOrder && canCreate;
+        _btnEliminar.Enabled = hasOrder && canDelete;
+        _btnRecepcion.Enabled = hasOrder && canRecep;
+        _btnImprimirPed.Enabled = hasOrder;
+        _btnPedExcel.Enabled = hasOrder;
+        _btnPedPdf.Enabled = hasOrder;
+        _btnModerar.Enabled = hasOrder && (canEdit || canDelete);
     }
 
     private void ConfigureMasterColumns()
@@ -365,7 +388,13 @@ public sealed class PedidosGestionTab : TabControlBase
     private async Task LoadPedidosAsync()
     {
         var f = GetFilterParams();
-        IReadOnlyList<PedidoImportacion> lista = await _app.GetPedidosFiltradosAsync(f.Planta, f.Estado, f.Tramite, f.Desde, f.Hasta, f.Filtro, limit: 1500);
+        if (f.Desde.HasValue && f.Hasta.HasValue && f.Desde.Value > f.Hasta.Value)
+        {
+            MessageBox.Show(this, "La fecha 'Desde' no puede ser posterior a la fecha 'Hasta'.", "Rango de Fechas Inválido", MessageBoxButtons.OK, MessageBoxIcon.Information);
+            return;
+        }
+
+        IReadOnlyList<PedidoImportacion> lista = await Task.Run(() => _app.GetPedidosFiltradosAsync(f.Planta, f.Estado, f.Tramite, f.Desde, f.Hasta, f.Filtro, limit: 1500));
         _currentPedidos = [.. lista];
 
         CultureInfo esCl = CultureInfo.GetCultureInfo("es-CL");
@@ -406,10 +435,21 @@ public sealed class PedidosGestionTab : TabControlBase
                 p.CreadoPor);
         }
 
-        AppTheme.PopulateGridFast(_gridPedidos, rows);
+        _suppressSelectionDetail = true;
+        try
+        {
+            AppTheme.PopulateGridFast(_gridPedidos, rows);
+        }
+        finally
+        {
+            _suppressSelectionDetail = false;
+        }
+
+        _detailDebounce.Stop();
         _lblKpis.Text = $"Total: {_currentPedidos.Count:N0} (PE: {peCount:N0} | TE: {teCount:N0} | Vig.: {pendCount:N0} | Anul.: {anulCount:N0}) | Activo CLP: $ {sumClp.ToString("N0", esCl)}";
         SetStatus($"Moderación e Informes: {_currentPedidos.Count:N0} solicitudes encontradas.");
 
+        UpdateSelectionButtonStates();
         if (_currentPedidos.Count > 0)
         {
             await LoadSelectedOrderDetailAsync();
@@ -642,42 +682,35 @@ public sealed class PedidosGestionTab : TabControlBase
     {
         PedidoImportacion? sel = GetSelectedOrder();
         if (sel is null) return;
-        using SaveFileDialog sfd = new()
-        {
-            Title = asPdf ? "Exportar Solicitud (PDF)" : "Exportar Solicitud (Excel)",
-            Filter = asPdf ? "PDF (*.pdf)|*.pdf" : "Excel (*.xlsx)|*.xlsx",
-            InitialDirectory = Directory.Exists(_settings.CarpetaExportacion) ? _settings.CarpetaExportacion : Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments),
-            FileName = $"Solicitud_{sel.IdPedido}.{(asPdf ? "pdf" : "xlsx")}"
-        };
-        if (sfd.ShowDialog(this) != DialogResult.OK) return;
-        string path = await _app.ExportPedidoAsync(sel.IdPedido, sfd.FileName, asPdf);
-        MessageBox.Show(this, $"Archivo generado en:\n{path}", "Exportación Exitosa", MessageBoxButtons.OK, MessageBoxIcon.Information);
+        await RunExportDialogAsync(
+            asPdf ? "PDF (*.pdf)|*.pdf" : "Excel (*.xlsx)|*.xlsx",
+            asPdf ? "pdf" : "xlsx",
+            $"Solicitud_{sel.IdPedido}_{sel.AsuntoProveedor}",
+            _settings,
+            _settingsStore,
+            filePath => Task.Run(() => _app.ExportPedidoAsync(sel.IdPedido, filePath, asPdf)));
     }
 
     private async Task ExportReportAsync(bool asPdf)
     {
         var f = GetFilterParams();
-        using SaveFileDialog sfd = new()
+        if (f.Desde.HasValue && f.Hasta.HasValue && f.Desde.Value > f.Hasta.Value)
         {
-            Title = asPdf ? "Exportar Informe Solicitudes (PDF)" : "Exportar Informe Solicitudes (Excel)",
-            Filter = asPdf ? "PDF (*.pdf)|*.pdf" : "Excel (*.xlsx)|*.xlsx",
-            InitialDirectory = Directory.Exists(_settings.CarpetaExportacion) ? _settings.CarpetaExportacion : Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments),
-            FileName = $"Informe_Solicitudes_PE_TE_{DateTime.Today:yyyyMMdd}.{(asPdf ? "pdf" : "xlsx")}"
-        };
-        if (sfd.ShowDialog(this) != DialogResult.OK) return;
+            MessageBox.Show(this, "La fecha 'Desde' no puede ser posterior a la fecha 'Hasta'.", "Rango de Fechas Inválido", MessageBoxButtons.OK, MessageBoxIcon.Information);
+            return;
+        }
 
-        string path = await _app.ExportInformePedidosAsync(f.Planta, f.Estado, f.Tramite, f.Desde, f.Hasta, f.Filtro, f.Descripcion, sfd.FileName, asPdf);
-        MessageBox.Show(this, $"Informe consolidado generado en:\n{path}", "Informe Exportado", MessageBoxButtons.OK, MessageBoxIcon.Information);
+        await RunExportDialogAsync(
+            asPdf ? "PDF (*.pdf)|*.pdf" : "Excel (*.xlsx)|*.xlsx",
+            asPdf ? "pdf" : "xlsx",
+            $"Informe_Solicitudes_PE_TE_{DateTime.Today:yyyyMMdd}",
+            _settings,
+            _settingsStore,
+            filePath => Task.Run(() => _app.ExportInformePedidosAsync(f.Planta, f.Estado, f.Tramite, f.Desde, f.Hasta, f.Filtro, f.Descripcion, filePath, asPdf)));
     }
 
     protected override void Dispose(bool disposing)
     {
-        if (disposing)
-        {
-            _searchDebounce.Dispose();
-            _detailDebounce.Dispose();
-        }
-
         base.Dispose(disposing);
     }
 }

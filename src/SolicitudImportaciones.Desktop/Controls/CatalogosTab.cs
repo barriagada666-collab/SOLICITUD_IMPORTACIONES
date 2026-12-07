@@ -19,6 +19,7 @@ public sealed class CatalogosTab : TabControlBase
     private bool _loadedGrupos;
     private bool _loadedDestinos;
     private bool _loadedPlantas;
+    private bool _suppressSelection;
 
     // Subtab 1: Repuestos
     private readonly ComboBox _cbCampoItem;
@@ -61,12 +62,7 @@ public sealed class CatalogosTab : TabControlBase
     {
         _app = app;
         _session = session;
-        _itemSearchDebounce = new System.Windows.Forms.Timer { Interval = 220 };
-        _itemSearchDebounce.Tick += (_, _) =>
-        {
-            _itemSearchDebounce.Stop();
-            RunSafe(LoadItemsAsync);
-        };
+        _itemSearchDebounce = CreateDebounceTimer(220, () => RunSafe(LoadItemsAsync));
 
         _tabs = new TabControl { Dock = DockStyle.Fill, Font = AppTheme.FontBodyBold };
         _tabs.SelectedIndexChanged += (_, _) => RunSafe(EnsureSelectedSubTabLoadedAsync);
@@ -81,6 +77,7 @@ public sealed class CatalogosTab : TabControlBase
         _cbCampoItem = AppTheme.CreateComboBox(125);
         _cbCampoItem.DataSource = Enum.GetValues<CampoBusquedaItem>();
         _txtBuscarItem = AppTheme.CreateTextBox(220, "Buscar SAP, proveedor o descripción...");
+        _cbCampoItem.SelectedIndexChanged += (_, _) => { if (!string.IsNullOrWhiteSpace(_txtBuscarItem.Text)) RunSafe(LoadItemsAsync); };
         _txtBuscarItem.TextChanged += (_, _) =>
         {
             _itemSearchDebounce.Stop();
@@ -112,7 +109,8 @@ public sealed class CatalogosTab : TabControlBase
         _gridItems.Columns.Add(new DataGridViewTextBoxColumn { Name = "DiasU", HeaderText = "Días/Und", Width = 80 });
         _gridItems.Columns.Add(new DataGridViewTextBoxColumn { Name = "Entrega", HeaderText = "T. Entrega", Width = 85 });
         _gridItems.Columns.Add(new DataGridViewTextBoxColumn { Name = "Prio", HeaderText = "Prioridad", Width = 75 });
-        _gridItems.CellDoubleClick += (_, _) => RunSafe(EditItemAsync);
+        _gridItems.SelectionChanged += (_, _) => UpdateItemButtons();
+        _gridItems.CellDoubleClick += (_, _) => { if (_session.HasPermission(PermisoSistema.EditarMaestroItems)) RunSafe(EditItemAsync); };
         itemsCard.Controls.Add(_gridItems);
         itemsLayout.Controls.Add(barItems, 0, 0);
         itemsLayout.Controls.Add(itemsCard, 0, 1);
@@ -135,14 +133,14 @@ public sealed class CatalogosTab : TabControlBase
         _gridGrupos.BringToFront();
 
         Panel gForm = AppTheme.CreateCard("EDITOR DE GRUPO"); gForm.Dock = DockStyle.Fill;
-        FlowLayoutPanel gf = new() { Dock = DockStyle.Fill, FlowDirection = FlowDirection.TopDown, WrapContents = false, Padding = new Padding(4, 10, 4, 4) };
+        FlowLayoutPanel gf = new() { Dock = DockStyle.Fill, FlowDirection = FlowDirection.TopDown, WrapContents = false, AutoScroll = true, Padding = new Padding(4, 10, 4, 4) };
         gf.Controls.Add(new Label { Text = "Nombre del Grupo :", Font = AppTheme.FontBodyBold, AutoSize = true });
         _txtGrupoNombre = AppTheme.CreateTextBox(280, "Ej. LEMO, IMA, EMBAPLAST...");
         _txtGrupoNombre.Margin = new Padding(0, 4, 0, 12);
         gf.Controls.Add(_txtGrupoNombre);
 
         FlowLayoutPanel gBtns = new() { AutoSize = true, WrapContents = true };
-        _btnNuevoGrupo = AppTheme.CreateButton("Nuevo", IconKind.Plus, ButtonVariant.Secondary, (_, _) => { _selectedGrupoId = 0; _txtGrupoNombre.Clear(); _txtGrupoNombre.Focus(); }, "Prepara la creación de un nuevo grupo", ToolTipControl);
+        _btnNuevoGrupo = AppTheme.CreateButton("Nuevo", IconKind.Plus, ButtonVariant.Secondary, (_, _) => { _selectedGrupoId = 0; _txtGrupoNombre.Clear(); UpdateGrupoButtons(); _txtGrupoNombre.Focus(); }, "Prepara la creación de un nuevo grupo", ToolTipControl);
         _btnGuardarGrupo = AppTheme.CreateButton("Guardar Grupo", IconKind.Save, ButtonVariant.Success, (_, _) => RunSafe(SaveGrupoAsync, _btnGuardarGrupo), "Guarda el grupo en el catálogo", ToolTipControl);
         _btnEliminarGrupo = AppTheme.CreateButton("Eliminar", IconKind.Trash, ButtonVariant.Danger, (_, _) => RunSafe(DeleteGrupoAsync, _btnEliminarGrupo), "Elimina el grupo seleccionado", ToolTipControl);
         gBtns.Controls.AddRange([_btnNuevoGrupo, _btnGuardarGrupo, _btnEliminarGrupo]);
@@ -170,7 +168,7 @@ public sealed class CatalogosTab : TabControlBase
         _gridDestinos.BringToFront();
 
         Panel dForm = AppTheme.CreateCard("EDITOR DE DESTINO"); dForm.Dock = DockStyle.Fill;
-        FlowLayoutPanel df = new() { Dock = DockStyle.Fill, FlowDirection = FlowDirection.TopDown, WrapContents = false, Padding = new Padding(4, 10, 4, 4) };
+        FlowLayoutPanel df = new() { Dock = DockStyle.Fill, FlowDirection = FlowDirection.TopDown, WrapContents = false, AutoScroll = true, Padding = new Padding(4, 10, 4, 4) };
         df.Controls.Add(new Label { Text = "Nombre de Máquina / Centro :", Font = AppTheme.FontBodyBold, AutoSize = true });
         _txtDestinoNombre = AppTheme.CreateTextBox(280, "Ej. ENVASADORA C2000...");
         _txtDestinoNombre.Margin = new Padding(0, 4, 0, 12);
@@ -191,10 +189,11 @@ public sealed class CatalogosTab : TabControlBase
         TabPage tpPlantas = new("Plantas y Firmantes (PE / TE)") { BackColor = AppTheme.CanvasLight, Padding = new Padding(8) };
         Panel pCard = AppTheme.CreateCard("PARÁMETROS DE IMPRESIÓN OFICIAL PARA EXCEL Y PDF");
         pCard.Dock = DockStyle.Fill;
+        pCard.AutoScroll = true;
 
         TableLayoutPanel pf = new() { Dock = DockStyle.Top, AutoSize = true, ColumnCount = 2, Padding = new Padding(6, 10, 6, 6) };
-        pf.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 210));
-        pf.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 380));
+        pf.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 215));
+        pf.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
 
         _cbPlantaCfg = AppTheme.CreateComboBox(160);
         _cbPlantaCfg.DataSource = Enum.GetValues<PlantaCodigo>();
@@ -244,12 +243,12 @@ public sealed class CatalogosTab : TabControlBase
             this,
             () => "Grupos Operativos de Repuestos",
             () => $"Total: {_gridGrupos.Rows.Count} grupos",
-            onRefresh: () => RunSafe(LoadGruposAsync),
+            onRefresh: () => RunSafe(() => LoadGruposAsync()),
             crudAndExtraActions:
             [
-                new ContextMenuEntry("Nuevo Grupo", IconKind.Plus, () => { _selectedGrupoId = 0; _txtGrupoNombre.Clear(); _txtGrupoNombre.Focus(); }, () => _session.HasPermission(PermisoSistema.AdministrarCatalogos)),
-                new ContextMenuEntry("Guardar Grupo", IconKind.Save, () => RunSafe(SaveGrupoAsync), () => _session.HasPermission(PermisoSistema.AdministrarCatalogos)),
-                new ContextMenuEntry("Eliminar Grupo Seleccionado...", IconKind.Trash, () => RunSafe(DeleteGrupoAsync), () => _session.HasPermission(PermisoSistema.AdministrarCatalogos) && _selectedGrupoId > 0)
+                new ContextMenuEntry("Nuevo Grupo", IconKind.Plus, () => { _selectedGrupoId = 0; _txtGrupoNombre.Clear(); UpdateGrupoButtons(); _txtGrupoNombre.Focus(); }, () => _session.HasPermission(PermisoSistema.AdministrarCatalogos)),
+                new ContextMenuEntry("Guardar Grupo", IconKind.Save, () => RunSafe(SaveGrupoAsync, _btnGuardarGrupo), () => _session.HasPermission(PermisoSistema.AdministrarCatalogos)),
+                new ContextMenuEntry("Eliminar Grupo Seleccionado...", IconKind.Trash, () => RunSafe(DeleteGrupoAsync, _btnEliminarGrupo), () => _session.HasPermission(PermisoSistema.AdministrarCatalogos) && _selectedGrupoId > 0)
             ]);
 
         ContextMenuHelper.AttachGridMenu(
@@ -257,7 +256,7 @@ public sealed class CatalogosTab : TabControlBase
             this,
             () => "Catálogo de Destinos / Máquinas",
             () => $"Total: {_gridDestinos.Rows.Count} destinos",
-            onRefresh: () => RunSafe(LoadDestinosAsync),
+            onRefresh: () => RunSafe(() => LoadDestinosAsync()),
             crudAndExtraActions:
             [
                 new ContextMenuEntry("Nuevo Destino", IconKind.Plus, () => { _selectedDestinoId = 0; _txtDestinoNombre.Clear(); _txtDestinoNombre.Focus(); }, () => _session.HasPermission(PermisoSistema.AdministrarCatalogos)),
@@ -332,8 +331,33 @@ public sealed class CatalogosTab : TabControlBase
 
     public override void RefreshPermissions()
     {
-        EnsureAdminOrWarn(_session, PermisoSistema.EditarMaestroItems, _btnNuevoItem, _btnEditarItem, _btnDestinosItem, _btnCostosItem);
-        EnsureAdminOrWarn(_session, PermisoSistema.AdministrarCatalogos, _btnNuevoGrupo, _btnGuardarGrupo, _btnEliminarGrupo, _btnNuevoDestino, _btnGuardarDestino, _btnGuardarPlanta);
+        bool canCatalogs = _session.HasPermission(PermisoSistema.AdministrarCatalogos);
+        EnsureAdminOrWarn(_session, PermisoSistema.EditarMaestroItems, _btnNuevoItem);
+        EnsureAdminOrWarn(_session, PermisoSistema.AdministrarCatalogos, _btnNuevoGrupo, _btnGuardarGrupo, _btnNuevoDestino, _btnGuardarDestino, _btnGuardarPlanta);
+        _txtGrupoNombre.ReadOnly = !canCatalogs;
+        _txtDestinoNombre.ReadOnly = !canCatalogs;
+        foreach (TextBox tb in new[] { _txtPlantaNombre, _txtGerente, _txtCargoGerente, _txtSubGerente, _txtCargoSubGerente, _txtPara, _txtCc })
+        {
+            tb.ReadOnly = !canCatalogs;
+        }
+
+        UpdateItemButtons();
+        UpdateGrupoButtons();
+    }
+
+    private void UpdateItemButtons()
+    {
+        bool canEdit = _session.HasPermission(PermisoSistema.EditarMaestroItems);
+        bool hasItem = SelectedItem() is not null;
+        _btnEditarItem.Enabled = canEdit && hasItem;
+        _btnDestinosItem.Enabled = canEdit && hasItem;
+        _btnCostosItem.Enabled = canEdit && hasItem;
+    }
+
+    private void UpdateGrupoButtons()
+    {
+        bool canCat = _session.HasPermission(PermisoSistema.AdministrarCatalogos);
+        _btnEliminarGrupo.Enabled = canCat && _selectedGrupoId > 0;
     }
 
     private static void AddFormRow(TableLayoutPanel tbl, int row, string caption, Control ctl)
@@ -365,6 +389,7 @@ public sealed class CatalogosTab : TabControlBase
         }
 
         AppTheme.PopulateGridFast(_gridItems, rows);
+        UpdateItemButtons();
         SetStatus($"Catálogo de repuestos: {items.Count} filas cargadas.");
     }
 
@@ -372,6 +397,11 @@ public sealed class CatalogosTab : TabControlBase
 
     private async Task NewItemAsync()
     {
+        if (!_session.HasPermission(PermisoSistema.EditarMaestroItems))
+        {
+            throw new UnauthorizedAccessException("Su perfil no permite crear repuestos en el catálogo maestro.");
+        }
+
         using ItemEditorDialog dlg = new(_app);
         if (dlg.ShowDialog(this) == DialogResult.OK)
         {
@@ -381,6 +411,11 @@ public sealed class CatalogosTab : TabControlBase
 
     private async Task EditItemAsync()
     {
+        if (!_session.HasPermission(PermisoSistema.EditarMaestroItems))
+        {
+            throw new UnauthorizedAccessException("Su perfil no permite modificar repuestos del catálogo maestro.");
+        }
+
         RepuestoItem? item = SelectedItem();
         if (item is null)
         {
@@ -396,31 +431,41 @@ public sealed class CatalogosTab : TabControlBase
 
     private Task OpenDestinosAsync()
     {
+        if (!_session.HasPermission(PermisoSistema.EditarMaestroItems))
+        {
+            throw new UnauthorizedAccessException("Su perfil no permite editar destinos del repuesto.");
+        }
+
         RepuestoItem? item = SelectedItem();
         if (item is null)
         {
             return Task.CompletedTask;
         }
 
-        using ItemDestinosDialog dlg = new(_app, item.IdItem, item.CodSap, item.Descripcion);
+        using ItemDestinosDialog dlg = new(_app, item.IdItem, item.CodSap, item.Descripcion, _session);
         dlg.ShowDialog(this);
         return Task.CompletedTask;
     }
 
     private Task OpenCostosAsync()
     {
+        if (!_session.HasPermission(PermisoSistema.EditarMaestroItems))
+        {
+            throw new UnauthorizedAccessException("Su perfil no permite modificar costos del repuesto.");
+        }
+
         RepuestoItem? item = SelectedItem();
         if (item is null)
         {
             return Task.CompletedTask;
         }
 
-        using ItemCostosDialog dlg = new(_app, item.IdItem, item.CodSap, item.Descripcion, MonedaCodigo.EURO);
+        using ItemCostosDialog dlg = new(_app, item.IdItem, item.CodSap, item.Descripcion, MonedaCodigo.EURO, _session);
         dlg.ShowDialog(this);
         return Task.CompletedTask;
     }
 
-    private async Task LoadGruposAsync()
+    private async Task LoadGruposAsync(int? selectId = null)
     {
         IReadOnlyList<GrupoItem> grupos = await _app.GetGruposAsync();
         DataGridViewRow[] rows = new DataGridViewRow[grupos.Count];
@@ -430,31 +475,64 @@ public sealed class CatalogosTab : TabControlBase
             rows[i] = AppTheme.CreateStyledRow(_gridGrupos, g, g.IdGrupo, g.Nombre, g.CantidadItems);
         }
 
-        AppTheme.PopulateGridFast(_gridGrupos, rows);
+        _suppressSelection = true;
+        try
+        {
+            AppTheme.PopulateGridFast(_gridGrupos, rows);
+            int targetId = selectId ?? _selectedGrupoId;
+            if (targetId > 0)
+            {
+                foreach (DataGridViewRow r in _gridGrupos.Rows)
+                {
+                    if (r.Tag is GrupoItem g && g.IdGrupo == targetId)
+                    {
+                        _gridGrupos.ClearSelection();
+                        r.Selected = true;
+                        _gridGrupos.CurrentCell = r.Cells[0];
+                        break;
+                    }
+                }
+            }
+        }
+        finally
+        {
+            _suppressSelection = false;
+        }
+
+        OnGrupoSelected();
         _loadedGrupos = true;
     }
 
     private void OnGrupoSelected()
     {
+        if (_suppressSelection) return;
         if (_gridGrupos.SelectedRows.Count == 0 || _gridGrupos.SelectedRows[0].Tag is not GrupoItem g)
         {
+            UpdateGrupoButtons();
             return;
         }
 
         _selectedGrupoId = g.IdGrupo;
         _txtGrupoNombre.Text = g.Nombre;
+        UpdateGrupoButtons();
     }
 
     private async Task SaveGrupoAsync()
     {
+        string nom = _txtGrupoNombre.Text.Trim();
+        if (string.IsNullOrWhiteSpace(nom))
+        {
+            throw new ArgumentException("Debe ingresar el nombre del grupo.");
+        }
+
         GrupoItem saved = await _app.SaveGrupoAsync(new GrupoItem
         {
             IdGrupo = _selectedGrupoId,
-            Nombre = _txtGrupoNombre.Text.Trim()
+            Nombre = nom
         });
         _selectedGrupoId = saved.IdGrupo;
         SetStatus($"Grupo '{saved.Nombre}' guardado.");
-        await LoadGruposAsync();
+        await LoadGruposAsync(saved.IdGrupo);
     }
 
     private async Task DeleteGrupoAsync()
@@ -475,7 +553,7 @@ public sealed class CatalogosTab : TabControlBase
         await LoadGruposAsync();
     }
 
-    private async Task LoadDestinosAsync()
+    private async Task LoadDestinosAsync(int? selectId = null)
     {
         IReadOnlyList<DestinoItem> destinos = await _app.GetDestinosCatalogoAsync();
         DataGridViewRow[] rows = new DataGridViewRow[destinos.Count];
@@ -485,12 +563,37 @@ public sealed class CatalogosTab : TabControlBase
             rows[i] = AppTheme.CreateStyledRow(_gridDestinos, d, d.IdDestino, d.Nombre, d.CantidadItems);
         }
 
-        AppTheme.PopulateGridFast(_gridDestinos, rows);
+        _suppressSelection = true;
+        try
+        {
+            AppTheme.PopulateGridFast(_gridDestinos, rows);
+            int targetId = selectId ?? _selectedDestinoId;
+            if (targetId > 0)
+            {
+                foreach (DataGridViewRow r in _gridDestinos.Rows)
+                {
+                    if (r.Tag is DestinoItem d && d.IdDestino == targetId)
+                    {
+                        _gridDestinos.ClearSelection();
+                        r.Selected = true;
+                        _gridDestinos.CurrentCell = r.Cells[0];
+                        break;
+                    }
+                }
+            }
+        }
+        finally
+        {
+            _suppressSelection = false;
+        }
+
+        OnDestinoSelected();
         _loadedDestinos = true;
     }
 
     private void OnDestinoSelected()
     {
+        if (_suppressSelection) return;
         if (_gridDestinos.SelectedRows.Count == 0 || _gridDestinos.SelectedRows[0].Tag is not DestinoItem d)
         {
             return;
@@ -502,14 +605,20 @@ public sealed class CatalogosTab : TabControlBase
 
     private async Task SaveDestinoAsync()
     {
+        string nom = _txtDestinoNombre.Text.Trim();
+        if (string.IsNullOrWhiteSpace(nom))
+        {
+            throw new ArgumentException("Debe ingresar el nombre del destino.");
+        }
+
         DestinoItem saved = await _app.SaveDestinoAsync(new DestinoItem
         {
             IdDestino = _selectedDestinoId,
-            Nombre = _txtDestinoNombre.Text.Trim()
+            Nombre = nom
         });
         _selectedDestinoId = saved.IdDestino;
         SetStatus($"Destino '{saved.Nombre}' guardado.");
-        await LoadDestinosAsync();
+        await LoadDestinosAsync(saved.IdDestino);
     }
 
     private async Task LoadPlantasCfgAsync()
@@ -568,11 +677,6 @@ public sealed class CatalogosTab : TabControlBase
 
     protected override void Dispose(bool disposing)
     {
-        if (disposing)
-        {
-            _itemSearchDebounce.Dispose();
-        }
-
         base.Dispose(disposing);
     }
 }

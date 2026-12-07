@@ -38,27 +38,25 @@ public static class DomainNormalizer
     /// <summary>Genera el siguiente correlativo numérico seguro para evitar el bug lexicográfico de VBA.</summary>
     public static string BuildNextOrderId(PlantaCodigo planta, IEnumerable<string> existingIds)
     {
-        int max = 0;
-        foreach (string id in existingIds)
-        {
-            int n = ExtractNumericOrderSuffix(id);
-            if (n > max && n < 1_000_000)
-            {
-                // Valores anómalos de 7 cifras (p. ej. PE-1111397) no deben disparar la serie operativa (111444+)
-                max = n;
-            }
-        }
+        List<int> nums = [.. existingIds
+            .Select(ExtractNumericOrderSuffix)
+            .Where(n => n > 0)
+            .Distinct()
+            .Order()];
 
-        if (max == 0)
+        int max = 0;
+        if (nums.Count > 0)
         {
-            foreach (string id in existingIds)
+            int candidate = nums[^1];
+            // Excluye outliers históricos aislados de 7+ cifras (ej. "PE-1111397" vs "PE-111444"),
+            // pero permite avanzar normalmente si la serie operativa alcanza >= 1.000.000.
+            while (nums.Count >= 2 && candidate >= 1_000_000 && candidate - nums[^2] > 100_000)
             {
-                int n = ExtractNumericOrderSuffix(id);
-                if (n > max)
-                {
-                    max = n;
-                }
+                nums.RemoveAt(nums.Count - 1);
+                candidate = nums[^1];
             }
+
+            max = nums.Count == 1 && candidate >= 1_000_000 ? 0 : candidate;
         }
 
         return $"{planta}-{max + 1}";
@@ -101,7 +99,7 @@ public static class DomainNormalizer
         return fallback ?? DateOnly.FromDateTime(DateTime.Today);
     }
 
-    /// <summary>Limpia el artefacto histórico "0:00:00" en N° Pedido SAP.</summary>
+    /// <summary>Limpia el artefacto histórico "0:00:00" y fechas nulas 1899-12-30 de Access en N° Pedido SAP.</summary>
     public static string CleanLegacySapOrder(string? raw)
     {
         if (string.IsNullOrWhiteSpace(raw))
@@ -110,16 +108,26 @@ public static class DomainNormalizer
         }
 
         string clean = raw.Trim();
-        return clean is "0:00:00" or "00:00:00" or "12/30/1899 00:00:00"
-            ? string.Empty
-            : clean;
+        if (clean is "0:00:00" or "00:00:00"
+            || clean.StartsWith("1899-12-30", StringComparison.Ordinal)
+            || clean.StartsWith("12/30/1899", StringComparison.Ordinal)
+            || clean.StartsWith("30-12-1899", StringComparison.Ordinal)
+            || clean.StartsWith("30/12/1899", StringComparison.Ordinal))
+        {
+            return string.Empty;
+        }
+
+        return clean;
     }
 
     /// <summary>Detecta y corrige el intercambio histórico 2013-2019 donde Total_pesos=1 y USD_CLP contenía el total en pesos.</summary>
     public static (decimal TasaDkkUsd, decimal TasaUsdEuro, decimal TasaClp, decimal TotalPesos, bool SwappedLegacy)
         NormalizeLegacyOrderRates(decimal total, decimal rawDkkUsd, decimal rawUsdEuro, decimal rawUsdClp, decimal rawTotalPesos)
     {
-        if (Math.Abs(rawTotalPesos - 1m) < 0.001m && rawUsdClp > 10_000m && rawUsdEuro > 50m && total > 0m)
+        if (Math.Abs(rawTotalPesos - 1m) < 0.001m
+            && rawUsdEuro > 50m
+            && total > 0m
+            && (rawUsdClp > 10_000m || rawUsdClp >= rawUsdEuro * total * 0.5m))
         {
             return (rawDkkUsd, 0m, rawUsdEuro, rawUsdClp, true);
         }

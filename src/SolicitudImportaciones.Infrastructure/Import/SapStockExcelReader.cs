@@ -11,7 +11,8 @@ namespace SolicitudImportaciones.Infrastructure.Import;
 /// <summary>
 /// Lector zero-dependencias para planillas SAP P020 / ZMM_PAP en formatos .xls (BIFF8), .xlsx y .csv.
 /// Soporta tanto el formato histórico P020 (Sel/Código/Material/Stk.Min/Stk.Máx/Stk.Libre/Cantidad)
-/// como exportaciones tabulares directas de SAP ALV (Material/Cod.Prov./Texto breve/Stock mín./Libre util.).
+/// como exportaciones tabulares directas de SAP ALV (Material/Cod.Prov./Texto breve/Stock mín./Libre util.)
+/// y CSV RFC-4180 con comillas y codificación UTF-8 / Windows-1252.
 /// </summary>
 public sealed partial class SapStockExcelReader : ISapImportService
 {
@@ -72,7 +73,18 @@ public sealed partial class SapStockExcelReader : ISapImportService
 
     private static void ParseCsv(string filePath, SapImportPreview preview, CancellationToken ct)
     {
-        string[] lines = File.ReadAllLines(filePath, Encoding.UTF8);
+        byte[] rawBytes;
+        using (FileStream fs = File.Open(filePath, FileMode.Open, FileAccess.Read, FileShare.ReadWrite))
+        {
+            using MemoryStream ms = new();
+            fs.CopyTo(ms);
+            rawBytes = ms.ToArray();
+        }
+
+        string text = DecodeCsvText(rawBytes);
+        string[] lines = text.Replace("\r\n", "\n", StringComparison.Ordinal).Replace('\r', '\n').Split('\n');
+        char detectedSep = DetectCsvDelimiter(lines);
+
         List<object?[]> rows = [];
         foreach (string line in lines)
         {
@@ -83,42 +95,147 @@ public sealed partial class SapStockExcelReader : ISapImportService
                 continue;
             }
 
-            char sep = line.Contains(';', StringComparison.Ordinal) ? ';' : ',';
-            rows.Add([.. line.Split(sep).Select(s => (object?)s.Trim())]);
+            List<string> fields = SplitCsvLineRfc4180(line, detectedSep);
+            rows.Add([.. fields.Select(s => (object?)s.Trim())]);
         }
 
         ExtractMetadataAndRows(rows, preview);
     }
 
+    private static string DecodeCsvText(byte[] rawBytes)
+    {
+        if (rawBytes.Length >= 3 && rawBytes[0] == 0xEF && rawBytes[1] == 0xBB && rawBytes[2] == 0xBF)
+        {
+            return Encoding.UTF8.GetString(rawBytes, 3, rawBytes.Length - 3);
+        }
+
+        try
+        {
+            UTF8Encoding strictUtf8 = new(encoderShouldEmitUTF8Identifier: false, throwOnInvalidBytes: true);
+            return strictUtf8.GetString(rawBytes);
+        }
+        catch (DecoderFallbackException)
+        {
+            return Encoding.GetEncoding(1252).GetString(rawBytes);
+        }
+    }
+
+    private static char DetectCsvDelimiter(string[] lines)
+    {
+        int semicolons = 0;
+        int commas = 0;
+        int tabs = 0;
+        foreach (string line in lines.Take(10))
+        {
+            if (string.IsNullOrWhiteSpace(line)) continue;
+            bool inQuotes = false;
+            foreach (char ch in line)
+            {
+                if (ch == '"') inQuotes = !inQuotes;
+                else if (!inQuotes)
+                {
+                    if (ch == ';') semicolons++;
+                    else if (ch == ',') commas++;
+                    else if (ch == '\t') tabs++;
+                }
+            }
+        }
+
+        if (tabs > semicolons && tabs > commas) return '\t';
+        return semicolons >= commas ? ';' : ',';
+    }
+
+    private static List<string> SplitCsvLineRfc4180(string line, char delimiter)
+    {
+        List<string> fields = [];
+        StringBuilder current = new();
+        bool inQuotes = false;
+
+        for (int i = 0; i < line.Length; i++)
+        {
+            char c = line[i];
+            if (c == '"')
+            {
+                if (inQuotes && i + 1 < line.Length && line[i + 1] == '"')
+                {
+                    current.Append('"');
+                    i++;
+                }
+                else
+                {
+                    inQuotes = !inQuotes;
+                }
+            }
+            else if (c == delimiter && !inQuotes)
+            {
+                fields.Add(current.ToString());
+                current.Clear();
+            }
+            else
+            {
+                current.Append(c);
+            }
+        }
+
+        fields.Add(current.ToString());
+        return fields;
+    }
+
     private static void ExtractMetadataAndRows(List<object?[]> rows, SapImportPreview preview)
     {
-        // Metadatos en primeras filas (soporta etiquetas en la misma celda o celdas separadas)
+        // Metadatos en primeras filas (soporta etiqueta+valor en misma celda o en celda adyacente derecha)
         for (int r = 0; r < Math.Min(8, rows.Count); r++)
         {
-            foreach (object? cell in rows[r])
+            object?[] row = rows[r];
+            for (int c = 0; c < row.Length; c++)
             {
-                string txt = cell?.ToString()?.Trim() ?? string.Empty;
+                string txt = row[c]?.ToString()?.Trim() ?? string.Empty;
                 if (string.IsNullOrEmpty(txt))
                 {
                     continue;
                 }
 
-                Match mf = RegexFecha().Match(txt);
+                string nextTxt = c + 1 < row.Length ? (row[c + 1]?.ToString()?.Trim() ?? string.Empty) : string.Empty;
+                string combined = txt.EndsWith(':') && !string.IsNullOrEmpty(nextTxt) ? $"{txt} {nextTxt}" : txt;
+
+                Match mf = RegexFecha().Match(combined);
                 if (mf.Success)
                 {
                     preview.FechaConsulta = DomainNormalizer.ParseLegacyDate(mf.Groups[1].Value, preview.FechaConsulta);
                 }
 
-                Match mh = RegexHora().Match(txt);
+                Match mh = RegexHora().Match(combined);
                 if (mh.Success && TimeOnly.TryParse(mh.Groups[1].Value, CultureInfo.InvariantCulture, DateTimeStyles.None, out TimeOnly hora))
                 {
                     preview.HoraConsulta = hora;
                 }
 
-                Match mu = RegexUsuario().Match(txt);
+                Match mu = RegexUsuario().Match(combined);
                 if (mu.Success)
                 {
                     preview.UsuarioSap = mu.Groups[1].Value.Trim();
+                }
+
+                // Etiquetas en celda separada sin ':' (ej. "Usuario SAP" -> "USUARIO.PE", "Fecha" -> "06.12.2026")
+                if (!string.IsNullOrEmpty(nextTxt) && !nextTxt.EndsWith(':'))
+                {
+                    string cleanLabel = txt.TrimEnd(':').Trim();
+                    if (cleanLabel.Equals("USUARIO SAP", StringComparison.OrdinalIgnoreCase) ||
+                        cleanLabel.Equals("USUARIO", StringComparison.OrdinalIgnoreCase))
+                    {
+                        preview.UsuarioSap = nextTxt;
+                    }
+                    else if (cleanLabel.Equals("FECHA", StringComparison.OrdinalIgnoreCase) ||
+                             cleanLabel.Equals("FECHA CONSULTA", StringComparison.OrdinalIgnoreCase))
+                    {
+                        preview.FechaConsulta = DomainNormalizer.ParseLegacyDate(nextTxt, preview.FechaConsulta);
+                    }
+                    else if ((cleanLabel.Equals("HORA", StringComparison.OrdinalIgnoreCase) ||
+                              cleanLabel.Equals("HORA CONSULTA", StringComparison.OrdinalIgnoreCase)) &&
+                             TimeOnly.TryParse(nextTxt, CultureInfo.InvariantCulture, DateTimeStyles.None, out TimeOnly horaAdj))
+                    {
+                        preview.HoraConsulta = horaAdj;
+                    }
                 }
             }
         }
@@ -131,16 +248,18 @@ public sealed partial class SapStockExcelReader : ISapImportService
         int colMax = -1;
         int colLib = -1;
         int colSol = -1;
+        int colObs = -1;
 
         for (int r = 0; r < Math.Min(15, rows.Count); r++)
         {
             object?[] row = rows[r];
             string[] headers = row.Select(v => v?.ToString()?.Trim().ToLowerInvariant() ?? string.Empty).ToArray();
             bool hasExplicitCodigo = headers.Any(h =>
-                h.Contains("código", StringComparison.Ordinal) ||
-                h == "codigo" ||
-                h.Contains("cod_sap", StringComparison.Ordinal) ||
-                h.Contains("cod. sap", StringComparison.Ordinal));
+                !h.Contains("prov", StringComparison.Ordinal) &&
+                (h.Contains("código", StringComparison.Ordinal) ||
+                 h == "codigo" ||
+                 h.Contains("cod_sap", StringComparison.Ordinal) ||
+                 h.Contains("cod. sap", StringComparison.Ordinal)));
 
             int candSap = -1;
             int candProv = -1;
@@ -149,6 +268,7 @@ public sealed partial class SapStockExcelReader : ISapImportService
             int candMax = -1;
             int candLib = -1;
             int candSol = -1;
+            int candObs = -1;
 
             for (int c = 0; c < headers.Length; c++)
             {
@@ -192,6 +312,10 @@ public sealed partial class SapStockExcelReader : ISapImportService
                 {
                     candSol = c;
                 }
+                else if (h.Contains("obs", StringComparison.Ordinal) || h.Contains("nota", StringComparison.Ordinal))
+                {
+                    candObs = c;
+                }
             }
 
             if (candSap >= 0 && (candDesc >= 0 || candLib >= 0 || candMin >= 0))
@@ -204,6 +328,7 @@ public sealed partial class SapStockExcelReader : ISapImportService
                 colMax = candMax;
                 colLib = candLib;
                 colSol = candSol;
+                colObs = candObs;
                 break;
             }
         }
@@ -213,15 +338,23 @@ public sealed partial class SapStockExcelReader : ISapImportService
         if (headerIdx < 0)
         {
             colSap = 2; colDesc = 3; colMin = 5; colMax = 6; colLib = 7; colSol = 8;
+            preview.Advertencias.Add("No se reconoció fila de cabeceras; se aplicó el diseño posicional histórico P020.");
         }
 
         HashSet<string> seen = new(StringComparer.OrdinalIgnoreCase);
+        int duplicatesIgnored = 0;
         for (int r = startRow; r < rows.Count; r++)
         {
             object?[] row = rows[r];
             string sap = GetCellStr(row, colSap);
-            if (string.IsNullOrWhiteSpace(sap) || !seen.Add(sap))
+            if (string.IsNullOrWhiteSpace(sap))
             {
+                continue;
+            }
+
+            if (!seen.Add(sap))
+            {
+                duplicatesIgnored++;
                 continue;
             }
 
@@ -233,8 +366,14 @@ public sealed partial class SapStockExcelReader : ISapImportService
                 StockMinimo = colMin >= 0 ? DomainNormalizer.ParseFlexibleDecimal(GetCellObj(row, colMin)) : 0m,
                 StockMaximo = colMax >= 0 ? DomainNormalizer.ParseFlexibleDecimal(GetCellObj(row, colMax)) : 0m,
                 StockLibre = colLib >= 0 ? DomainNormalizer.ParseFlexibleDecimal(GetCellObj(row, colLib)) : 0m,
-                CantidadSolicitar = colSol >= 0 ? DomainNormalizer.ParseFlexibleDecimal(GetCellObj(row, colSol)) : 0m
+                CantidadSolicitar = colSol >= 0 ? DomainNormalizer.ParseFlexibleDecimal(GetCellObj(row, colSol)) : 0m,
+                Observacion = colObs >= 0 ? GetCellStr(row, colObs) : string.Empty
             });
+        }
+
+        if (duplicatesIgnored > 0)
+        {
+            preview.Advertencias.Add($"Se omitieron {duplicatesIgnored} códigos SAP duplicados dentro de la misma planilla.");
         }
 
         if (preview.Filas.Count == 0)

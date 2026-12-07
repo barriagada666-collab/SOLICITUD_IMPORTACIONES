@@ -1,8 +1,8 @@
 ; Script de empaquetado Inno Setup 7 — Solicitud de Importaciones (Cambiaso Hnos. S.A.C.)
-; Zero Dependencias (.NET 11 WinForms x64 Self-Contained + SQLite WAL v3)
+; Zero Dependencias (.NET 11 WinForms x64 Self-Contained + SQLite WAL v4)
 
 #ifndef AppVersion
-  #define AppVersion "1.2.1"
+  #define AppVersion "1.2.2"
 #endif
 
 #ifndef PublishDir

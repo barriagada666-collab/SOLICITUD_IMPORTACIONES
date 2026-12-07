@@ -8,11 +8,13 @@ namespace SolicitudImportaciones.Desktop.Forms;
 /// <summary>Pantalla inicial corporativa durante la verificación de base SQLite WAL v3.</summary>
 public sealed class SplashForm : Form
 {
+    private readonly Font _titleFont = new("Segoe UI", 18F, FontStyle.Bold);
     private readonly Label _lblStatus;
     private readonly ProgressBar _progress;
 
     public SplashForm()
     {
+        AutoScaleMode = AutoScaleMode.Dpi;
         FormBorderStyle = FormBorderStyle.None;
         StartPosition = FormStartPosition.CenterScreen;
         Size = new Size(540, 320);
@@ -52,7 +54,7 @@ public sealed class SplashForm : Form
         Label lblTitle = new()
         {
             Text = "Solicitud de Importaciones",
-            Font = new Font("Segoe UI", 18F, FontStyle.Bold),
+            Font = _titleFont,
             ForeColor = Color.White,
             Location = new Point(136, 66),
             AutoSize = true,
@@ -110,5 +112,15 @@ public sealed class SplashForm : Form
         e.Graphics.FillRectangle(brush, c.ClientRectangle);
         using Pen goldPen = new(AppTheme.AccentGold, 3f);
         e.Graphics.DrawRectangle(goldPen, 1, 1, c.Width - 3, c.Height - 3);
+    }
+
+    protected override void Dispose(bool disposing)
+    {
+        if (disposing)
+        {
+            _titleFont.Dispose();
+        }
+
+        base.Dispose(disposing);
     }
 }

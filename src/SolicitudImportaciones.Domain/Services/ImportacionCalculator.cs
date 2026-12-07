@@ -31,11 +31,11 @@ public static class ImportacionCalculator
 
         subtotal = Math.Round(subtotal, 2, MidpointRounding.AwayFromZero);
         decimal adicionales = Math.Round(
-            Math.Max(0m, valorA1) + Math.Max(0m, valorA2) + Math.Max(0m, valorA3) + Math.Max(0m, valorA4),
+            valorA1 + valorA2 + valorA3 + valorA4,
             2,
             MidpointRounding.AwayFromZero);
 
-        decimal totalOrigen = Math.Round(subtotal + adicionales, 2, MidpointRounding.AwayFromZero);
+        decimal totalOrigen = Math.Max(0m, Math.Round(subtotal + adicionales, 2, MidpointRounding.AwayFromZero));
 
         decimal pasoDkkLibra = 0m;
         decimal pasoEuro = 0m;

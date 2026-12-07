@@ -1,5 +1,8 @@
+using System.Collections.Concurrent;
 using System.Drawing;
 using System.Reflection;
+using System.Text;
+using SolicitudImportaciones.Infrastructure.Diagnostics;
 
 namespace SolicitudImportaciones.Desktop.Theme;
 
@@ -50,20 +53,37 @@ public static class AppTheme
     public static readonly Font FontMono = new("Consolas", 9.25F, FontStyle.Regular);
     public static readonly Font FontKpiValue = new("Segoe UI", 15F, FontStyle.Bold);
 
-    public static Icon LoadAppIcon()
+    private static readonly Lazy<Icon> CachedAppIcon = new(() =>
     {
         Assembly asm = typeof(AppTheme).Assembly;
         using Stream? s = asm.GetManifestResourceStream("SolicitudImportaciones.Desktop.Assets.app_icon.ico");
         return s is not null ? new Icon(s) : SystemIcons.Application;
-    }
+    });
 
+    private static readonly ConcurrentDictionary<string, Image> CachedImages = new(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>Retorna el ícono corporativo cacheado en memoria (sin recrear handles GDI+ en cada ventana).</summary>
+    public static Icon LoadAppIcon() => CachedAppIcon.Value;
+
+    /// <summary>Carga una imagen embebida y la mantiene en caché de proceso evitando fugas GDI+.</summary>
     public static Image? LoadEmbeddedImage(string resourceName)
     {
+        if (string.IsNullOrWhiteSpace(resourceName)) return null;
+        if (CachedImages.TryGetValue(resourceName, out Image? cached)) return cached;
+
         Assembly asm = typeof(AppTheme).Assembly;
         using Stream? s = asm.GetManifestResourceStream($"SolicitudImportaciones.Desktop.Assets.{resourceName}");
         if (s is null) return null;
+
         using Image tmp = Image.FromStream(s);
-        return new Bitmap(tmp);
+        Bitmap owned = new(tmp);
+        if (CachedImages.TryAdd(resourceName, owned))
+        {
+            return owned;
+        }
+
+        owned.Dispose();
+        return CachedImages[resourceName];
     }
 
     public static Button CreateButton(
@@ -263,5 +283,125 @@ public static class AppTheme
             DropDownStyle = ComboBoxStyle.DropDownList
         };
         return cb;
+    }
+
+    /// <summary>Normaliza un nombre sugerido de archivo eliminando caracteres inválidos para Windows.</summary>
+    public static string SanitizeFileName(string? raw, string fallback = "Archivo")
+    {
+        if (string.IsNullOrWhiteSpace(raw)) return fallback;
+        HashSet<char> invalid = [.. Path.GetInvalidFileNameChars(), '/', '\\', ':', '*', '?', '"', '<', '>', '|'];
+        StringBuilder sb = new(raw.Length);
+        foreach (char ch in raw.Trim())
+        {
+            sb.Append(invalid.Contains(ch) ? '_' : ch);
+        }
+
+        string clean = sb.ToString().Trim(' ', '.', '_');
+        if (clean.Length > 72)
+        {
+            clean = clean[..72].TrimEnd(' ', '.', '_');
+        }
+
+        return string.IsNullOrWhiteSpace(clean) ? fallback : clean;
+    }
+
+    /// <summary>Valida que una entrada textual sea numérica (permitiendo vacío como 0) usando el parser flexible de dominio.</summary>
+    public static bool TryParseDecimalInput(string? raw, out decimal value)
+    {
+        value = 0m;
+        if (string.IsNullOrWhiteSpace(raw)) return true;
+
+        string clean = raw.Trim();
+        if (!clean.Any(char.IsDigit)) return false;
+
+        foreach (char ch in clean)
+        {
+            if (!char.IsDigit(ch) && ch is not '.' and not ',' and not '-' and not '+' and not ' ')
+            {
+                return false;
+            }
+        }
+
+        value = Domain.Services.DomainNormalizer.ParseFlexibleDecimal(clean);
+        return true;
+    }
+
+    /// <summary>Copia texto al portapapeles tolerando bloqueos temporales de otras aplicaciones.</summary>
+    public static bool CopyTextToClipboard(string? text, IWin32Window? owner = null)
+    {
+        if (string.IsNullOrEmpty(text)) return false;
+        try
+        {
+            Clipboard.SetText(text);
+            return true;
+        }
+        catch (Exception ex)
+        {
+            AppLogger.Warn($"No se pudo acceder al portapapeles: {ex.Message}");
+            if (owner is not null)
+            {
+                MessageBox.Show(owner, $"El portapapeles está ocupado por otra aplicación.\nDetalle: {ex.Message}", "Portapapeles", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+            }
+
+            return false;
+        }
+    }
+
+    /// <summary>Ejecuta una acción asíncrona desde diálogos modales con bloqueo de botones, cursor y registro AppLogger.</summary>
+    public static async Task RunDialogSafeAsync(Form dialog, string contextName, Func<Task> action, params Control?[] disableControls)
+    {
+        if (dialog.IsDisposed) return;
+        foreach (Control? c in disableControls)
+        {
+            if (c is not null && !c.IsDisposed && !c.Enabled) return;
+        }
+
+        List<Control> disabled = [];
+        foreach (Control? c in disableControls)
+        {
+            if (c is not null && !c.IsDisposed && c.Enabled)
+            {
+                c.Enabled = false;
+                disabled.Add(c);
+            }
+        }
+
+        Cursor? prevCursor = dialog.Cursor;
+        dialog.Cursor = Cursors.WaitCursor;
+        try
+        {
+            await action();
+        }
+        catch (UnauthorizedAccessException ex)
+        {
+            AppLogger.Warn($"[{contextName}] Acceso restringido: {ex.Message}");
+            MessageBox.Show(dialog, ex.Message, "Acceso Restringido", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+        }
+        catch (ArgumentException ex)
+        {
+            AppLogger.Warn($"[{contextName}] Validación: {ex.Message}");
+            MessageBox.Show(dialog, ex.Message, "Validación de Datos", MessageBoxButtons.OK, MessageBoxIcon.Information);
+        }
+        catch (InvalidOperationException ex)
+        {
+            AppLogger.Warn($"[{contextName}] Operación no permitida: {ex.Message}");
+            MessageBox.Show(dialog, ex.Message, "Operación No Permitida", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+        }
+        catch (Exception ex)
+        {
+            AppLogger.Error($"Error en {contextName}", ex);
+            MessageBox.Show(dialog, $"Ocurrió un error inesperado:\n{ex.Message}", "Error del Sistema", MessageBoxButtons.OK, MessageBoxIcon.Error);
+        }
+        finally
+        {
+            if (!dialog.IsDisposed)
+            {
+                dialog.Cursor = prevCursor ?? Cursors.Default;
+                foreach (Control c in disabled)
+                {
+                    if (!c.IsDisposed) c.Enabled = true;
+                }
+            }
+        }
     }
 }

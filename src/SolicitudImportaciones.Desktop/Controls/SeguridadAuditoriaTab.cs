@@ -13,8 +13,10 @@ public sealed class SeguridadAuditoriaTab : TabControlBase
     private readonly ImportacionesAppService _app;
     private readonly AuthSessionService _session;
     private readonly AppSettings _settings;
+    private readonly IAppSettingsStore? _settingsStore;
 
     private readonly TabControl _tabs;
+    private bool _suppressSelection;
 
     // Tab 1: Usuarios
     private readonly DoubleBufferedDataGridView _gridUsuarios;
@@ -47,11 +49,12 @@ public sealed class SeguridadAuditoriaTab : TabControlBase
     private readonly Button _btnBuscarAudit;
     private readonly Button _btnExportAudit;
 
-    public SeguridadAuditoriaTab(ImportacionesAppService app, AuthSessionService session, AppSettings settings)
+    public SeguridadAuditoriaTab(ImportacionesAppService app, AuthSessionService session, AppSettings settings, IAppSettingsStore? settingsStore = null)
     {
         _app = app;
         _session = session;
         _settings = settings;
+        _settingsStore = settingsStore;
 
         _tabs = new TabControl { Dock = DockStyle.Fill, Font = AppTheme.FontBodyBold };
 
@@ -75,7 +78,7 @@ public sealed class SeguridadAuditoriaTab : TabControlBase
         _gridUsuarios.BringToFront();
 
         Panel uForm = AppTheme.CreateCard("CREDENCIALES Y ROL DE USUARIO"); uForm.Dock = DockStyle.Fill;
-        FlowLayoutPanel uf = new() { Dock = DockStyle.Fill, FlowDirection = FlowDirection.TopDown, WrapContents = false, Padding = new Padding(4, 10, 4, 4) };
+        FlowLayoutPanel uf = new() { Dock = DockStyle.Fill, FlowDirection = FlowDirection.TopDown, WrapContents = false, AutoScroll = true, Padding = new Padding(4, 10, 4, 4) };
         uf.Controls.Add(new Label { Text = "Nombre de Usuario :", Font = AppTheme.FontBodyBold, AutoSize = true });
         _txtUsername = AppTheme.CreateTextBox(300, "ej. jperez"); uf.Controls.Add(_txtUsername);
 
@@ -172,9 +175,25 @@ public sealed class SeguridadAuditoriaTab : TabControlBase
 
         FlowLayoutPanel aFilter = new() { Dock = DockStyle.Fill, AutoSize = true, WrapContents = true, Margin = new Padding(0, 0, 0, 6) };
         _chkUsarFechas = new CheckBox { Text = "Filtrar rango :", Font = AppTheme.FontSmallBold, AutoSize = true, Margin = new Padding(0, 7, 4, 0) };
-        _dtpDesde = new DateTimePicker { Format = DateTimePickerFormat.Short, Width = 110, Font = AppTheme.FontBody, Value = DateTime.Today.AddDays(-7) };
-        _dtpHasta = new DateTimePicker { Format = DateTimePickerFormat.Short, Width = 110, Font = AppTheme.FontBody, Value = DateTime.Today };
+        _dtpDesde = new DateTimePicker { Format = DateTimePickerFormat.Short, Width = 110, Font = AppTheme.FontBody, Value = DateTime.Today.AddDays(-7), Enabled = false };
+        _dtpHasta = new DateTimePicker { Format = DateTimePickerFormat.Short, Width = 110, Font = AppTheme.FontBody, Value = DateTime.Today, Enabled = false };
+        _chkUsarFechas.CheckedChanged += (_, _) =>
+        {
+            _dtpDesde.Enabled = _chkUsarFechas.Checked;
+            _dtpHasta.Enabled = _chkUsarFechas.Checked;
+            RunSafe(LoadAuditAsync);
+        };
+        _dtpDesde.ValueChanged += (_, _) => { if (_chkUsarFechas.Checked) RunSafe(LoadAuditAsync); };
+        _dtpHasta.ValueChanged += (_, _) => { if (_chkUsarFechas.Checked) RunSafe(LoadAuditAsync); };
         _txtFiltroAudit = AppTheme.CreateTextBox(210, "Usuario, acción, entidad o ID...");
+        _txtFiltroAudit.KeyDown += (_, e) =>
+        {
+            if (e.KeyCode == Keys.Enter)
+            {
+                e.SuppressKeyPress = true;
+                RunSafe(LoadAuditAsync, _btnBuscarAudit);
+            }
+        };
         _btnBuscarAudit = AppTheme.CreateButton("Consultar Bitácora", IconKind.Search, ButtonVariant.Primary, (_, _) => RunSafe(LoadAuditAsync, _btnBuscarAudit), "Consulta eventos de seguridad y operaciones registradas", ToolTipControl);
         _btnExportAudit = AppTheme.CreateButton("Exportar Auditoría Excel", IconKind.Excel, ButtonVariant.Secondary, (_, _) => RunSafe(ExportAuditExcelAsync, _btnExportAudit), "Exporta la bitácora filtrada a Excel (.xlsx)", ToolTipControl);
         aFilter.Controls.AddRange([_chkUsarFechas, _dtpDesde, _dtpHasta, _txtFiltroAudit, _btnBuscarAudit, _btnExportAudit]);
@@ -203,11 +222,11 @@ public sealed class SeguridadAuditoriaTab : TabControlBase
             this,
             () => "Usuarios del Sistema (RBAC)",
             () => $"Total: {_gridUsuarios.Rows.Count} cuentas",
-            onRefresh: () => RunSafe(LoadUsuariosAsync),
+            onRefresh: () => RunSafe(() => LoadUsuariosAsync()),
             crudAndExtraActions:
             [
                 new ContextMenuEntry("Nuevo Usuario", IconKind.Plus, ClearUserForm, () => _session.HasPermission(PermisoSistema.AdministrarSeguridad)),
-                new ContextMenuEntry("Guardar Usuario Actual", IconKind.Save, () => RunSafe(SaveUsuarioAsync), () => _session.HasPermission(PermisoSistema.AdministrarSeguridad))
+                new ContextMenuEntry("Guardar Usuario Actual", IconKind.Save, () => RunSafe(SaveUsuarioAsync, _btnGuardarUsuario), () => _session.HasPermission(PermisoSistema.AdministrarSeguridad))
             ]);
 
         ContextMenuHelper.AttachGridMenu(
@@ -215,7 +234,7 @@ public sealed class SeguridadAuditoriaTab : TabControlBase
             this,
             () => "Perfiles y Permisos RBAC",
             () => $"Total: {_gridPerfiles.Rows.Count} perfiles",
-            onRefresh: () => RunSafe(LoadPerfilesAsync),
+            onRefresh: () => RunSafe(() => LoadPerfilesAsync()),
             crudAndExtraActions:
             [
                 new ContextMenuEntry("Nuevo Perfil RBAC", IconKind.Plus, ClearPerfilForm, () => _session.HasPermission(PermisoSistema.AdministrarSeguridad)),
@@ -250,10 +269,20 @@ public sealed class SeguridadAuditoriaTab : TabControlBase
 
     public override void RefreshPermissions()
     {
+        bool canSec = _session.HasPermission(PermisoSistema.AdministrarSeguridad);
         EnsureAdminOrWarn(_session, PermisoSistema.AdministrarSeguridad, _btnNuevoUsuario, _btnGuardarUsuario, _btnNuevoPerfil, _btnGuardarPerfil, _btnBuscarAudit, _btnExportAudit);
+        _txtUsername.ReadOnly = !canSec || _selectedUserId > 0;
+        _txtFullName.ReadOnly = !canSec;
+        _cbPerfil.Enabled = canSec;
+        _txtPassword.ReadOnly = !canSec;
+        _chkActivo.Enabled = canSec;
+        _chkCambiarClave.Enabled = canSec;
+        _txtPerfilNombre.ReadOnly = !canSec;
+        _txtPerfilDesc.ReadOnly = !canSec;
+        _chkPermisos.Enabled = canSec;
     }
 
-    private async Task LoadPerfilesAsync()
+    private async Task LoadPerfilesAsync(int? selectId = null)
     {
         _perfiles = [.. await _app.GetPerfilesAsync()];
         DataGridViewRow[] rows = new DataGridViewRow[_perfiles.Count];
@@ -279,10 +308,34 @@ public sealed class SeguridadAuditoriaTab : TabControlBase
             _cbPerfil.EndUpdate();
         }
 
-        AppTheme.PopulateGridFast(_gridPerfiles, rows);
+        _suppressSelection = true;
+        try
+        {
+            AppTheme.PopulateGridFast(_gridPerfiles, rows);
+            int targetId = selectId ?? _selectedPerfilId;
+            if (targetId > 0)
+            {
+                foreach (DataGridViewRow r in _gridPerfiles.Rows)
+                {
+                    if (r.Tag is PerfilRol p && p.Id == targetId)
+                    {
+                        _gridPerfiles.ClearSelection();
+                        r.Selected = true;
+                        _gridPerfiles.CurrentCell = r.Cells[0];
+                        break;
+                    }
+                }
+            }
+        }
+        finally
+        {
+            _suppressSelection = false;
+        }
+
+        OnPerfilSelected();
     }
 
-    private async Task LoadUsuariosAsync()
+    private async Task LoadUsuariosAsync(int? selectId = null)
     {
         IReadOnlyList<Usuario> users = await _app.GetUsuariosAsync();
         DataGridViewRow[] rows = new DataGridViewRow[users.Count];
@@ -300,13 +353,37 @@ public sealed class SeguridadAuditoriaTab : TabControlBase
                 string.IsNullOrWhiteSpace(u.UltimoAccesoUtc) ? "—" : u.UltimoAccesoUtc);
         }
 
-        AppTheme.PopulateGridFast(_gridUsuarios, rows);
+        _suppressSelection = true;
+        try
+        {
+            AppTheme.PopulateGridFast(_gridUsuarios, rows);
+            int targetId = selectId ?? _selectedUserId;
+            if (targetId > 0)
+            {
+                foreach (DataGridViewRow r in _gridUsuarios.Rows)
+                {
+                    if (r.Tag is Usuario u && u.Id == targetId)
+                    {
+                        _gridUsuarios.ClearSelection();
+                        r.Selected = true;
+                        _gridUsuarios.CurrentCell = r.Cells[0];
+                        break;
+                    }
+                }
+            }
+        }
+        finally
+        {
+            _suppressSelection = false;
+        }
+
+        OnUsuarioSelected();
     }
 
     private void ClearUserForm()
     {
         _selectedUserId = 0;
-        _txtUsername.ReadOnly = false;
+        _txtUsername.ReadOnly = !_session.HasPermission(PermisoSistema.AdministrarSeguridad);
         _txtUsername.Clear();
         _txtFullName.Clear();
         _txtPassword.Clear();
@@ -317,6 +394,7 @@ public sealed class SeguridadAuditoriaTab : TabControlBase
 
     private void OnUsuarioSelected()
     {
+        if (_suppressSelection) return;
         if (_gridUsuarios.SelectedRows.Count == 0 || _gridUsuarios.SelectedRows[0].Tag is not Usuario u)
         {
             return;
@@ -348,22 +426,22 @@ public sealed class SeguridadAuditoriaTab : TabControlBase
             throw new ArgumentException("Seleccione un perfil RBAC.");
         }
 
-        Usuario saved = await _app.SaveUsuarioAsync(
-            new Usuario
-            {
-                Id = _selectedUserId,
-                NombreUsuario = _txtUsername.Text.Trim(),
-                NombreCompleto = _txtFullName.Text.Trim(),
-                PerfilId = perfil.Id,
-                Activo = _chkActivo.Checked,
-                DebeCambiarClave = _chkCambiarClave.Checked
-            },
-            string.IsNullOrWhiteSpace(_txtPassword.Text) ? null : _txtPassword.Text);
+        Usuario req = new()
+        {
+            Id = _selectedUserId,
+            NombreUsuario = _txtUsername.Text.Trim(),
+            NombreCompleto = _txtFullName.Text.Trim(),
+            PerfilId = perfil.Id,
+            Activo = _chkActivo.Checked,
+            DebeCambiarClave = _chkCambiarClave.Checked
+        };
+        string? pwd = string.IsNullOrWhiteSpace(_txtPassword.Text) ? null : _txtPassword.Text;
 
+        Usuario saved = await Task.Run(() => _app.SaveUsuarioAsync(req, pwd));
         _selectedUserId = saved.Id;
         _txtPassword.Clear();
         SetStatus($"Usuario '{saved.NombreUsuario}' guardado correctamente.");
-        await LoadUsuariosAsync();
+        await LoadUsuariosAsync(saved.Id);
     }
 
     private void ClearPerfilForm()
@@ -380,6 +458,7 @@ public sealed class SeguridadAuditoriaTab : TabControlBase
 
     private void OnPerfilSelected()
     {
+        if (_suppressSelection) return;
         if (_gridPerfiles.SelectedRows.Count == 0 || _gridPerfiles.SelectedRows[0].Tag is not PerfilRol p)
         {
             return;
@@ -419,16 +498,25 @@ public sealed class SeguridadAuditoriaTab : TabControlBase
         });
 
         _selectedPerfilId = saved.Id;
-        SetStatus($"Perfil '{saved.Nombre}' guardado ({saved.Permisos.Count} permisos).");
-        await LoadPerfilesAsync();
+        SetStatus(saved.Id == _session.CurrentUser?.PerfilId
+            ? $"Perfil '{saved.Nombre}' actualizado ({saved.Permisos.Count} permisos). Reinicie sesión para aplicar en su sesión actual."
+            : $"Perfil '{saved.Nombre}' guardado ({saved.Permisos.Count} permisos).");
+        await LoadPerfilesAsync(saved.Id);
     }
 
     private async Task LoadAuditAsync()
     {
+        if (_chkUsarFechas.Checked && _dtpDesde.Value.Date > _dtpHasta.Value.Date)
+        {
+            MessageBox.Show(this, "La fecha inicial no puede ser posterior a la fecha final.", "Rango de Fechas Inválido", MessageBoxButtons.OK, MessageBoxIcon.Information);
+            return;
+        }
+
         DateTime? desde = _chkUsarFechas.Checked ? _dtpDesde.Value.Date.ToUniversalTime() : null;
         DateTime? hasta = _chkUsarFechas.Checked ? _dtpHasta.Value.Date.AddDays(1).AddSeconds(-1).ToUniversalTime() : null;
+        string filtro = _txtFiltroAudit.Text;
 
-        IReadOnlyList<AuditEntry> rows = await _app.GetAuditLogsAsync(desde, hasta, _txtFiltroAudit.Text, 500);
+        IReadOnlyList<AuditEntry> rows = await Task.Run(() => _app.GetAuditLogsAsync(desde, hasta, filtro, 500));
         DataGridViewRow[] gridRows = new DataGridViewRow[rows.Count];
         for (int i = 0; i < rows.Count; i++)
         {
@@ -442,21 +530,22 @@ public sealed class SeguridadAuditoriaTab : TabControlBase
 
     private async Task ExportAuditExcelAsync()
     {
-        using SaveFileDialog sfd = new()
+        if (_chkUsarFechas.Checked && _dtpDesde.Value.Date > _dtpHasta.Value.Date)
         {
-            Filter = "Libro de Excel (*.xlsx)|*.xlsx",
-            InitialDirectory = Directory.Exists(_settings.CarpetaExportacion) ? _settings.CarpetaExportacion : Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments),
-            FileName = $"Auditoria_Seguridad_{DateTime.Today:yyyyMMdd}.xlsx"
-        };
-        if (sfd.ShowDialog(this) != DialogResult.OK)
-        {
+            MessageBox.Show(this, "La fecha inicial no puede ser posterior a la fecha final.", "Rango de Fechas Inválido", MessageBoxButtons.OK, MessageBoxIcon.Information);
             return;
         }
 
         DateTime? desde = _chkUsarFechas.Checked ? _dtpDesde.Value.Date.ToUniversalTime() : null;
         DateTime? hasta = _chkUsarFechas.Checked ? _dtpHasta.Value.Date.AddDays(1).AddSeconds(-1).ToUniversalTime() : null;
-        string path = await _app.ExportAuditoriaAsync(sfd.FileName, desde, hasta, _txtFiltroAudit.Text);
-        SetStatus($"Auditoría exportada: {path}");
-        MessageBox.Show(this, $"Bitácora exportada en:\n{path}", "Exportación Completa", MessageBoxButtons.OK, MessageBoxIcon.Information);
+        string filtro = _txtFiltroAudit.Text;
+
+        await RunExportDialogAsync(
+            "Libro de Excel (*.xlsx)|*.xlsx",
+            "xlsx",
+            $"Auditoria_Seguridad_{DateTime.Today:yyyyMMdd}",
+            _settings,
+            _settingsStore,
+            filePath => Task.Run(() => _app.ExportAuditoriaAsync(filePath, desde, hasta, filtro)));
     }
 }

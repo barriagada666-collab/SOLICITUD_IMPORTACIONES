@@ -9,15 +9,17 @@ namespace SolicitudImportaciones.Desktop.Forms;
 public sealed class AboutDialog : Form
 {
     private readonly ToolTip _tip = new();
+    private readonly Font _titleFont = new("Segoe UI", 14F, FontStyle.Bold);
 
     public AboutDialog(IAppSettingsStore settingsStore, AppSettings settings, string walMode)
     {
         Text = "Acerca de Solicitud de Importaciones";
+        AutoScaleMode = AutoScaleMode.Dpi;
         FormBorderStyle = FormBorderStyle.FixedDialog;
         MaximizeBox = false;
         MinimizeBox = false;
         StartPosition = FormStartPosition.CenterParent;
-        Size = new Size(500, 350);
+        Size = new Size(560, 380);
         BackColor = AppTheme.CanvasLight;
         Icon = AppTheme.LoadAppIcon();
 
@@ -34,7 +36,7 @@ public sealed class AboutDialog : Form
         Label title = new()
         {
             Text = $"Solicitud de Importaciones v{ver}",
-            Font = new Font("Segoe UI", 14F, FontStyle.Bold),
+            Font = _titleFont,
             ForeColor = Color.White,
             Location = new Point(96, 20),
             AutoSize = true
@@ -52,7 +54,7 @@ public sealed class AboutDialog : Form
         Label info = new()
         {
             Location = new Point(20, 118),
-            Size = new Size(444, 140),
+            Size = new Size(504, 160),
             Font = AppTheme.FontBody,
             Text =
                 $"Plataforma: Microsoft .NET 11 (Windows x64 Zero-Dependencias){Environment.NewLine}" +
@@ -64,7 +66,7 @@ public sealed class AboutDialog : Form
         };
 
         Button btnClose = AppTheme.CreateButton("Cerrar", IconKind.Close, ButtonVariant.Primary, (_, _) => Close(), "Cerrar ventana", _tip);
-        btnClose.Location = new Point(366, 266);
+        btnClose.Location = new Point(416, 290);
 
         Controls.AddRange([top, info, btnClose]);
         AcceptButton = btnClose;
@@ -87,7 +89,12 @@ public sealed class AboutDialog : Form
 
     protected override void Dispose(bool disposing)
     {
-        if (disposing) _tip.Dispose();
+        if (disposing)
+        {
+            _titleFont.Dispose();
+            _tip.Dispose();
+        }
+
         base.Dispose(disposing);
     }
 }

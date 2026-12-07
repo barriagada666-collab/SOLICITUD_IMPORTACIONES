@@ -8,12 +8,3 @@ public sealed class DoubleBufferedDataGridView : DataGridView
         DoubleBuffered = true;
     }
 }
-
-/// <summary>Panel con doble búfer para tarjetas y layouts responsivos.</summary>
-public sealed class DoubleBufferedPanel : Panel
-{
-    public DoubleBufferedPanel()
-    {
-        DoubleBuffered = true;
-    }
-}

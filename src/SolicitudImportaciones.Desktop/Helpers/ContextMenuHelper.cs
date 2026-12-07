@@ -96,8 +96,8 @@ public static class ContextMenuHelper
         }
 
         menu.Items.Add(new ToolStripSeparator());
-        ToolStripMenuItem miCopyCell = CreateItem("Copiar Valor de Celda", IconKind.Copy, () => CopyCurrentCell(grid));
-        ToolStripMenuItem miCopyRow = CreateItem("Copiar Fila Completa", IconKind.Copy, () => CopyCurrentRow(grid));
+        ToolStripMenuItem miCopyCell = CreateItem("Copiar Valor de Celda", IconKind.Copy, () => CopyCurrentCell(grid, owner));
+        ToolStripMenuItem miCopyRow = CreateItem("Copiar Fila Completa", IconKind.Copy, () => CopyCurrentRow(grid, owner));
         menu.Items.Add(miCopyCell);
         menu.Items.Add(miCopyRow);
         dynamicItems.Add((miCopyCell, () => grid.CurrentCell?.Value is not null));
@@ -247,18 +247,15 @@ public static class ContextMenuHelper
         return -1;
     }
 
-    private static void CopyCurrentCell(DataGridView grid)
+    private static void CopyCurrentCell(DataGridView grid, Control owner)
     {
         if (grid.CurrentCell is null) return;
         object? v = grid.CurrentCell.FormattedValue ?? grid.CurrentCell.Value;
         string s = Convert.ToString(v, CultureInfo.CurrentCulture) ?? string.Empty;
-        if (!string.IsNullOrEmpty(s))
-        {
-            Clipboard.SetText(s);
-        }
+        AppTheme.CopyTextToClipboard(s, owner);
     }
 
-    private static void CopyCurrentRow(DataGridView grid)
+    private static void CopyCurrentRow(DataGridView grid, Control owner)
     {
         if (grid.CurrentRow is null || grid.CurrentRow.IsNewRow) return;
         StringBuilder sb = new();
@@ -270,9 +267,6 @@ public static class ContextMenuHelper
             sb.Append(Convert.ToString(v, CultureInfo.CurrentCulture));
         }
 
-        if (sb.Length > 0)
-        {
-            Clipboard.SetText(sb.ToString());
-        }
+        AppTheme.CopyTextToClipboard(sb.ToString(), owner);
     }
 }

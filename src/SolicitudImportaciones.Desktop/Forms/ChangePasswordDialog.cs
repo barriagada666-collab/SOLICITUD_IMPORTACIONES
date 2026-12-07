@@ -1,6 +1,7 @@
 using SolicitudImportaciones.Application.Services;
 using SolicitudImportaciones.Desktop.Helpers;
 using SolicitudImportaciones.Desktop.Theme;
+using SolicitudImportaciones.Infrastructure.Diagnostics;
 
 namespace SolicitudImportaciones.Desktop.Forms;
 
@@ -20,11 +21,12 @@ public sealed class ChangePasswordDialog : Form
     {
         _session = session;
         Text = forced ? "Cambio Obligatorio de Contraseña" : "Cambiar Contraseña";
+        AutoScaleMode = AutoScaleMode.Dpi;
         FormBorderStyle = FormBorderStyle.FixedDialog;
         MaximizeBox = false;
         MinimizeBox = false;
         StartPosition = FormStartPosition.CenterParent;
-        Size = new Size(420, 300);
+        Size = new Size(456, 336);
         BackColor = AppTheme.CanvasLight;
         Icon = AppTheme.LoadAppIcon();
 
@@ -36,26 +38,32 @@ public sealed class ChangePasswordDialog : Form
             Font = AppTheme.FontSmall,
             ForeColor = AppTheme.SidebarDark,
             Location = new Point(20, 14),
-            Size = new Size(364, 34)
+            Size = new Size(400, 34)
         };
 
         Label l1 = new() { Text = "Contraseña Actual :", Font = AppTheme.FontBodyBold, Location = new Point(20, 56), AutoSize = true };
-        _txtActual = AppTheme.CreateTextBox(364); _txtActual.Location = new Point(20, 78); _txtActual.UseSystemPasswordChar = true;
+        _txtActual = AppTheme.CreateTextBox(400); _txtActual.Location = new Point(20, 78); _txtActual.UseSystemPasswordChar = true;
 
         Label l2 = new() { Text = "Nueva Contraseña :", Font = AppTheme.FontBodyBold, Location = new Point(20, 110), AutoSize = true };
-        _txtNueva = AppTheme.CreateTextBox(364); _txtNueva.Location = new Point(20, 132); _txtNueva.UseSystemPasswordChar = true;
+        _txtNueva = AppTheme.CreateTextBox(400); _txtNueva.Location = new Point(20, 132); _txtNueva.UseSystemPasswordChar = true;
 
         Label l3 = new() { Text = "Confirmar Nueva Contraseña :", Font = AppTheme.FontBodyBold, Location = new Point(20, 164), AutoSize = true };
-        _txtConfirm = AppTheme.CreateTextBox(364); _txtConfirm.Location = new Point(20, 186); _txtConfirm.UseSystemPasswordChar = true;
+        _txtConfirm = AppTheme.CreateTextBox(400); _txtConfirm.Location = new Point(20, 186); _txtConfirm.UseSystemPasswordChar = true;
 
-        _lblError = new Label { Font = AppTheme.FontSmallBold, ForeColor = AppTheme.AccentRed, Location = new Point(20, 214), Size = new Size(210, 32) };
+        _lblError = new Label { Font = AppTheme.FontSmallBold, ForeColor = AppTheme.AccentRed, Location = new Point(20, 214), Size = new Size(400, 34) };
 
+        FlowLayoutPanel bar = new()
+        {
+            Location = new Point(20, 252),
+            Size = new Size(400, 42),
+            FlowDirection = FlowDirection.RightToLeft,
+            WrapContents = false
+        };
         _btnSave = AppTheme.CreateButton("Guardar", IconKind.Save, ButtonVariant.Success, OnSaveClick, "Actualizar contraseña", _tip);
-        _btnSave.Location = new Point(292, 214);
         _btnCancel = AppTheme.CreateButton("Cancelar", IconKind.Close, ButtonVariant.Secondary, (_, _) => { DialogResult = DialogResult.Cancel; Close(); }, "Cancelar", _tip);
-        _btnCancel.Location = new Point(196, 214);
+        bar.Controls.AddRange([_btnSave, _btnCancel]);
 
-        Controls.AddRange([lblInfo, l1, _txtActual, l2, _txtNueva, l3, _txtConfirm, _lblError, _btnCancel, _btnSave]);
+        Controls.AddRange([lblInfo, l1, _txtActual, l2, _txtNueva, l3, _txtConfirm, _lblError, bar]);
         AcceptButton = _btnSave;
         CancelButton = _btnCancel;
 
@@ -86,13 +94,17 @@ public sealed class ChangePasswordDialog : Form
         _lblError.Text = string.Empty;
         try
         {
-            await _session.ChangeOwnPasswordAsync(_txtActual.Text, _txtNueva.Text, _txtConfirm.Text);
+            string actual = _txtActual.Text;
+            string nueva = _txtNueva.Text;
+            string confirm = _txtConfirm.Text;
+            await Task.Run(() => _session.ChangeOwnPasswordAsync(actual, nueva, confirm));
             MessageBox.Show(this, "Contraseña actualizada correctamente.", "Seguridad", MessageBoxButtons.OK, MessageBoxIcon.Information);
             DialogResult = DialogResult.OK;
             Close();
         }
         catch (Exception ex)
         {
+            AppLogger.Warn($"Error al cambiar contraseña de '{_session.CurrentUsername}': {ex.Message}");
             _lblError.Text = ex.Message;
         }
         finally

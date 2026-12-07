@@ -2,6 +2,7 @@ using SolicitudImportaciones.Application.Interfaces;
 using SolicitudImportaciones.Application.Services;
 using SolicitudImportaciones.Desktop.Helpers;
 using SolicitudImportaciones.Desktop.Theme;
+using SolicitudImportaciones.Infrastructure.Diagnostics;
 
 namespace SolicitudImportaciones.Desktop.Forms;
 
@@ -34,11 +35,12 @@ public sealed class ConfiguracionDbDialog : Form
         _onDatabasePathChanged = onDatabasePathChanged;
 
         Text = "Configuración de Base de Datos (SQLite WAL v3)";
+        AutoScaleMode = AutoScaleMode.Dpi;
         FormBorderStyle = FormBorderStyle.FixedDialog;
         MaximizeBox = false;
         MinimizeBox = false;
         StartPosition = FormStartPosition.CenterParent;
-        Size = new Size(640, 400);
+        Size = new Size(710, 440);
         BackColor = AppTheme.CanvasLight;
         Icon = AppTheme.LoadAppIcon();
 
@@ -59,17 +61,17 @@ public sealed class ConfiguracionDbDialog : Form
             AutoSize = true
         };
 
-        _txtDbPath = AppTheme.CreateTextBox(486, @"C:\...\solicitud_importaciones.db");
+        _txtDbPath = AppTheme.CreateTextBox(528, @"C:\...\solicitud_importaciones.db");
         _txtDbPath.Location = new Point(18, 70);
         _txtDbPath.Text = _settings.DatabasePath;
 
-        _btnBrowse = AppTheme.CreateButton("Examinar", IconKind.Folder, ButtonVariant.Secondary, OnBrowseClick, "Seleccionar o crear archivo SQLite (.db)", _tip, width: 102, height: 29);
-        _btnBrowse.Location = new Point(512, 68);
+        _btnBrowse = AppTheme.CreateButton("Examinar", IconKind.Folder, ButtonVariant.Secondary, OnBrowseClick, "Seleccionar o crear archivo SQLite (.db)", _tip, height: 29);
+        _btnBrowse.Location = new Point(556, 68);
 
         _txtLog = new TextBox
         {
             Location = new Point(18, 112),
-            Size = new Size(596, 178),
+            Size = new Size(658, 206),
             Multiline = true,
             ReadOnly = true,
             ScrollBars = ScrollBars.Vertical,
@@ -80,8 +82,8 @@ public sealed class ConfiguracionDbDialog : Form
 
         FlowLayoutPanel bar = new()
         {
-            Location = new Point(18, 304),
-            Size = new Size(596, 44),
+            Location = new Point(18, 334),
+            Size = new Size(658, 46),
             FlowDirection = FlowDirection.RightToLeft,
             WrapContents = false
         };
@@ -131,16 +133,23 @@ public sealed class ConfiguracionDbDialog : Form
 
     private void OnTestClick(object? sender, EventArgs e)
     {
-        DatabaseProbeResult res = SettingsDiagnosticsService.ValidateSqliteTargetPath(_txtDbPath.Text);
+        _ = AppTheme.RunDialogSafeAsync(this, nameof(ConfiguracionDbDialog), TestRouteAsync, _btnTest, _btnSave, _btnBrowse);
+    }
+
+    private async Task TestRouteAsync()
+    {
+        string rawPath = _txtDbPath.Text;
+        _txtLog.Text = "Verificando conectividad y permisos en ruta SQLite...";
+        DatabaseProbeResult res = await Task.Run(() => SettingsDiagnosticsService.ValidateSqliteTargetPath(rawPath));
         List<string> lines = [res.Summary];
         lines.AddRange(res.Checks.Select(c => $"[OK] {c}"));
         lines.AddRange(res.Errors.Select(err => $"[ERROR] {err}"));
 
-        if (res.Ok && _appService is not null && string.Equals(Path.GetFullPath(_txtDbPath.Text), Path.GetFullPath(_settings.DatabasePath), StringComparison.OrdinalIgnoreCase))
+        if (res.Ok && _appService is not null && string.Equals(Path.GetFullPath(rawPath.Trim()), Path.GetFullPath(_settings.DatabasePath), StringComparison.OrdinalIgnoreCase))
         {
-            _ = AppendLiveWalDiagnosticsAsync(lines);
+            await AppendLiveWalDiagnosticsAsync(lines);
         }
-        else
+        else if (!IsDisposed)
         {
             _txtLog.Text = string.Join(Environment.NewLine, lines);
         }
@@ -158,6 +167,7 @@ public sealed class ConfiguracionDbDialog : Form
         }
         catch (Exception ex)
         {
+            AppLogger.Error("Error en diagnóstico SQLite activo", ex);
             lines.Add($"[ERROR] Diagnóstico activo: {ex.Message}");
         }
 
@@ -178,7 +188,7 @@ public sealed class ConfiguracionDbDialog : Form
         };
         if (sfd.ShowDialog(this) == DialogResult.OK)
         {
-            _ = ExecuteBackupAsync(sfd.FileName);
+            _ = AppTheme.RunDialogSafeAsync(this, nameof(ConfiguracionDbDialog), () => ExecuteBackupAsync(sfd.FileName), _btnBackup, _btnSave, _btnTest);
         }
     }
 
@@ -187,37 +197,44 @@ public sealed class ConfiguracionDbDialog : Form
         if (_appService is null) return;
         try
         {
-            await _appService.BackupDatabaseAsync(dest);
+            _txtLog.Text = $"Generando respaldo consistente en {dest}...";
+            await Task.Run(() => _appService.BackupDatabaseAsync(dest));
             _txtLog.Text = $"Respaldo generado correctamente en:{Environment.NewLine}{dest}";
         }
         catch (Exception ex)
         {
+            AppLogger.Error($"Error al respaldar SQLite en '{dest}'", ex);
             _txtLog.Text = $"Error al respaldar: {ex.Message}";
         }
     }
 
     private void OnSaveClick(object? sender, EventArgs e)
     {
-        DatabaseProbeResult res = SettingsDiagnosticsService.ValidateSqliteTargetPath(_txtDbPath.Text);
+        _ = AppTheme.RunDialogSafeAsync(this, nameof(ConfiguracionDbDialog), () => ExecuteSaveAsync(_txtDbPath.Text), _btnSave, _btnTest, _btnBrowse);
+    }
+
+    private async Task ExecuteSaveAsync(string rawPath)
+    {
+        _txtLog.Text = "Validando ruta de base de datos...";
+        DatabaseProbeResult res = await Task.Run(() => SettingsDiagnosticsService.ValidateSqliteTargetPath(rawPath));
         if (!res.Ok)
         {
             _txtLog.Text = string.Join(Environment.NewLine, res.Errors);
             return;
         }
 
-        _ = ExecuteSaveAsync(Path.GetFullPath(_txtDbPath.Text.Trim()));
-    }
-
-    private async Task ExecuteSaveAsync(string newPath)
-    {
-        _btnSave.Enabled = false;
+        string newPath = Path.GetFullPath(rawPath.Trim());
+        string prevPath = _settings.DatabasePath;
         try
         {
-            _settings.DatabasePath = newPath;
-            _settingsStore.Save(_settings);
             if (_onDatabasePathChanged is not null)
             {
                 await _onDatabasePathChanged(newPath);
+            }
+            else
+            {
+                _settings.DatabasePath = newPath;
+                await Task.Run(() => _settingsStore.Save(_settings));
             }
 
             DialogResult = DialogResult.OK;
@@ -225,11 +242,9 @@ public sealed class ConfiguracionDbDialog : Form
         }
         catch (Exception ex)
         {
+            _settings.DatabasePath = prevPath;
+            AppLogger.Error($"Error al guardar configuración SQLite '{newPath}'", ex);
             _txtLog.Text = $"Error al guardar configuración: {ex.Message}";
-        }
-        finally
-        {
-            if (!IsDisposed) _btnSave.Enabled = true;
         }
     }
 

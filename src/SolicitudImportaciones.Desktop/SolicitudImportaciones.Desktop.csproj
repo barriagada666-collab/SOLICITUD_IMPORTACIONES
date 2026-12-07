@@ -23,15 +23,10 @@
   <ItemGroup>
     <EmbeddedResource Include="..\..\installer\assets\app_icon.ico" LogicalName="SolicitudImportaciones.Desktop.Assets.app_icon.ico" />
     <EmbeddedResource Include="..\..\installer\assets\app_logo.png" LogicalName="SolicitudImportaciones.Desktop.Assets.app_logo.png" />
-    <EmbeddedResource Include="..\..\installer\assets\cambiaso_emblem.png" LogicalName="SolicitudImportaciones.Desktop.Assets.cambiaso_emblem.png" />
     <EmbeddedResource Include="..\..\installer\assets\cambiaso_wordmark.png" LogicalName="SolicitudImportaciones.Desktop.Assets.cambiaso_wordmark.png" />
     <Content Include="..\..\installer\assets\app_icon.ico" Link="app_icon.ico">
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
     </Content>
-  </ItemGroup>
-
-  <ItemGroup>
-    <PackageReference Include="Microsoft.Extensions.DependencyInjection" Version="11.0.0" />
   </ItemGroup>
 
 </Project>

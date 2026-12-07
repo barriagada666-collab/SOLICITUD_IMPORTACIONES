@@ -8,7 +8,7 @@ La solución **Solicitud de Importaciones** (`SolicitudImportaciones.sln`) adopt
 flowchart TB
     UI["SolicitudImportaciones.Desktop<br/>WinForms PerMonitorV2 · 9 Módulos · ContextMenu CRUD · DirectPrint"]
     APP["SolicitudImportaciones.Application<br/>Casos de Uso · RBAC · PBKDF2-SHA256 · Contratos"]
-    INF["SolicitudImportaciones.Infrastructure<br/>SQLite WAL v3 · OLE DB 32-bit · SAP DPAPI · ExcelDataReader · ClosedXML · iTextSharp"]
+    INF["SolicitudImportaciones.Infrastructure<br/>SQLite WAL v4 · OLE DB 32-bit · SAP DPAPI · ExcelDataReader · ClosedXML · iTextSharp"]
     DOM["SolicitudImportaciones.Domain<br/>Entidades · Enums · Reglas Financieras · Normalización Legacy"]
 
     UI --> APP
@@ -24,15 +24,15 @@ flowchart TB
 | :--- | :--- | :--- |
 | `SolicitudImportaciones.Domain` | `net11.0` | Entidades (`RepuestoItem`, `PedidoImportacion`, `SapConnectionSettings`, `Cotizacion`, `Usuario`, `PerfilRol`), `ImportacionCalculator`, `DomainNormalizer`. Cero dependencias externas. |
 | `SolicitudImportaciones.Application` | `net11.0` | `ImportacionesAppService`, `AuthSessionService`, `PasswordSecurity`, `DefaultRoleProfiles`, `SettingsDiagnosticsService`, interfaces (`ISapConnectorService`, repositorios y exportadores). |
-| `SolicitudImportaciones.Infrastructure` | `net11.0` | `SqliteImportacionesRepository` (WAL v3 optimizado), `MdbMigrationService`, `SapStockExcelReader`, `SapGuiConnectorService` (TCP/SAP GUI/DPAPI), `ClosedXmlExportService` (Excel + PDF), `AppSettingsStore`, `AppLogger`. |
+| `SolicitudImportaciones.Infrastructure` | `net11.0` | `SqliteImportacionesRepository` (WAL v4 optimizado), `MdbMigrationService`, `SapStockExcelReader` (Excel/CSV RFC-4180), `SapGuiConnectorService` (TCP/SAP GUI/DPAPI), `ClosedXmlExportService`, `PdfExportService`, `AppSettingsStore`, `AppLogger`. |
 | `SolicitudImportaciones.Desktop` | `net11.0-windows` | Shell MDI moderno (`MainForm`), `INavigationBridge`, `ContextMenuHelper` (clic derecho global), `IconFactory`, `DirectPrintService`, 9 `TabControlBase` y 13 diálogos modales especializados (incl. `EntityPreviewDialog`). |
 | `SolicitudImportaciones.Tests` | `net11.0-windows` | Pruebas Unitarias, Integración, Funcionales, Estrés/Benchmark WAL, Auditoría UI (WinForms STA + Menús Contextuales + GDI+ Print) y RBAC. |
 
 ---
 
-## 2. Esquema SQLite WAL v3 y Optimización
+## 2. Esquema SQLite WAL v4 y Optimización
 
-- **Configuración WAL aplicada en cada conexión:**
+- **Configuración WAL aplicada en cada conexión (`SqliteCacheMode.Private`):**
   ```sql
   PRAGMA journal_mode = WAL;
   PRAGMA synchronous = NORMAL;
@@ -41,7 +41,7 @@ flowchart TB
   PRAGMA cache_size = -32000;
   PRAGMA temp_store = MEMORY;
   ```
-- **Índices y rendimiento:** Índices `COLLATE NOCASE` sobre `cod_sap`, `cod_proveedor`, `descripcion` e índices compuestos sobre `pedidos`, `detalle_pedido`, `item_recibidos` y `grupos_item`.
+- **Migración no destructiva v4:** PK compuesta `(id_cotizacion, posicion)` en `detalle_cotizacion` + índice en `id_item`, índice `COLLATE NOCASE` para `item`, `detalle_pedido`, `pedidos`, `item_recibidos`, `grupos_item` y `pedido_proforma`, e inserciones `ON CONFLICT DO UPDATE` sin cascadas destructivas.
 - **Respaldo en línea sin cierre:** `SqliteConnection.BackupDatabase(...)` disponible en el diálogo **Configuración de Base de Datos**.
 - **Detección automática de entorno (`AppSettingsStore`):**
   - Si existe `portable.flag` junto a `SolicitudImportaciones.exe`, almacena configuración (`Config\appsettings.json`), base (`Data\solicitud_importaciones.db`) y bitácoras (`Logs\`) de forma autónoma junto al ejecutable.

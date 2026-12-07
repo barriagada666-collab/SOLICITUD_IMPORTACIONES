@@ -2,6 +2,7 @@ using System.ComponentModel;
 using System.Drawing.Printing;
 using System.Reflection;
 using SolicitudImportaciones.Application.Services;
+using SolicitudImportaciones.Desktop.Controls;
 using SolicitudImportaciones.Desktop.Forms;
 using SolicitudImportaciones.Desktop.Printing;
 using SolicitudImportaciones.Domain.Entities;
@@ -129,20 +130,14 @@ public sealed class DesktopUiAuditTests
             Assert.NotNull(fullOrder);
             using (PrintDocument pedDoc = DirectPrintService.CreatePedidoPrintDocument(fullOrder, new PlantaConfiguracion { Planta = PlantaCodigo.PE }))
             {
-                PreviewPrintController controller = new();
-                pedDoc.PrintController = controller;
-                pedDoc.Print();
-                PreviewPageInfo[] pages = controller.GetPreviewPageInfo();
+                PreviewPageInfo[] pages = RenderPrintPreviewPages(pedDoc);
                 Assert.NotEmpty(pages);
                 Assert.NotNull(pages[0].Image);
             }
 
             using (PrintDocument repDoc = DirectPrintService.CreateInformePrintDocument([fullOrder], "Filtro Test PE"))
             {
-                PreviewPrintController controller = new();
-                repDoc.PrintController = controller;
-                repDoc.Print();
-                PreviewPageInfo[] pages = controller.GetPreviewPageInfo();
+                PreviewPageInfo[] pages = RenderPrintPreviewPages(repDoc);
                 Assert.NotEmpty(pages);
                 Assert.NotNull(pages[0].Image);
             }
@@ -156,28 +151,19 @@ public sealed class DesktopUiAuditTests
             };
             using (PrintDocument cotDoc = DirectPrintService.CreateCotizacionPrintDocument(cotSample))
             {
-                PreviewPrintController controller = new();
-                cotDoc.PrintController = controller;
-                cotDoc.Print();
-                Assert.NotEmpty(controller.GetPreviewPageInfo());
+                Assert.NotEmpty(RenderPrintPreviewPages(cotDoc));
             }
 
             DataGridView? anyGrid = CollectGrids(main.Modules[2]).FirstOrDefault();
             Assert.NotNull(anyGrid);
             using (PrintDocument gridDoc = DirectPrintService.CreateGridPrintDocument(anyGrid, "Grilla Auditada", "Prueba GDI+"))
             {
-                PreviewPrintController controller = new();
-                gridDoc.PrintController = controller;
-                gridDoc.Print();
-                Assert.NotEmpty(controller.GetPreviewPageInfo());
+                Assert.NotEmpty(RenderPrintPreviewPages(gridDoc));
             }
 
             using (PrintDocument fichaDoc = DirectPrintService.CreateFichaPrintDocument("Ficha Auditada", "Prueba Ficha", [("N° Pedido", "PE-9001"), ("Proveedor", "PROVEEDOR UI")]))
             {
-                PreviewPrintController controller = new();
-                fichaDoc.PrintController = controller;
-                fichaDoc.Print();
-                Assert.NotEmpty(controller.GetPreviewPageInfo());
+                Assert.NotEmpty(RenderPrintPreviewPages(fichaDoc));
             }
 
             main.Close();
@@ -419,5 +405,246 @@ public sealed class DesktopUiAuditTests
         }
 
         return list;
+    }
+
+    [Fact]
+    public async Task DialogosLayoutNoSolapanControlesHeterogeneosYUsanAutoScaleDpi()
+    {
+        using TestAppContext ctx = await TestAppContext.CreateAsync();
+        RepuestoItem item = await ctx.App.SaveItemAsync(new RepuestoItem
+        {
+            CodSap = "10099989",
+            CodProveedor = "UI-LAYOUT-01",
+            Descripcion = "REPUESTO LAYOUT DPI",
+            Prioridad = 1
+        });
+
+        await TestAppContext.RunOnStaAsync(() =>
+        {
+            Form[] dialogs =
+            [
+                new SplashForm(),
+                new LoginDialog(ctx.Session, ctx.SettingsStore, ctx.Settings, _ => Task.CompletedTask),
+                new ConfiguracionDbDialog(ctx.SettingsStore, ctx.Settings, ctx.App),
+                new SapConexionDialog(ctx.SettingsStore, ctx.Settings, ctx.SapConnector),
+                new ChangePasswordDialog(ctx.Session, forced: false),
+                new AboutDialog(ctx.SettingsStore, ctx.Settings, "wal"),
+                new ItemEditorDialog(ctx.App, item),
+                new ItemDestinosDialog(ctx.App, item.IdItem, item.CodSap, item.Descripcion, ctx.Session),
+                new ItemCostosDialog(ctx.App, item.IdItem, item.CodSap, item.Descripcion, MonedaCodigo.EURO, ctx.Session),
+                new ItemPendientesDialog(ctx.App, item.IdItem, item.CodSap, item.Descripcion),
+                new RecepcionIngresoDialog(ctx.App, "PE-9001", "4500001", item.IdItem, item.CodSap, item.Descripcion, 2m, ctx.Session),
+                new ItemPickerDialog(ctx.App, ctx.Session),
+                new EntityPreviewDialog("Ficha Layout", "Subtítulo Layout", [("Campo", "Valor")])
+            ];
+
+            foreach (Form dlg in dialogs)
+            {
+                using (dlg)
+                {
+                    Assert.Equal(AutoScaleMode.Dpi, dlg.AutoScaleMode);
+                    dlg.CreateControl();
+                    dlg.PerformLayout();
+                    AssertNoSiblingControlOverlapsAndFitsClient(dlg, dlg.GetType().Name);
+                }
+            }
+
+            return Task.CompletedTask;
+        });
+    }
+
+    [Fact]
+    public async Task DirectPrintServiceBeginPrintReiniciaCursoresTrasVistaPrevia()
+    {
+        using TestAppContext ctx = await TestAppContext.CreateAsync();
+        RepuestoItem item = await ctx.App.SaveItemAsync(new RepuestoItem
+        {
+            CodSap = "10088111",
+            CodProveedor = "PRT-01",
+            Descripcion = "REPUESTO IMPRESION GDI"
+        });
+        PedidoImportacion saved = await ctx.App.SavePedidoAsync(new PedidoImportacion
+        {
+            IdPedido = "PE-PRT-1",
+            Planta = PlantaCodigo.PE,
+            FechaPedido = new DateOnly(2026, 6, 1),
+            AsuntoProveedor = "PROVEEDOR IMPRESION",
+            TasaClp = 1000m,
+            Detalles =
+            [
+                new DetallePedido { IdItem = item.IdItem, Posicion = 1, CodSap = item.CodSap, Descripcion = item.Descripcion, Cantidad = 2m, CostoUnitario = 15m, Moneda = MonedaCodigo.EURO }
+            ]
+        }, esNuevo: true);
+
+        await TestAppContext.RunOnStaAsync(() =>
+        {
+            static int PrintTwiceAndCountSecondRun(PrintDocument doc)
+            {
+                int p1 = RenderPrintPreviewPages(doc).Length;
+                Assert.True(p1 >= 1);
+
+                int p2 = RenderPrintPreviewPages(doc).Length;
+                Assert.Equal(p1, p2);
+                return p2;
+            }
+
+            using (PrintDocument dPed = DirectPrintService.CreatePedidoPrintDocument(saved, new PlantaConfiguracion { Planta = PlantaCodigo.PE }))
+                Assert.True(PrintTwiceAndCountSecondRun(dPed) >= 1);
+
+            using (PrintDocument dInf = DirectPrintService.CreateInformePrintDocument([saved], "Test Re-print"))
+                Assert.True(PrintTwiceAndCountSecondRun(dInf) >= 1);
+
+            Cotizacion cot = new()
+            {
+                IdCotizacion = 12,
+                Proveedor = "PROV PRINT",
+                Detalles = [new DetalleCotizacion { Posicion = 1, CodSap = item.CodSap, Descripcion = item.Descripcion, Cantidad = 1m }]
+            };
+            using (PrintDocument dCot = DirectPrintService.CreateCotizacionPrintDocument(cot))
+                Assert.True(PrintTwiceAndCountSecondRun(dCot) >= 1);
+
+            using (PrintDocument dFicha = DirectPrintService.CreateFichaPrintDocument("Ficha Print", "Sub", [("Pedido", "PE-PRT-1"), ("Total", "$ 30.000")]))
+                Assert.True(PrintTwiceAndCountSecondRun(dFicha) >= 1);
+
+            using DoubleBufferedDataGridView grid = new();
+            grid.Columns.Add("C1", "Código");
+            grid.Rows.Add("10088111");
+            using (PrintDocument dGrid = DirectPrintService.CreateGridPrintDocument(grid, "Grilla Re-print"))
+                Assert.True(PrintTwiceAndCountSecondRun(dGrid) >= 1);
+
+            return Task.CompletedTask;
+        });
+    }
+
+    [Fact]
+    public async Task PedidosYCatalogosTabsVisorTieneCamposSoloLecturaYContextMenusBloqueados()
+    {
+        using TestAppContext ctx = await TestAppContext.CreateAsync();
+        await ctx.App.SaveUsuarioAsync(new Usuario
+        {
+            NombreUsuario = "visor.ro",
+            NombreCompleto = "Visor ReadOnly",
+            PerfilId = 4,
+            Activo = true
+        }, "VisorPass1");
+
+        ctx.Session.Logout();
+        Assert.True((await ctx.Session.LoginAsync("visor.ro", "VisorPass1")).Success);
+
+        await TestAppContext.RunOnStaAsync(async () =>
+        {
+            using MainForm main = new(ctx.App, ctx.Session, ctx.SettingsStore, ctx.Settings, ctx.SapConnector, "wal", _ => Task.CompletedTask);
+            main.ShowInTaskbar = false;
+            main.Opacity = 0;
+            main.Show();
+            System.Windows.Forms.Application.DoEvents();
+
+            // Módulo 1 (Solicitudes PE/TE): todos los TextBox editables en modo ReadOnly para Visor
+            await main.SelectModuleAsync(1);
+            TextBox? provTxt = CollectTextBoxes(main.Modules[1]).FirstOrDefault(t => t.PlaceholderText.Contains("IMA", StringComparison.OrdinalIgnoreCase));
+            Assert.NotNull(provTxt);
+            Assert.True(provTxt.ReadOnly);
+
+            // Módulo 4 (Cotizaciones): proveedor en ReadOnly para Visor
+            await main.SelectModuleAsync(4);
+            TextBox? cotProv = CollectTextBoxes(main.Modules[4]).FirstOrDefault(t => t.PlaceholderText.Contains("Nombre Proveedor", StringComparison.OrdinalIgnoreCase));
+            Assert.NotNull(cotProv);
+            Assert.True(cotProv.ReadOnly);
+
+            // Módulo 3 (Consulta SAP): botones de edición de maestro deshabilitados para Visor
+            await main.SelectModuleAsync(3);
+            Button? btnDest = CollectButtons(main.Modules[3]).FirstOrDefault(b => b.Text.Trim() == "Destinos");
+            Assert.NotNull(btnDest);
+            Assert.False(btnDest.Enabled);
+
+            main.Close();
+        });
+    }
+
+    private static List<TextBox> CollectTextBoxes(Control parent)
+    {
+        List<TextBox> list = [];
+        foreach (Control c in parent.Controls)
+        {
+            if (c is TextBox t) list.Add(t);
+            else if (c.HasChildren) list.AddRange(CollectTextBoxes(c));
+        }
+
+        return list;
+    }
+
+    private static void AssertNoSiblingControlOverlapsAndFitsClient(Control container, string ownerName)
+    {
+        List<Control> siblings = container.Controls.Cast<Control>().Where(c => c.Visible).ToList();
+        for (int i = 0; i < siblings.Count; i++)
+        {
+            Control a = siblings[i];
+            if (a.HasChildren && a is not DataGridView and not NumericUpDown and not DateTimePicker)
+            {
+                AssertNoSiblingControlOverlapsAndFitsClient(a, $"{ownerName}.{a.GetType().Name}");
+            }
+
+            if (container is Form f && a.Dock == DockStyle.None)
+            {
+                Assert.True(a.Right <= f.ClientSize.Width + 2, $"Control '{a.Name}/{a.Text}' se desborda a la derecha ({a.Right} > {f.ClientSize.Width}) en {ownerName}.");
+                Assert.True(a.Bottom <= f.ClientSize.Height + 2, $"Control '{a.Name}/{a.Text}' se desborda abajo ({a.Bottom} > {f.ClientSize.Height}) en {ownerName}.");
+            }
+
+            if (container is FlowLayoutPanel flp && a.Dock == DockStyle.None)
+            {
+                Assert.True(a.Right <= flp.ClientSize.Width + 2, $"Control '{a.Text}' excede contenedor FlowLayoutPanel ({a.Right} > {flp.ClientSize.Width}) en {ownerName}.");
+            }
+
+            if (a.Dock != DockStyle.None) continue;
+            for (int j = i + 1; j < siblings.Count; j++)
+            {
+                Control b = siblings[j];
+                if (b.Dock != DockStyle.None) continue;
+                Assert.False(
+                    a.Bounds.IntersectsWith(b.Bounds),
+                    $"Solapamiento entre controles '{a.GetType().Name}({a.Text})' {a.Bounds} y '{b.GetType().Name}({b.Text})' {b.Bounds} en {ownerName}.");
+            }
+        }
+    }
+
+    private static readonly string? LocalVirtualPrinter = FindLocalVirtualPrinter();
+
+    private static string? FindLocalVirtualPrinter()
+    {
+        List<string> candidates = [];
+        foreach (string printer in PrinterSettings.InstalledPrinters)
+        {
+            if (!string.IsNullOrWhiteSpace(printer) && !printer.StartsWith(@"\\", StringComparison.Ordinal))
+            {
+                candidates.Add(printer);
+            }
+        }
+
+        string? preferred = candidates
+            .OrderByDescending(p =>
+                p.Equals("Microsoft Print to PDF", StringComparison.OrdinalIgnoreCase) ||
+                p.Contains("Microsoft XPS", StringComparison.OrdinalIgnoreCase) ||
+                p.Contains("PDF", StringComparison.OrdinalIgnoreCase) ||
+                p.Contains("OneNote", StringComparison.OrdinalIgnoreCase))
+            .FirstOrDefault(p =>
+            {
+                PrinterSettings ps = new() { PrinterName = p };
+                return ps.IsValid;
+            });
+
+        return preferred;
+    }
+
+    private static PreviewPageInfo[] RenderPrintPreviewPages(PrintDocument doc)
+    {
+        if (!string.IsNullOrEmpty(LocalVirtualPrinter))
+        {
+            doc.PrinterSettings.PrinterName = LocalVirtualPrinter;
+        }
+
+        PreviewPrintController controller = new();
+        doc.PrintController = controller;
+        doc.Print();
+        return controller.GetPreviewPageInfo();
     }
 }

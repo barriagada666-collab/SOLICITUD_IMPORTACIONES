@@ -2,6 +2,25 @@
 
 Todas las modificaciones relevantes de **Solicitud de Importaciones** se documentan en este archivo siguiendo [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) y [Versionado Semántico](https://semver.org/lang/es/).
 
+## [1.2.2] - 07-12-2026
+
+### Reparado, Asegurado y Optimizado (Auditoría Integral)
+- **Integridad de Datos y Esquema SQLite WAL `v4`:**
+  - Sustitución de `INSERT OR REPLACE` en `ApplyMdbBatchAsync` por `INSERT ... ON CONFLICT DO UPDATE SET ...`, eliminando borrados implícitos por `ON DELETE CASCADE` en reimportaciones MDB.
+  - Migración automática a esquema **v4**: clave primaria compuesta `(id_cotizacion, posicion)` en `detalle_cotizacion`, carga/persistencia completa de `pedido_proforma` (`ProformasAdicionales`), índices `COLLATE NOCASE` con predicados indexables y `SqliteCacheMode.Private`.
+  - Asignación FIFO exacta por posición en `RecalculateDetalleRecepcionEstadosTxAsync` cuando un ítem aparece en múltiples líneas de una orden, corrigiendo también la agregación SQL en `GetPedidosPendientesPorItemAsync`, `GetTodosPendientesParaInformeAsync` y `GetItemsConsultaStockAsync` (`HAVING MAX(...)`).
+  - Cálculo atómico del correlativo al crear órdenes concurrentes, bloqueo atómico tras intentos fallidos en `VerifyLoginAsync` y protección de perfiles del sistema y último administrador (`SeguridadAdmin`).
+- **Dominio, Importación SAP, Migración MDB y Seguridad:**
+  - Clampeo en cero con preservación de descuentos negativos en `ImportacionCalculator`; control anti-colisión al cruzar `1.000.000` en `BuildNextOrderId`; limpieza completa de fechas cero Access (`1899-12-30` / `30/12/1899`) y acotamiento `2013-2019` en `NormalizeLegacyOrderRates`.
+  - Parser CSV **RFC-4180** completo con autodetección de delimitador (`;`, `,`, `\t`), fallback `Windows-1252`, `FileShare.ReadWrite` y lectura de metadatos adyacentes sin `:` en `SapStockExcelReader`.
+  - Lectura asíncrona en paralelo de `StandardOutput`/`StandardError` (PowerShell 32 bits) en `MdbMigrationService`; uso de `ArgumentList` saneado en `SapGuiConnectorService`; limpieza de buffers en memoria y rotación automática a 14 días en `AppLogger`.
+- **Interfaz WinForms `PerMonitorV2`, Impresión GDI+ y Experiencia de Usuario:**
+  - Arranque asíncrono sin `Application.DoEvents + Thread.Sleep` en `SplashForm`, lazo de recuperación interactiva en fallos de arranque DB y recarga en caliente segura (`ReloadRuntimeRequested`).
+  - Sonda UNC no bloqueante (`ResolveSafeInitialDirectoryAsync` 1200 ms), exportación en hilo secundario (`RunExportDialogAsync`), bloqueo seguro `_busyDepth` y `AutoScaleMode.Dpi` en los `14` formularios.
+  - Refuerzo RBAC en diálogos, menú contextual y `NavigationBridge`; diálogo nativo de selección de grupo en `ConsultaSapTab` (sin `Microsoft.VisualBasic.InputBox`); reinicio de cursores en `doc.BeginPrint` para las 5 factorías de `DirectPrintService`; supresión de cabeceras huérfanas y caché GDI+ en `AppTheme`.
+- **Limpieza de Código Muerto y Suite de Pruebas (`41/41`):**
+  - Eliminación de `DoubleBufferedPanel`, dependencia no usada `Microsoft.Extensions.DependencyInjection` y recurso embebido duplicado en Desktop; **+19 nuevas ejecuciones automatizadas** (`41/41` en `Debug` y `Release`, `0` advertencias / `0` errores). Véase detalle completo en [docs/AUDITORIA_INTEGRAL.md](docs/AUDITORIA_INTEGRAL.md).
+
 ## [1.2.1] - 01-12-2026
 
 ### Reparado y Mejorado

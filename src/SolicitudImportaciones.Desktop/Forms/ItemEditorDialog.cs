@@ -4,6 +4,7 @@ using SolicitudImportaciones.Desktop.Helpers;
 using SolicitudImportaciones.Desktop.Theme;
 using SolicitudImportaciones.Domain.Entities;
 using SolicitudImportaciones.Domain.Services;
+using SolicitudImportaciones.Infrastructure.Diagnostics;
 
 namespace SolicitudImportaciones.Desktop.Forms;
 
@@ -32,11 +33,12 @@ public sealed class ItemEditorDialog : Form
         ResultItem = _item;
 
         Text = existing is null ? "Nuevo Repuesto" : $"Editar Repuesto #{existing.IdItem}";
+        AutoScaleMode = AutoScaleMode.Dpi;
         FormBorderStyle = FormBorderStyle.FixedDialog;
         MaximizeBox = false;
         MinimizeBox = false;
         StartPosition = FormStartPosition.CenterParent;
-        Size = new Size(520, 340);
+        Size = new Size(540, 355);
         BackColor = AppTheme.CanvasLight;
         Icon = AppTheme.LoadAppIcon();
 
@@ -109,22 +111,58 @@ public sealed class ItemEditorDialog : Form
 
     private async Task SaveAsync()
     {
+        if (!_btnSave.Enabled) return;
+        string codSap = _txtSap.Text.Trim().ToUpperInvariant();
+        string desc = _txtDesc.Text.Trim();
+        if (string.IsNullOrWhiteSpace(codSap))
+        {
+            MessageBox.Show(this, "El Código SAP es obligatorio.", "Validación", MessageBoxButtons.OK, MessageBoxIcon.Information);
+            _txtSap.Focus();
+            return;
+        }
+
+        if (string.IsNullOrWhiteSpace(desc))
+        {
+            MessageBox.Show(this, "La Descripción Técnica es obligatoria.", "Validación", MessageBoxButtons.OK, MessageBoxIcon.Information);
+            _txtDesc.Focus();
+            return;
+        }
+
+        if (!AppTheme.TryParseDecimalInput(_txtDiasStock.Text, out decimal diasStock) || diasStock < 0m)
+        {
+            MessageBox.Show(this, "Ingrese un número válido (>= 0) para 'Días Stock x Unidad'.", "Validación", MessageBoxButtons.OK, MessageBoxIcon.Information);
+            _txtDiasStock.Focus();
+            return;
+        }
+
+        if (!AppTheme.TryParseDecimalInput(_txtDiasEntrega.Text, out decimal diasEntrega) || diasEntrega < 0m)
+        {
+            MessageBox.Show(this, "Ingrese un número válido (>= 0) para 'Tiempo Entrega (días)'.", "Validación", MessageBoxButtons.OK, MessageBoxIcon.Information);
+            _txtDiasEntrega.Focus();
+            return;
+        }
+
         _btnSave.Enabled = false;
         try
         {
-            _item.CodSap = _txtSap.Text.Trim().ToUpperInvariant();
-            _item.CodProveedor = _txtProv.Text.Trim();
-            _item.Descripcion = _txtDesc.Text.Trim();
-            _item.DiasStockUnidad = DomainNormalizer.ParseFlexibleDecimal(_txtDiasStock.Text);
-            _item.DiasEntrega = DomainNormalizer.ParseFlexibleDecimal(_txtDiasEntrega.Text);
-            _item.Prioridad = (int)_nudPrioridad.Value;
+            RepuestoItem candidate = new()
+            {
+                IdItem = _item.IdItem,
+                CodSap = codSap,
+                CodProveedor = _txtProv.Text.Trim(),
+                Descripcion = desc,
+                DiasStockUnidad = diasStock,
+                DiasEntrega = diasEntrega,
+                Prioridad = (int)_nudPrioridad.Value
+            };
 
-            ResultItem = await _app.SaveItemAsync(_item);
+            ResultItem = await _app.SaveItemAsync(candidate);
             DialogResult = DialogResult.OK;
             Close();
         }
         catch (Exception ex)
         {
+            AppLogger.Warn($"Error al guardar repuesto '{codSap}': {ex.Message}");
             MessageBox.Show(this, ex.Message, "Validación", MessageBoxButtons.OK, MessageBoxIcon.Warning);
         }
         finally

@@ -42,7 +42,7 @@ public sealed class DashboardTab : TabControlBase
             RowCount = 3,
             ColumnCount = 1
         };
-        root.RowStyles.Add(new RowStyle(SizeType.Absolute, 114));
+        root.RowStyles.Add(new RowStyle(SizeType.Absolute, 124));
         root.RowStyles.Add(new RowStyle(SizeType.AutoSize));
         root.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
 
@@ -74,7 +74,7 @@ public sealed class DashboardTab : TabControlBase
         actionGrid.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
 
         FlowLayoutPanel flow = new() { Dock = DockStyle.Fill, AutoSize = true, WrapContents = true };
-        _btnRefresh = AppTheme.CreateButton("Actualizar KPIs", IconKind.Refresh, ButtonVariant.Secondary, (_, _) => RunSafe(ActivateAsync), "Recargar métricas operativas", ToolTipControl);
+        _btnRefresh = AppTheme.CreateButton("Actualizar KPIs", IconKind.Refresh, ButtonVariant.Secondary, (_, _) => RunSafe(ActivateAsync, _btnRefresh), "Recargar métricas operativas", ToolTipControl);
         _btnGoPedido = AppTheme.CreateButton("Nueva Solicitud PE/TE", IconKind.Order, ButtonVariant.Success, (_, _) => _nav.NavigateTo(1), "Crear solicitud Planta PE o TE", ToolTipControl);
         _btnGoGestion = AppTheme.CreateButton("Informes y Moderación", IconKind.Report, ButtonVariant.Primary, (_, _) => _nav.NavigateTo(2), "Panel CRUD completo, moderación e informes PE/TE", ToolTipControl);
         _btnGoSap = AppTheme.CreateButton("Consulta SAP P020", IconKind.Search, ButtonVariant.Secondary, (_, _) => _nav.NavigateTo(3), "Ir a Consulta de Stock Crítico", ToolTipControl);
@@ -234,7 +234,7 @@ public sealed class DashboardTab : TabControlBase
     public override async Task ActivateAsync()
     {
         RefreshPermissions();
-        DashboardResumen res = await _app.GetDashboardResumenAsync();
+        DashboardResumen res = await Task.Run(() => _app.GetDashboardResumenAsync());
         CultureInfo esCl = CultureInfo.GetCultureInfo("es-CL");
 
         _lblKpiItems.Text = res.TotalItemsMaestro.ToString("N0", esCl);

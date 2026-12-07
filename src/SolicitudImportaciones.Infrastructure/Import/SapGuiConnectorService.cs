@@ -3,9 +3,11 @@ using System.Diagnostics;
 using System.Net.Sockets;
 using System.Runtime.InteropServices;
 using System.Runtime.Versioning;
+using System.Security.Cryptography;
 using System.Text;
 using SolicitudImportaciones.Application.Interfaces;
 using SolicitudImportaciones.Domain.Entities;
+using SolicitudImportaciones.Infrastructure.Diagnostics;
 
 namespace SolicitudImportaciones.Infrastructure.Import;
 
@@ -29,11 +31,13 @@ public sealed class SapGuiConnectorService : ISapConnectorService
         SapConnectionSettings config,
         CancellationToken ct = default)
     {
+        ArgumentNullException.ThrowIfNull(config);
         if (string.IsNullOrWhiteSpace(config.ServidorAplicacion))
         {
             return (false, 0, "Debe especificar la IP o hostname del servidor de aplicación SAP.");
         }
 
+        string host = config.ServidorAplicacion.Trim();
         int port = config.PuertoDispatcher;
         Stopwatch sw = Stopwatch.StartNew();
         using TcpClient client = new();
@@ -42,24 +46,33 @@ public sealed class SapGuiConnectorService : ISapConnectorService
 
         try
         {
-            await client.ConnectAsync(config.ServidorAplicacion.Trim(), port, timeoutCts.Token).ConfigureAwait(false);
+            await client.ConnectAsync(host, port, timeoutCts.Token).ConfigureAwait(false);
             sw.Stop();
-            return (true, sw.ElapsedMilliseconds, $"Conectividad TCP verificada hacia {config.Descripcion} ({config.ServidorAplicacion}:{port}) en {sw.ElapsedMilliseconds} ms.");
+            AppLogger.Metric("SapConnector", "TestTcp", sw.ElapsedMilliseconds, $"{host}:{port} OK");
+            return (true, sw.ElapsedMilliseconds, $"Conectividad TCP verificada hacia {config.Descripcion} ({host}:{port}) en {sw.ElapsedMilliseconds} ms.");
+        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested)
+        {
+            sw.Stop();
+            return (false, sw.ElapsedMilliseconds, "Prueba de conectividad SAP cancelada por el usuario.");
         }
         catch (OperationCanceledException)
         {
             sw.Stop();
-            return (false, sw.ElapsedMilliseconds, $"Tiempo de espera agotado hacia {config.ServidorAplicacion}:{port} (verifique red de planta o VPN corporativa).");
+            AppLogger.Warn("SapConnector", "TestTcpTimeout", $"Timeout TCP hacia {host}:{port} ({sw.ElapsedMilliseconds} ms).");
+            return (false, sw.ElapsedMilliseconds, $"Tiempo de espera agotado hacia {host}:{port} (verifique red de planta o VPN corporativa).");
         }
         catch (Exception ex)
         {
             sw.Stop();
-            return (false, sw.ElapsedMilliseconds, $"No se pudo conectar a {config.ServidorAplicacion}:{port}: {ex.Message}");
+            AppLogger.Warn("SapConnector", "TestTcpFail", $"Fallo TCP hacia {host}:{port}: {ex.Message}");
+            return (false, sw.ElapsedMilliseconds, $"No se pudo conectar a {host}:{port}: {ex.Message}");
         }
     }
 
     public bool TryLaunchSapGuiTransaction(SapConnectionSettings config, string? plainPassword, out string message)
     {
+        ArgumentNullException.ThrowIfNull(config);
         string? exe = FindSapShortcutExecutable();
         if (string.IsNullOrWhiteSpace(exe))
         {
@@ -67,9 +80,25 @@ public sealed class SapGuiConnectorService : ISapConnectorService
             return false;
         }
 
+        if (!IsSafeSapParam(config.IdSistema) ||
+            !IsSafeSapParam(config.Mandante) ||
+            !IsSafeSapParam(config.UsuarioSap) ||
+            !IsSafeSapParam(config.Idioma) ||
+            !IsSafeSapParam(config.TransaccionStock))
+        {
+            message = "Los parámetros de conexión SAP contienen caracteres de control no válidos.";
+            return false;
+        }
+
         string effectivePwd = !string.IsNullOrEmpty(plainPassword)
             ? plainPassword
             : UnprotectSecret(config.PasswordEncryptedBase64);
+
+        if (ContainsControlChars(effectivePwd))
+        {
+            message = "La contraseña SAP contiene caracteres de control no permitidos.";
+            return false;
+        }
 
         List<string> args =
         [
@@ -87,15 +116,37 @@ public sealed class SapGuiConnectorService : ISapConnectorService
             args.Add($"-pw={effectivePwd}");
         }
 
-        ProcessStartInfo psi = new()
+        try
         {
-            FileName = exe,
-            Arguments = string.Join(" ", args.Select(QuoteArg)),
-            UseShellExecute = false
-        };
-        Process.Start(psi);
-        message = $"Transacción {config.TransaccionStock} iniciada en SAP GUI ({config.IdSistema} / {config.UsuarioSap}).";
-        return true;
+            ProcessStartInfo psi = new()
+            {
+                FileName = exe,
+                UseShellExecute = false
+            };
+            foreach (string arg in args)
+            {
+                psi.ArgumentList.Add(arg);
+            }
+
+            using Process? proc = Process.Start(psi);
+            if (proc is null)
+            {
+                AppLogger.Warn("SapConnector", "LaunchGui", $"Process.Start retornó null para {exe}.");
+                message = "Windows no pudo iniciar sapshcut.exe.";
+                return false;
+            }
+
+            AppLogger.Info("SapConnector", "LaunchGui", $"Transacción {config.TransaccionStock.Trim()} iniciada para sistema {config.IdSistema.Trim()}.");
+            message = $"Transacción {config.TransaccionStock} iniciada en SAP GUI ({config.IdSistema} / {config.UsuarioSap}).";
+            return true;
+        }
+        catch (Exception ex)
+        {
+            // No registrar Arguments ni contraseñas en logs ni en mensajes
+            AppLogger.Error("SapConnector", "LaunchGui", $"No se pudo iniciar sapshcut.exe para sistema '{config.IdSistema}'.", ex);
+            message = $"No se pudo iniciar SAP GUI: {ex.Message}";
+            return false;
+        }
     }
 
     public string ProtectSecret(string plainText)
@@ -118,8 +169,11 @@ public sealed class SapGuiConnectorService : ISapConnectorService
         return DpapiHelper.Unprotect(encryptedBase64);
     }
 
-    private static string QuoteArg(string arg) =>
-        arg.Contains(' ', StringComparison.Ordinal) ? $"\"{arg.Replace("\"", "\\\"", StringComparison.Ordinal)}\"" : arg;
+    private static bool ContainsControlChars(string? value)
+        => !string.IsNullOrEmpty(value) && value.Any(c => char.IsControl(c));
+
+    private static bool IsSafeSapParam(string? value)
+        => !string.IsNullOrWhiteSpace(value) && !ContainsControlChars(value);
 
     [SupportedOSPlatform("windows")]
     private static class DpapiHelper
@@ -181,42 +235,73 @@ public sealed class SapGuiConnectorService : ISapConnectorService
             }
             finally
             {
-                if (inBlob.pbData != 0) Marshal.FreeHGlobal(inBlob.pbData);
-                if (outBlob.pbData != 0) LocalFree(outBlob.pbData);
+                CryptographicOperations.ZeroMemory(input);
+                if (inBlob.pbData != 0)
+                {
+                    ZeroUnmanaged(inBlob.pbData, inBlob.cbData);
+                    Marshal.FreeHGlobal(inBlob.pbData);
+                }
+
+                if (outBlob.pbData != 0)
+                {
+                    ZeroUnmanaged(outBlob.pbData, outBlob.cbData);
+                    LocalFree(outBlob.pbData);
+                }
             }
         }
 
         public static string Unprotect(string encryptedBase64)
         {
+            byte[]? input = null;
+            byte[]? output = null;
+            DataBlob inBlob = default;
+            DataBlob outBlob = default;
             try
             {
-                byte[] input = Convert.FromBase64String(encryptedBase64.Trim());
-                DataBlob inBlob = default;
-                DataBlob outBlob = default;
-                try
+                input = Convert.FromBase64String(encryptedBase64.Trim());
+                inBlob.cbData = input.Length;
+                inBlob.pbData = Marshal.AllocHGlobal(input.Length);
+                Marshal.Copy(input, 0, inBlob.pbData, input.Length);
+
+                if (!CryptUnprotectData(ref inBlob, 0, 0, 0, 0, 0, ref outBlob))
                 {
-                    inBlob.cbData = input.Length;
-                    inBlob.pbData = Marshal.AllocHGlobal(input.Length);
-                    Marshal.Copy(input, 0, inBlob.pbData, input.Length);
-
-                    if (!CryptUnprotectData(ref inBlob, 0, 0, 0, 0, 0, ref outBlob))
-                    {
-                        return string.Empty;
-                    }
-
-                    byte[] output = new byte[outBlob.cbData];
-                    Marshal.Copy(outBlob.pbData, output, 0, outBlob.cbData);
-                    return Encoding.UTF8.GetString(output);
+                    AppLogger.Warn("SapConnector", "DpapiUnprotect", "No fue posible descifrar la credencial DPAPI local (usuario o equipo Windows distinto).");
+                    return string.Empty;
                 }
-                finally
+
+                output = new byte[outBlob.cbData];
+                Marshal.Copy(outBlob.pbData, output, 0, outBlob.cbData);
+                return Encoding.UTF8.GetString(output);
+            }
+            catch (FormatException)
+            {
+                AppLogger.Warn("SapConnector", "DpapiUnprotect", "Valor cifrado DPAPI en configuración no tiene formato Base64 válido.");
+                return string.Empty;
+            }
+            finally
+            {
+                if (input is not null) CryptographicOperations.ZeroMemory(input);
+                if (output is not null) CryptographicOperations.ZeroMemory(output);
+                if (inBlob.pbData != 0)
                 {
-                    if (inBlob.pbData != 0) Marshal.FreeHGlobal(inBlob.pbData);
-                    if (outBlob.pbData != 0) LocalFree(outBlob.pbData);
+                    ZeroUnmanaged(inBlob.pbData, inBlob.cbData);
+                    Marshal.FreeHGlobal(inBlob.pbData);
+                }
+
+                if (outBlob.pbData != 0)
+                {
+                    ZeroUnmanaged(outBlob.pbData, outBlob.cbData);
+                    LocalFree(outBlob.pbData);
                 }
             }
-            catch
+        }
+
+        private static void ZeroUnmanaged(nint ptr, int length)
+        {
+            if (ptr != 0 && length > 0)
             {
-                return string.Empty;
+                byte[] zeros = new byte[length];
+                Marshal.Copy(zeros, 0, ptr, length);
             }
         }
     }

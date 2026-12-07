@@ -1,5 +1,6 @@
 using System.Drawing.Imaging;
 using System.Globalization;
+using System.Runtime.ExceptionServices;
 using System.Text;
 using SolicitudImportaciones.Application.Interfaces;
 using SolicitudImportaciones.Application.Services;
@@ -35,10 +36,15 @@ internal static class Program
         AppLogger.ConfigureDirectory(settingsStore.LogsDirectory);
         AppSettings settings = settingsStore.Load();
 
+        System.Windows.Forms.Application.SetUnhandledExceptionMode(UnhandledExceptionMode.CatchException);
+        bool isInteractiveUi = args.Length == 0;
         System.Windows.Forms.Application.ThreadException += (_, e) =>
         {
             AppLogger.Error("Excepción de hilo UI no controlada", e.Exception);
-            MessageBox.Show($"Error inesperado en interfaz:\n{e.Exception.Message}", "Error del Sistema", MessageBoxButtons.OK, MessageBoxIcon.Error);
+            if (isInteractiveUi)
+            {
+                MessageBox.Show($"Error inesperado en interfaz:\n{e.Exception.Message}", "Error del Sistema", MessageBoxButtons.OK, MessageBoxIcon.Error);
+            }
         };
         AppDomain.CurrentDomain.UnhandledException += (_, e) =>
         {
@@ -63,32 +69,105 @@ internal static class Program
 
     private static void RunInteractiveApplication(AppSettingsStore settingsStore, AppSettings settings)
     {
-        RuntimeServices runtime = BuildAndInitWithSplash(settingsStore, settings.DatabasePath);
+        RuntimeServices? runtime = null;
+        while (runtime is null)
+        {
+            try
+            {
+                runtime = BuildAndInitWithSplash(settingsStore, settings.DatabasePath);
+            }
+            catch (Exception ex)
+            {
+                AppLogger.Error($"No se pudo inicializar base de datos '{settings.DatabasePath}'", ex);
+                DialogResult retry = MessageBox.Show(
+                    $"No se pudo abrir la base de datos SQLite:\n{settings.DatabasePath}\n\nDetalle: {ex.Message}\n\n¿Desea seleccionar o configurar otro archivo SQLite?",
+                    "Error de Inicialización de Base de Datos",
+                    MessageBoxButtons.YesNo,
+                    MessageBoxIcon.Error);
+                if (retry != DialogResult.Yes)
+                {
+                    return;
+                }
+
+                using ConfiguracionDbDialog cfg = new(
+                    settingsStore,
+                    settings,
+                    null,
+                    newPath =>
+                    {
+                        settings.DatabasePath = newPath;
+                        settingsStore.Save(settings);
+                        return Task.CompletedTask;
+                    });
+                if (cfg.ShowDialog() != DialogResult.OK)
+                {
+                    return;
+                }
+            }
+        }
+
         try
         {
             while (true)
             {
+                RuntimeServices? pendingReplacement = null;
                 async Task OnDatabasePathChangedAsync(string newPath)
                 {
-                    settings.DatabasePath = newPath;
-                    settingsStore.Save(settings);
                     RuntimeServices next = await InitializeRuntimeAsync(newPath);
-                    runtime.Dispose();
-                    runtime = next;
+                    try
+                    {
+                        settings.DatabasePath = newPath;
+                        settingsStore.Save(settings);
+                    }
+                    catch
+                    {
+                        next.Dispose();
+                        throw;
+                    }
+
+                    pendingReplacement?.Dispose();
+                    pendingReplacement = next;
                 }
 
-                using LoginDialog login = new(runtime.Session, settingsStore, settings, OnDatabasePathChangedAsync);
-                if (login.ShowDialog() != DialogResult.OK)
+                try
                 {
-                    break;
+                    using LoginDialog login = new(runtime.Session, settingsStore, settings, OnDatabasePathChangedAsync);
+                    DialogResult loginResult = login.ShowDialog();
+                    if (pendingReplacement is not null)
+                    {
+                        runtime.Dispose();
+                        runtime = pendingReplacement;
+                        pendingReplacement = null;
+                        if (login.DatabaseReloadRequested || loginResult == DialogResult.Retry)
+                        {
+                            continue;
+                        }
+                    }
+
+                    if (loginResult != DialogResult.OK)
+                    {
+                        break;
+                    }
+
+                    using MainForm main = new(runtime.App, runtime.Session, settingsStore, settings, runtime.SapConnector, runtime.WalMode, OnDatabasePathChangedAsync);
+                    System.Windows.Forms.Application.Run(main);
+
+                    if (pendingReplacement is not null)
+                    {
+                        runtime.Dispose();
+                        runtime = pendingReplacement;
+                        pendingReplacement = null;
+                    }
+
+                    if (!main.LogoutRequested && !main.ReloadRuntimeRequested)
+                    {
+                        break;
+                    }
                 }
-
-                using MainForm main = new(runtime.App, runtime.Session, settingsStore, settings, runtime.SapConnector, runtime.WalMode, OnDatabasePathChangedAsync);
-                System.Windows.Forms.Application.Run(main);
-
-                if (!main.LogoutRequested)
+                catch
                 {
-                    break;
+                    pendingReplacement?.Dispose();
+                    throw;
                 }
             }
         }
@@ -101,22 +180,40 @@ internal static class Program
     private static RuntimeServices BuildAndInitWithSplash(AppSettingsStore settingsStore, string dbPath)
     {
         using SplashForm splash = new();
-        splash.Show();
         splash.SetProgressMessage(settingsStore.IsPortableMode
             ? "Modo Portable activo — inicializando SQLite WAL v3..."
             : "Inicializando base de datos SQLite WAL v3...");
-        System.Windows.Forms.Application.DoEvents();
 
-        Task<RuntimeServices> initTask = Task.Run(() => InitializeRuntimeAsync(dbPath));
-        DateTime minUntil = DateTime.UtcNow.AddMilliseconds(700);
-        while (!initTask.IsCompleted || DateTime.UtcNow < minUntil)
+        RuntimeServices? ready = null;
+        Exception? initError = null;
+        splash.Shown += async (_, _) =>
         {
-            System.Windows.Forms.Application.DoEvents();
-            Thread.Sleep(25);
+            try
+            {
+                Task<RuntimeServices> initTask = Task.Run(() => InitializeRuntimeAsync(dbPath));
+                await Task.WhenAll(initTask, Task.Delay(450));
+                ready = await initTask;
+            }
+            catch (Exception ex)
+            {
+                initError = ex;
+            }
+            finally
+            {
+                if (!splash.IsDisposed)
+                {
+                    splash.Close();
+                }
+            }
+        };
+
+        System.Windows.Forms.Application.Run(splash);
+        if (initError is not null)
+        {
+            ExceptionDispatchInfo.Capture(initError).Throw();
         }
 
-        splash.Close();
-        return initTask.GetAwaiter().GetResult();
+        return ready ?? throw new InvalidOperationException("No se pudo inicializar el motor de datos.");
     }
 
     private static async Task<RuntimeServices> InitializeRuntimeAsync(string databasePath)
@@ -219,7 +316,8 @@ internal static class Program
 
     private static Task<int> CaptureScreenshotsAsync(string outDir, AppSettingsStore store, AppSettings settings, string dbPath)
     {
-        WindowsFormsSynchronizationContext syncCtx = new();
+        SynchronizationContext? prevCtx = SynchronizationContext.Current;
+        using WindowsFormsSynchronizationContext syncCtx = new();
         SynchronizationContext.SetSynchronizationContext(syncCtx);
         using ApplicationContext appCtx = new();
         int exitCode = 0;
@@ -333,10 +431,17 @@ internal static class Program
             }
         }
 
-        Task runTask = ExecuteCaptureAsync();
-        System.Windows.Forms.Application.Run(appCtx);
-        runTask.GetAwaiter().GetResult();
-        return Task.FromResult(exitCode);
+        try
+        {
+            Task runTask = ExecuteCaptureAsync();
+            System.Windows.Forms.Application.Run(appCtx);
+            runTask.GetAwaiter().GetResult();
+            return Task.FromResult(exitCode);
+        }
+        finally
+        {
+            SynchronizationContext.SetSynchronizationContext(prevCtx);
+        }
     }
 
     private static void SaveFormScreenshot(Form form, string path)

@@ -15,6 +15,7 @@ public sealed class RecepcionesTab : TabControlBase
     private readonly ImportacionesAppService _app;
     private readonly AuthSessionService _session;
     private readonly AppSettings _settings;
+    private readonly IAppSettingsStore? _settingsStore;
 
     private readonly ComboBox _cbPlanta;
     private readonly TextBox _txtFiltro;
@@ -34,11 +35,12 @@ public sealed class RecepcionesTab : TabControlBase
     private PedidoImportacion? _currentPedido;
     private bool _suppressReload;
 
-    public RecepcionesTab(ImportacionesAppService app, AuthSessionService session, AppSettings settings)
+    public RecepcionesTab(ImportacionesAppService app, AuthSessionService session, AppSettings settings, IAppSettingsStore? settingsStore = null)
     {
         _app = app;
         _session = session;
         _settings = settings;
+        _settingsStore = settingsStore;
 
         TableLayoutPanel root = new() { Dock = DockStyle.Fill, RowCount = 4, ColumnCount = 1 };
         root.RowStyles.Add(new RowStyle(SizeType.AutoSize));
@@ -117,9 +119,10 @@ public sealed class RecepcionesTab : TabControlBase
         AppTheme.StyleGrid(_grid, readOnly: true);
         ConfigureColumns();
         _grid.CellFormatting += OnGridCellFormatting;
+        _grid.SelectionChanged += (_, _) => UpdateActionButtons();
         _grid.CellDoubleClick += (_, _) =>
         {
-            if (_session.HasPermission(PermisoSistema.GestionarRecepciones))
+            if (_session.HasPermission(PermisoSistema.GestionarRecepciones) && _currentPedido?.EstadoPedido != EstadoPedido.Anulado)
             {
                 RunSafe(OpenIngresoDialogAsync);
             }
@@ -148,11 +151,11 @@ public sealed class RecepcionesTab : TabControlBase
             onRefresh: () => RunSafe(LoadSelectedOrderDetailsAsync),
             crudAndExtraActions:
             [
-                new ContextMenuEntry("Registrar Ingreso Bodega...", IconKind.Package, () => RunSafe(OpenIngresoDialogAsync), () => _session.HasPermission(PermisoSistema.GestionarRecepciones) && GetSelectedDetail() is not null),
-                new ContextMenuEntry("Marcar 100% Recibido", IconKind.Check, () => RunSafe(() => SetManualStatusAsync(EstadoRecepcion.Recibido)), () => _session.HasPermission(PermisoSistema.GestionarRecepciones) && GetSelectedDetail() is not null),
-                new ContextMenuEntry("Volver a Pendiente", IconKind.Refresh, () => RunSafe(() => SetManualStatusAsync(EstadoRecepcion.Pendiente)), () => _session.HasPermission(PermisoSistema.GestionarRecepciones) && GetSelectedDetail() is not null),
-                new ContextMenuEntry("Guardar N° Pedido SAP", IconKind.Save, () => RunSafe(SaveSapNumberAsync), () => _session.HasPermission(PermisoSistema.GestionarRecepciones) && _currentPedido is not null, SeparatorBefore: true),
-                new ContextMenuEntry("Exportar Recepción Excel (.xlsx)", IconKind.Excel, () => RunSafe(ExportExcelAsync), () => _currentPedido is not null)
+                new ContextMenuEntry("Registrar Ingreso Bodega...", IconKind.Package, () => RunSafe(OpenIngresoDialogAsync, _btnIngreso), () => CanModifyCurrentReception() && GetSelectedDetail() is not null),
+                new ContextMenuEntry("Marcar 100% Recibido", IconKind.Check, () => RunSafe(() => SetManualStatusAsync(EstadoRecepcion.Recibido), _btnRecibido), () => CanModifyCurrentReception() && GetSelectedDetail() is not null),
+                new ContextMenuEntry("Volver a Pendiente", IconKind.Refresh, () => RunSafe(() => SetManualStatusAsync(EstadoRecepcion.Pendiente), _btnPendiente), () => CanModifyCurrentReception() && GetSelectedDetail() is not null),
+                new ContextMenuEntry("Guardar N° Pedido SAP", IconKind.Save, () => RunSafe(SaveSapNumberAsync, _btnGuardarSap), () => CanModifyCurrentReception() && _currentPedido is not null, SeparatorBefore: true),
+                new ContextMenuEntry("Exportar Recepción Excel (.xlsx)", IconKind.Excel, () => RunSafe(ExportExcelAsync, _btnExcel), () => _currentPedido is not null)
             ]);
 
         ContextMenuHelper.AttachContainerMenu(
@@ -169,8 +172,8 @@ public sealed class RecepcionesTab : TabControlBase
                 ("N° Pedido SAP", _txtNumeroSap.Text.Trim())
             ],
             null,
-            new ContextMenuEntry("Guardar N° Pedido SAP", IconKind.Save, () => RunSafe(SaveSapNumberAsync), () => _session.HasPermission(PermisoSistema.GestionarRecepciones) && _currentPedido is not null),
-            new ContextMenuEntry("Exportar Recepción Excel", IconKind.Excel, () => RunSafe(ExportExcelAsync), () => _currentPedido is not null));
+            new ContextMenuEntry("Guardar N° Pedido SAP", IconKind.Save, () => RunSafe(SaveSapNumberAsync, _btnGuardarSap), () => CanModifyCurrentReception() && _currentPedido is not null),
+            new ContextMenuEntry("Exportar Recepción Excel", IconKind.Excel, () => RunSafe(ExportExcelAsync, _btnExcel), () => _currentPedido is not null));
     }
 
     public override async Task ActivateAsync()
@@ -181,8 +184,24 @@ public sealed class RecepcionesTab : TabControlBase
 
     public override void RefreshPermissions()
     {
-        EnsureAdminOrWarn(_session, PermisoSistema.GestionarRecepciones, _btnGuardarSap, _btnIngreso, _btnRecibido, _btnPendiente);
-        _txtNumeroSap.ReadOnly = !_session.HasPermission(PermisoSistema.GestionarRecepciones);
+        UpdateActionButtons();
+    }
+
+    private bool CanModifyCurrentReception() =>
+        _session.HasPermission(PermisoSistema.GestionarRecepciones)
+        && (_currentPedido is null || _currentPedido.EstadoPedido != EstadoPedido.Anulado);
+
+    private void UpdateActionButtons()
+    {
+        bool canWrite = _session.HasPermission(PermisoSistema.GestionarRecepciones);
+        bool notAnulado = _currentPedido is null || _currentPedido.EstadoPedido != EstadoPedido.Anulado;
+
+        _txtNumeroSap.ReadOnly = !(canWrite && notAnulado);
+        _btnGuardarSap.Enabled = canWrite && notAnulado;
+        _btnIngreso.Enabled = canWrite && notAnulado;
+        _btnRecibido.Enabled = canWrite && notAnulado;
+        _btnPendiente.Enabled = canWrite && notAnulado;
+        _btnExcel.Enabled = _currentPedido is not null;
     }
 
     public async Task OpenOrderAsync(string idPedido)
@@ -225,7 +244,7 @@ public sealed class RecepcionesTab : TabControlBase
         };
 
         string? keepId = selectId ?? _currentPedido?.IdPedido;
-        IReadOnlyList<PedidoImportacion> lista = await _app.GetPedidosAsync(planta, incluirAnulados: false, _txtFiltro.Text);
+        IReadOnlyList<PedidoImportacion> lista = await _app.GetPedidosAsync(planta, incluirAnulados: true, _txtFiltro.Text);
         _pedidos = [.. lista];
 
         _suppressReload = true;
@@ -237,7 +256,8 @@ public sealed class RecepcionesTab : TabControlBase
             {
                 PedidoImportacion p = _pedidos[i];
                 string sapLabel = string.IsNullOrWhiteSpace(p.NumeroPedidoSap) ? "Sin SAP" : $"SAP {p.NumeroPedidoSap}";
-                _cbPedidos.Items.Add($"{p.IdPedido} — {p.AsuntoProveedor} ({sapLabel})");
+                string anulPrefix = p.EstadoPedido == EstadoPedido.Anulado ? "[ANULADO] " : string.Empty;
+                _cbPedidos.Items.Add($"{anulPrefix}{p.IdPedido} — {p.AsuntoProveedor} ({sapLabel})");
                 if (!string.IsNullOrWhiteSpace(keepId) && string.Equals(p.IdPedido, keepId, StringComparison.OrdinalIgnoreCase))
                 {
                     selIndex = i;
@@ -263,8 +283,9 @@ public sealed class RecepcionesTab : TabControlBase
         if (_cbPedidos.SelectedIndex < 0 || _cbPedidos.SelectedIndex >= _pedidos.Count)
         {
             _currentPedido = null;
-            _lblInfoPedido.Text = "Sin solicitudes activas para mostrar.";
+            _lblInfoPedido.Text = "Sin solicitudes para mostrar.";
             _txtNumeroSap.Clear();
+            UpdateActionButtons();
             return;
         }
 
@@ -272,6 +293,7 @@ public sealed class RecepcionesTab : TabControlBase
         _currentPedido = await _app.GetPedidoCompletoAsync(id);
         if (_currentPedido is null)
         {
+            UpdateActionButtons();
             return;
         }
 
@@ -297,6 +319,7 @@ public sealed class RecepcionesTab : TabControlBase
         }
 
         AppTheme.PopulateGridFast(_grid, rows);
+        UpdateActionButtons();
         SetStatus($"Recepción cargada: {_currentPedido.IdPedido} ({_currentPedido.Detalles.Count} ítems).");
     }
 
@@ -323,6 +346,7 @@ public sealed class RecepcionesTab : TabControlBase
     {
         if (_currentPedido is null)
         {
+            MessageBox.Show(this, "Seleccione una solicitud primero para asignar N° de Pedido SAP.", "Recepción", MessageBoxButtons.OK, MessageBoxIcon.Information);
             return;
         }
 
@@ -362,27 +386,30 @@ public sealed class RecepcionesTab : TabControlBase
             det.IdItem,
             det.CodSap,
             det.Descripcion,
-            det.Cantidad);
+            det.Cantidad,
+            _session);
         dlg.ShowDialog(this);
-        await LoadSelectedOrderDetailsAsync();
+        await LoadOrdersListAsync(_currentPedido.IdPedido);
     }
 
     private async Task SetManualStatusAsync(EstadoRecepcion estado)
     {
         if (_currentPedido is null)
         {
+            MessageBox.Show(this, "Seleccione una solicitud primero.", "Recepción", MessageBoxButtons.OK, MessageBoxIcon.Information);
             return;
         }
 
         DetallePedido? det = GetSelectedDetail();
         if (det is null)
         {
+            MessageBox.Show(this, "Seleccione un ítem del pedido para cambiar su estado de recepción.", "Recepción", MessageBoxButtons.OK, MessageBoxIcon.Information);
             return;
         }
 
         await _app.SetEstadoRecepcionManualAsync(_currentPedido.IdPedido, det.IdItem, estado, DateOnly.FromDateTime(DateTime.Today));
         SetStatus($"Estado de recepción actualizado a {estado} para {det.CodSap}.");
-        await LoadSelectedOrderDetailsAsync();
+        await LoadOrdersListAsync(_currentPedido.IdPedido);
     }
 
     private async Task ExportExcelAsync()
@@ -392,20 +419,13 @@ public sealed class RecepcionesTab : TabControlBase
             return;
         }
 
-        using SaveFileDialog sfd = new()
-        {
-            Filter = "Libro de Excel (*.xlsx)|*.xlsx",
-            InitialDirectory = Directory.Exists(_settings.CarpetaExportacion) ? _settings.CarpetaExportacion : Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments),
-            FileName = $"Recepcion_{_currentPedido.IdPedido}.xlsx"
-        };
-        if (sfd.ShowDialog(this) != DialogResult.OK)
-        {
-            return;
-        }
-
-        string path = await _app.ExportRecepcionAsync(_currentPedido.IdPedido, sfd.FileName);
-        _settings.CarpetaExportacion = Path.GetDirectoryName(path) ?? _settings.CarpetaExportacion;
-        SetStatus($"Recepción exportada: {path}");
-        MessageBox.Show(this, $"Archivo generado:\n{path}", "Exportación Completa", MessageBoxButtons.OK, MessageBoxIcon.Information);
+        string idPedido = _currentPedido.IdPedido;
+        await RunExportDialogAsync(
+            "Libro de Excel (*.xlsx)|*.xlsx",
+            "xlsx",
+            $"Recepcion_{idPedido}_{_currentPedido.AsuntoProveedor}",
+            _settings,
+            _settingsStore,
+            filePath => Task.Run(() => _app.ExportRecepcionAsync(idPedido, filePath)));
     }
 }

@@ -1,8 +1,11 @@
+using System.Data;
+using System.Diagnostics;
 using System.Globalization;
 using Microsoft.Data.Sqlite;
 using SolicitudImportaciones.Domain.Entities;
 using SolicitudImportaciones.Domain.Enums;
 using SolicitudImportaciones.Domain.Services;
+using SolicitudImportaciones.Infrastructure.Diagnostics;
 
 namespace SolicitudImportaciones.Infrastructure.Persistence;
 
@@ -18,14 +21,14 @@ public sealed partial class SqliteImportacionesRepository
             cmd.CommandText = """
                 SELECT
                     (SELECT COUNT(*) FROM item),
-                    (SELECT COUNT(*) FROM pedidos WHERE LOWER(estado_pedido) <> 'anulado'),
-                    (SELECT COUNT(*) FROM pedidos WHERE UPPER(planta) = 'PE' AND LOWER(estado_pedido) <> 'anulado'),
-                    (SELECT COUNT(*) FROM pedidos WHERE UPPER(planta) = 'TE' AND LOWER(estado_pedido) <> 'anulado'),
-                    (SELECT COUNT(*) FROM pedidos WHERE LOWER(estado_pedido) = 'anulado'),
-                    (SELECT COUNT(*) FROM detalle_pedido dp INNER JOIN pedidos p ON p.id_pedido = dp.id_pedido WHERE LOWER(p.estado_pedido) <> 'anulado' AND LOWER(dp.estado_recepcion) IN ('pendiente','parcial')),
-                    (SELECT COUNT(*) FROM detalle_pedido WHERE LOWER(estado_recepcion) = 'recibido'),
+                    (SELECT COUNT(*) FROM pedidos WHERE estado_pedido COLLATE NOCASE <> 'anulado'),
+                    (SELECT COUNT(*) FROM pedidos WHERE planta COLLATE NOCASE = 'PE' AND estado_pedido COLLATE NOCASE <> 'anulado'),
+                    (SELECT COUNT(*) FROM pedidos WHERE planta COLLATE NOCASE = 'TE' AND estado_pedido COLLATE NOCASE <> 'anulado'),
+                    (SELECT COUNT(*) FROM pedidos WHERE estado_pedido COLLATE NOCASE = 'anulado'),
+                    (SELECT COUNT(*) FROM detalle_pedido dp INNER JOIN pedidos p ON p.id_pedido = dp.id_pedido WHERE p.estado_pedido COLLATE NOCASE <> 'anulado' AND dp.estado_recepcion COLLATE NOCASE IN ('pendiente','parcial')),
+                    (SELECT COUNT(*) FROM detalle_pedido WHERE estado_recepcion COLLATE NOCASE = 'recibido'),
                     (SELECT COUNT(*) FROM cotizaciones),
-                    (SELECT COALESCE(SUM(total_pesos), 0) FROM pedidos WHERE LOWER(estado_pedido) <> 'anulado');
+                    (SELECT COALESCE(SUM(total_pesos), 0) FROM pedidos WHERE estado_pedido COLLATE NOCASE <> 'anulado');
                 """;
             await using SqliteDataReader rdr = await cmd.ExecuteReaderAsync(ct).ConfigureAwait(false);
             if (await rdr.ReadAsync(ct).ConfigureAwait(false))
@@ -69,7 +72,7 @@ public sealed partial class SqliteImportacionesRepository
             res.ItemsCriticosUltimaConsulta = Convert.ToInt32(await cmdCrit.ExecuteScalarAsync(ct).ConfigureAwait(false), CultureInfo.InvariantCulture);
         }
 
-        res.PedidosRecientes = [.. await GetPedidosAsync(null, true, null, null, null, null, null, 12, ct).ConfigureAwait(false)];
+        res.PedidosRecientes = [.. await GetPedidosWithConnectionAsync(conn, null, true, null, null, null, null, null, 12, ct).ConfigureAwait(false)];
         return res;
     }
 
@@ -79,7 +82,11 @@ public sealed partial class SqliteImportacionesRepository
         await using SqliteCommand cmd = conn.CreateCommand();
         cmd.CommandText = """
             SELECT c.id_consulta, c.fecha_consulta, c.hora_consulta, c.estado_consulta, c.usuario_sap, c.archivo_origen,
-                   COALESCE((SELECT COUNT(*) FROM items_consulta ic WHERE ic.id_consulta = c.id_consulta), c.total_registros) AS total_reg
+                   CASE
+                       WHEN EXISTS (SELECT 1 FROM items_consulta ic WHERE ic.id_consulta = c.id_consulta)
+                           THEN (SELECT COUNT(*) FROM items_consulta ic WHERE ic.id_consulta = c.id_consulta)
+                       ELSE c.total_registros
+                   END AS total_reg
             FROM consultas_stock_item c
             ORDER BY c.id_consulta DESC;
             """;
@@ -137,7 +144,7 @@ public sealed partial class SqliteImportacionesRepository
         string q = (texto ?? string.Empty).Trim();
         if (!string.IsNullOrEmpty(q) && campo.HasValue)
         {
-            string pattern = $"%{q}%";
+            string pattern = $"%{EscapeLikePattern(q)}%";
             cmd.Parameters.AddWithValue("@q", pattern);
             string colExpr = campo.Value switch
             {
@@ -145,7 +152,7 @@ public sealed partial class SqliteImportacionesRepository
                 CampoBusquedaItem.CodProveedor => "COALESCE(i.cod_proveedor, '')",
                 _ => "CASE WHEN COALESCE(i.desc_item, '') <> '' THEN i.desc_item ELSE ic.desc_item END"
             };
-            whereClauses.Add($"{colExpr} LIKE @q COLLATE NOCASE");
+            whereClauses.Add($"{colExpr} LIKE @q COLLATE NOCASE ESCAPE '\\'");
         }
 
         string whereSql = string.Join(" AND ", whereClauses);
@@ -162,19 +169,26 @@ public sealed partial class SqliteImportacionesRepository
                 WHERE cod_sap <> ''
                 GROUP BY cod_sap COLLATE NOCASE
             ),
-            pend_agg AS (
-                SELECT dp.id_item,
-                       SUM(MAX(0, dp.cantidad - COALESCE(rec.recibido, 0))) AS cant_pendiente
+            ped_item AS (
+                SELECT dp.id_pedido,
+                       dp.id_item,
+                       SUM(dp.cantidad) AS cant_solicitada
                 FROM detalle_pedido dp
                 INNER JOIN pedidos p ON p.id_pedido = dp.id_pedido
+                WHERE p.estado_pedido COLLATE NOCASE <> 'anulado'
+                GROUP BY dp.id_pedido, dp.id_item
+                HAVING MAX(CASE WHEN dp.estado_recepcion COLLATE NOCASE IN ('pendiente', 'parcial') THEN 1 ELSE 0 END) = 1
+            ),
+            pend_agg AS (
+                SELECT pi.id_item,
+                       SUM(MAX(0, pi.cant_solicitada - COALESCE(rec.recibido, 0))) AS cant_pendiente
+                FROM ped_item pi
                 LEFT JOIN (
                     SELECT id_pedido, id_item, SUM(cantidad) AS recibido
                     FROM item_recibidos
                     GROUP BY id_pedido, id_item
-                ) rec ON rec.id_pedido = dp.id_pedido AND rec.id_item = dp.id_item
-                WHERE LOWER(p.estado_pedido) <> 'anulado'
-                  AND LOWER(dp.estado_recepcion) IN ('pendiente', 'parcial')
-                GROUP BY dp.id_item
+                ) rec ON rec.id_pedido = pi.id_pedido AND rec.id_item = pi.id_item
+                GROUP BY pi.id_item
             )
             SELECT ic.id_consulta,
                    COALESCE(i.id_item, 0) AS id_item,
@@ -198,39 +212,41 @@ public sealed partial class SqliteImportacionesRepository
             """;
 
         List<ItemConsultaStock> list = [];
-        await using SqliteDataReader rdr = await cmd.ExecuteReaderAsync(ct).ConfigureAwait(false);
-        while (await rdr.ReadAsync(ct).ConfigureAwait(false))
+        await using (SqliteDataReader rdr = await cmd.ExecuteReaderAsync(ct).ConfigureAwait(false))
         {
-            decimal cantPend = Convert.ToDecimal(rdr.GetDouble(13));
-            string obs = rdr.GetString(11);
-            if (string.IsNullOrWhiteSpace(obs) && cantPend > 0m)
+            while (await rdr.ReadAsync(ct).ConfigureAwait(false))
             {
-                obs = $"{cantPend:0.##} Pendientes";
-            }
+                decimal cantPend = Convert.ToDecimal(rdr.GetDouble(13));
+                string obs = rdr.GetString(11);
+                if (string.IsNullOrWhiteSpace(obs) && cantPend > 0m)
+                {
+                    obs = $"{cantPend:0.##} Pendientes";
+                }
 
-            list.Add(new ItemConsultaStock
-            {
-                IdConsulta = rdr.GetInt32(0),
-                IdItem = rdr.GetInt32(1),
-                CodSap = rdr.GetString(2),
-                CodProveedor = rdr.GetString(3),
-                Descripcion = rdr.GetString(4),
-                StockMinimo = Convert.ToDecimal(rdr.GetDouble(5)),
-                StockMaximo = Convert.ToDecimal(rdr.GetDouble(6)),
-                StockLibre = Convert.ToDecimal(rdr.GetDouble(7)),
-                DiasStockUnidad = Convert.ToDecimal(rdr.GetDouble(8)),
-                DiasEntrega = Convert.ToDecimal(rdr.GetDouble(9)),
-                Prioridad = rdr.GetInt32(10),
-                Observacion = obs,
-                CantidadSolicitar = Convert.ToDecimal(rdr.GetDouble(12)),
-                CantidadPendiente = cantPend
-            });
+                list.Add(new ItemConsultaStock
+                {
+                    IdConsulta = rdr.GetInt32(0),
+                    IdItem = rdr.GetInt32(1),
+                    CodSap = rdr.GetString(2),
+                    CodProveedor = rdr.GetString(3),
+                    Descripcion = rdr.GetString(4),
+                    StockMinimo = Convert.ToDecimal(rdr.GetDouble(5)),
+                    StockMaximo = Convert.ToDecimal(rdr.GetDouble(6)),
+                    StockLibre = Convert.ToDecimal(rdr.GetDouble(7)),
+                    DiasStockUnidad = Convert.ToDecimal(rdr.GetDouble(8)),
+                    DiasEntrega = Convert.ToDecimal(rdr.GetDouble(9)),
+                    Prioridad = rdr.GetInt32(10),
+                    Observacion = obs,
+                    CantidadSolicitar = Convert.ToDecimal(rdr.GetDouble(12)),
+                    CantidadPendiente = cantPend
+                });
+            }
         }
 
-        // Si el usuario buscó un texto y no hubo coincidencias en la consulta activa, buscar en el maestro general (como hacía consulta_like1 en VBA)
+        // Si el usuario buscó un texto y no hubo coincidencias en la consulta activa, buscar en el maestro general
         if (list.Count == 0 && !string.IsNullOrEmpty(q) && campo.HasValue && !soloCriticos && !soloPendientes && (!idGrupo.HasValue || idGrupo.Value <= 0))
         {
-            IReadOnlyList<RepuestoItem> fallback = await SearchItemsAsync(campo.Value, q, 300, ct).ConfigureAwait(false);
+            IReadOnlyList<RepuestoItem> fallback = await SearchItemsWithConnectionAsync(conn, campo.Value, q, 300, ct).ConfigureAwait(false);
             foreach (RepuestoItem f in fallback)
             {
                 list.Add(new ItemConsultaStock
@@ -260,17 +276,18 @@ public sealed partial class SqliteImportacionesRepository
                    p.n_pedido_sap,
                    p.fecha_pedido,
                    dp.id_item,
-                   COALESCE(NULLIF(dp.cod_sap, ''), i.cod_sap, ''),
-                   COALESCE(NULLIF(dp.cod_proveedor, ''), i.cod_proveedor, ''),
-                   COALESCE(NULLIF(dp.desc_item, ''), i.desc_item, ''),
-                   dp.cantidad,
+                   MAX(COALESCE(NULLIF(dp.cod_sap, ''), i.cod_sap, '')),
+                   MAX(COALESCE(NULLIF(dp.cod_proveedor, ''), i.cod_proveedor, '')),
+                   MAX(COALESCE(NULLIF(dp.desc_item, ''), i.desc_item, '')),
+                   SUM(dp.cantidad) AS cant_solicitada,
                    COALESCE((SELECT SUM(ir.cantidad) FROM item_recibidos ir WHERE ir.id_pedido = dp.id_pedido AND ir.id_item = dp.id_item), 0) AS recibido
             FROM detalle_pedido dp
             INNER JOIN pedidos p ON p.id_pedido = dp.id_pedido
             LEFT JOIN item i ON i.id_item = dp.id_item
             WHERE dp.id_item = @idItem
-              AND LOWER(p.estado_pedido) <> 'anulado'
-              AND LOWER(dp.estado_recepcion) IN ('pendiente', 'parcial')
+              AND p.estado_pedido COLLATE NOCASE <> 'anulado'
+            GROUP BY p.id_pedido, p.n_pedido_sap, p.fecha_pedido, dp.id_pedido, dp.id_item
+            HAVING MAX(CASE WHEN dp.estado_recepcion COLLATE NOCASE IN ('pendiente', 'parcial') THEN 1 ELSE 0 END) = 1
             ORDER BY p.fecha_pedido DESC, p.id_pedido DESC;
             """;
         cmd.Parameters.AddWithValue("@idItem", idItem);
@@ -313,10 +330,10 @@ public sealed partial class SqliteImportacionesRepository
                    p.n_pedido_sap,
                    p.fecha_pedido,
                    dp.id_item,
-                   COALESCE(NULLIF(dp.cod_sap, ''), i.cod_sap, ''),
-                   COALESCE(NULLIF(dp.cod_proveedor, ''), i.cod_proveedor, ''),
-                   COALESCE(NULLIF(dp.desc_item, ''), i.desc_item, ''),
-                   dp.cantidad,
+                   MAX(COALESCE(NULLIF(dp.cod_sap, ''), i.cod_sap, '')),
+                   MAX(COALESCE(NULLIF(dp.cod_proveedor, ''), i.cod_proveedor, '')),
+                   MAX(COALESCE(NULLIF(dp.desc_item, ''), i.desc_item, '')),
+                   SUM(dp.cantidad) AS cant_solicitada,
                    COALESCE(rec.recibido, 0)
             FROM detalle_pedido dp
             INNER JOIN pedidos p ON p.id_pedido = dp.id_pedido
@@ -327,8 +344,9 @@ public sealed partial class SqliteImportacionesRepository
                 FROM item_recibidos
                 GROUP BY id_pedido, id_item
             ) rec ON rec.id_pedido = dp.id_pedido AND rec.id_item = dp.id_item
-            WHERE LOWER(p.estado_pedido) <> 'anulado'
-              AND LOWER(dp.estado_recepcion) IN ('pendiente', 'parcial')
+            WHERE p.estado_pedido COLLATE NOCASE <> 'anulado'
+            GROUP BY p.id_pedido, p.n_pedido_sap, p.fecha_pedido, dp.id_pedido, dp.id_item, i.cod_sap
+            HAVING MAX(CASE WHEN dp.estado_recepcion COLLATE NOCASE IN ('pendiente', 'parcial') THEN 1 ELSE 0 END) = 1
             ORDER BY i.cod_sap ASC, p.fecha_pedido DESC;
             """;
 
@@ -355,8 +373,9 @@ public sealed partial class SqliteImportacionesRepository
 
     public async Task<int> SaveConsultaSapAsync(ConsultaStockSap cabecera, IReadOnlyList<ItemConsultaStock> filas, string usuario, CancellationToken ct = default)
     {
+        Stopwatch sw = Stopwatch.StartNew();
         await using SqliteConnection conn = await OpenConnectionAsync(ct).ConfigureAwait(false);
-        await using SqliteTransaction tx = conn.BeginTransaction();
+        await using SqliteTransaction tx = conn.BeginTransaction(IsolationLevel.Serializable);
 
         int nextId;
         await using (SqliteCommand maxCmd = conn.CreateCommand())
@@ -371,7 +390,7 @@ public sealed partial class SqliteImportacionesRepository
             tx,
             """
             INSERT INTO consultas_stock_item(id_consulta, fecha_consulta, hora_consulta, estado_consulta, usuario_sap, archivo_origen, total_registros)
-            VALUES(@id, @f, @h, @est, @usr, @ori, @tot);
+            VALUES(@id, @f, @h, @est, @usr, @ori, 0);
             """,
             ct,
             ("@id", nextId),
@@ -379,8 +398,7 @@ public sealed partial class SqliteImportacionesRepository
             ("@h", cabecera.HoraConsulta.ToString("HH:mm:ss", CultureInfo.InvariantCulture)),
             ("@est", cabecera.Estado),
             ("@usr", cabecera.UsuarioSap),
-            ("@ori", cabecera.ArchivoOrigen),
-            ("@tot", filas.Count)).ConfigureAwait(false);
+            ("@ori", cabecera.ArchivoOrigen)).ConfigureAwait(false);
 
         int maxItemId;
         await using (SqliteCommand maxItCmd = conn.CreateCommand())
@@ -398,15 +416,26 @@ public sealed partial class SqliteImportacionesRepository
             await using SqliteDataReader rdr = await sapCmd.ExecuteReaderAsync(ct).ConfigureAwait(false);
             while (await rdr.ReadAsync(ct).ConfigureAwait(false))
             {
-                existingSap.Add(rdr.GetString(0));
+                string existing = rdr.GetString(0).Trim();
+                if (!string.IsNullOrEmpty(existing))
+                {
+                    existingSap.Add(existing);
+                }
             }
         }
 
         await using SqliteCommand insRow = conn.CreateCommand();
         insRow.Transaction = tx;
         insRow.CommandText = """
-            INSERT OR REPLACE INTO items_consulta(id_consulta, cod_sap, desc_item, stk_min, stk_max, stk_libre, obs_item, cant_solicitar)
-            VALUES(@idc, @sap, @desc, @min, @max, @lib, @obs, @sol);
+            INSERT INTO items_consulta(id_consulta, cod_sap, desc_item, stk_min, stk_max, stk_libre, obs_item, cant_solicitar)
+            VALUES(@idc, @sap, @desc, @min, @max, @lib, @obs, @sol)
+            ON CONFLICT(id_consulta, cod_sap) DO UPDATE SET
+                desc_item = excluded.desc_item,
+                stk_min = excluded.stk_min,
+                stk_max = excluded.stk_max,
+                stk_libre = excluded.stk_libre,
+                obs_item = excluded.obs_item,
+                cant_solicitar = excluded.cant_solicitar;
             """;
         insRow.Parameters.Add("@idc", SqliteType.Integer);
         insRow.Parameters.Add("@sap", SqliteType.Text);
@@ -422,15 +451,17 @@ public sealed partial class SqliteImportacionesRepository
         insNewItem.Transaction = tx;
         insNewItem.CommandText = """
             INSERT INTO item(id_item, cod_sap, cod_proveedor, desc_item, d_stock_unidad, dias_entrega, prioridad_item, actualizado_en_utc)
-            VALUES(@id, @sap, '', @desc, 0, 0, 0, @ts);
+            VALUES(@id, @sap, @prov, @desc, 0, 0, 0, @ts);
             """;
         insNewItem.Parameters.Add("@id", SqliteType.Integer);
         insNewItem.Parameters.Add("@sap", SqliteType.Text);
+        insNewItem.Parameters.Add("@prov", SqliteType.Text);
         insNewItem.Parameters.Add("@desc", SqliteType.Text);
         insNewItem.Parameters.Add("@ts", SqliteType.Text);
         insNewItem.Prepare();
 
         string nowUtc = DateTime.UtcNow.ToString("O", CultureInfo.InvariantCulture);
+        int insertedRows = 0;
         int newItemsCreated = 0;
 
         foreach (ItemConsultaStock row in filas)
@@ -443,22 +474,23 @@ public sealed partial class SqliteImportacionesRepository
 
             insRow.Parameters["@idc"].Value = nextId;
             insRow.Parameters["@sap"].Value = sap;
-            insRow.Parameters["@desc"].Value = row.Descripcion;
+            insRow.Parameters["@desc"].Value = row.Descripcion.Trim();
             insRow.Parameters["@min"].Value = (double)row.StockMinimo;
             insRow.Parameters["@max"].Value = (double)row.StockMaximo;
             insRow.Parameters["@lib"].Value = (double)row.StockLibre;
-            insRow.Parameters["@obs"].Value = row.Observacion;
+            insRow.Parameters["@obs"].Value = row.Observacion.Trim();
             insRow.Parameters["@sol"].Value = (double)row.CantidadSolicitar;
             await insRow.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
+            insertedRows++;
 
-            if (!existingSap.Contains(sap))
+            if (existingSap.Add(sap))
             {
                 maxItemId++;
-                existingSap.Add(sap);
                 newItemsCreated++;
                 insNewItem.Parameters["@id"].Value = maxItemId;
                 insNewItem.Parameters["@sap"].Value = sap;
-                insNewItem.Parameters["@desc"].Value = row.Descripcion;
+                insNewItem.Parameters["@prov"].Value = row.CodProveedor.Trim();
+                insNewItem.Parameters["@desc"].Value = row.Descripcion.Trim();
                 insNewItem.Parameters["@ts"].Value = nowUtc;
                 await insNewItem.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
             }
@@ -467,9 +499,17 @@ public sealed partial class SqliteImportacionesRepository
         await ExecuteTxAsync(
             conn,
             tx,
+            "UPDATE consultas_stock_item SET total_registros = @tot WHERE id_consulta = @id;",
+            ct,
+            ("@id", nextId),
+            ("@tot", insertedRows)).ConfigureAwait(false);
+
+        await ExecuteTxAsync(
+            conn,
+            tx,
             """
             INSERT INTO import_history(timestamp_utc, usuario, tipo_origen, origen_detalle, destino_detalle, leidos_origen, importados_nuevos, omitidos, estado, observacion)
-            VALUES(@ts, @usr, 'SAP P020', @ori, @dst, @leidos, @imp, 0, 'COMPLETADA', @obs);
+            VALUES(@ts, @usr, 'SAP P020', @ori, @dst, @leidos, @imp, @omi, 'COMPLETADA', @obs);
             """,
             ct,
             ("@ts", nowUtc),
@@ -478,16 +518,30 @@ public sealed partial class SqliteImportacionesRepository
             ("@dst", $"Consulta #{nextId}"),
             ("@leidos", filas.Count),
             ("@imp", newItemsCreated),
-            ("@obs", $"Consulta SAP importada con {filas.Count} líneas y {newItemsCreated} repuestos nuevos en maestro.")).ConfigureAwait(false);
+            ("@omi", Math.Max(0, filas.Count - insertedRows)),
+            ("@obs", $"Consulta SAP importada con {insertedRows} líneas válidas y {newItemsCreated} repuestos nuevos en maestro.")).ConfigureAwait(false);
 
-        await AddAuditTxAsync(conn, tx, usuario, "IMPORTAR_SAP", "ConsultasStock", nextId.ToString(CultureInfo.InvariantCulture), $"Archivo: {cabecera.ArchivoOrigen}, Filas: {filas.Count}", ct).ConfigureAwait(false);
+        await AddAuditTxAsync(conn, tx, usuario, "IMPORTAR_SAP", "ConsultasStock", nextId.ToString(CultureInfo.InvariantCulture), $"Archivo: {cabecera.ArchivoOrigen}, Filas: {insertedRows}", ct).ConfigureAwait(false);
         await tx.CommitAsync(ct).ConfigureAwait(false);
+        sw.Stop();
+        AppLogger.Metric("Database", "SaveConsultaSap", sw.ElapsedMilliseconds, $"consulta={nextId}, filas={insertedRows}");
         return nextId;
     }
 
     public async Task<IReadOnlyList<RepuestoItem>> SearchItemsAsync(CampoBusquedaItem campo, string? texto, int maxRows = 500, CancellationToken ct = default)
     {
         await using SqliteConnection conn = await OpenConnectionAsync(ct).ConfigureAwait(false);
+        return await SearchItemsWithConnectionAsync(conn, campo, texto, maxRows, ct).ConfigureAwait(false);
+    }
+
+    private static async Task<IReadOnlyList<RepuestoItem>> SearchItemsWithConnectionAsync(
+        SqliteConnection conn,
+        CampoBusquedaItem campo,
+        string? texto,
+        int maxRows,
+        CancellationToken ct)
+    {
+        int safeLimit = Math.Clamp(maxRows <= 0 ? 500 : maxRows, 1, 5000);
         await using SqliteCommand cmd = conn.CreateCommand();
         string q = (texto ?? string.Empty).Trim();
         string where = string.Empty;
@@ -499,8 +553,8 @@ public sealed partial class SqliteImportacionesRepository
                 CampoBusquedaItem.CodProveedor => "cod_proveedor",
                 _ => "desc_item"
             };
-            where = $"WHERE {col} LIKE @q COLLATE NOCASE";
-            cmd.Parameters.AddWithValue("@q", $"%{q}%");
+            where = $"WHERE {col} LIKE @q COLLATE NOCASE ESCAPE '\\'";
+            cmd.Parameters.AddWithValue("@q", $"%{EscapeLikePattern(q)}%");
         }
 
         cmd.CommandText = $"""
@@ -510,7 +564,7 @@ public sealed partial class SqliteImportacionesRepository
             ORDER BY id_item DESC
             LIMIT @limit;
             """;
-        cmd.Parameters.AddWithValue("@limit", maxRows);
+        cmd.Parameters.AddWithValue("@limit", safeLimit);
 
         List<RepuestoItem> list = [];
         await using SqliteDataReader rdr = await cmd.ExecuteReaderAsync(ct).ConfigureAwait(false);
@@ -535,7 +589,7 @@ public sealed partial class SqliteImportacionesRepository
     public async Task<RepuestoItem> SaveItemAsync(RepuestoItem item, string usuario, CancellationToken ct = default)
     {
         await using SqliteConnection conn = await OpenConnectionAsync(ct).ConfigureAwait(false);
-        await using SqliteTransaction tx = conn.BeginTransaction();
+        await using SqliteTransaction tx = conn.BeginTransaction(IsolationLevel.Serializable);
         string now = DateTime.UtcNow.ToString("O", CultureInfo.InvariantCulture);
 
         if (item.IdItem <= 0)
@@ -566,7 +620,7 @@ public sealed partial class SqliteImportacionesRepository
         }
         else
         {
-            await ExecuteTxAsync(
+            int affected = await ExecuteTxAsync(
                 conn,
                 tx,
                 """
@@ -589,6 +643,11 @@ public sealed partial class SqliteImportacionesRepository
                 ("@de", (double)item.DiasEntrega),
                 ("@pri", item.Prioridad),
                 ("@ts", now)).ConfigureAwait(false);
+
+            if (affected == 0)
+            {
+                throw new InvalidOperationException($"No existe el repuesto #{item.IdItem}.");
+            }
 
             await AddAuditTxAsync(conn, tx, usuario, "ACTUALIZAR_ITEM", "Item", item.IdItem.ToString(CultureInfo.InvariantCulture), $"{item.CodSap} - {item.Descripcion}", ct).ConfigureAwait(false);
         }
@@ -622,8 +681,22 @@ public sealed partial class SqliteImportacionesRepository
     public async Task<GrupoItem> SaveGrupoAsync(GrupoItem grupo, string usuario, CancellationToken ct = default)
     {
         await using SqliteConnection conn = await OpenConnectionAsync(ct).ConfigureAwait(false);
-        await using SqliteTransaction tx = conn.BeginTransaction();
+        await using SqliteTransaction tx = conn.BeginTransaction(IsolationLevel.Serializable);
         string nom = grupo.Nombre.Trim();
+
+        await using (SqliteCommand dupCmd = conn.CreateCommand())
+        {
+            dupCmd.Transaction = tx;
+            dupCmd.CommandText = "SELECT COUNT(*) FROM grupos WHERE desc_grupo = @nom COLLATE NOCASE AND id_grupo <> @id;";
+            dupCmd.Parameters.AddWithValue("@nom", nom);
+            dupCmd.Parameters.AddWithValue("@id", grupo.IdGrupo);
+            long exists = Convert.ToInt64(await dupCmd.ExecuteScalarAsync(ct).ConfigureAwait(false), CultureInfo.InvariantCulture);
+            if (exists > 0)
+            {
+                throw new InvalidOperationException($"Ya existe un grupo llamado '{nom}'.");
+            }
+        }
+
         if (grupo.IdGrupo <= 0)
         {
             await using SqliteCommand maxCmd = conn.CreateCommand();
@@ -636,10 +709,16 @@ public sealed partial class SqliteImportacionesRepository
         }
         else
         {
-            await ExecuteTxAsync(conn, tx, "UPDATE grupos SET desc_grupo = @nom WHERE id_grupo = @id;", ct, ("@id", grupo.IdGrupo), ("@nom", nom)).ConfigureAwait(false);
+            int affected = await ExecuteTxAsync(conn, tx, "UPDATE grupos SET desc_grupo = @nom WHERE id_grupo = @id;", ct, ("@id", grupo.IdGrupo), ("@nom", nom)).ConfigureAwait(false);
+            if (affected == 0)
+            {
+                throw new InvalidOperationException($"No existe el grupo #{grupo.IdGrupo}.");
+            }
+
             await AddAuditTxAsync(conn, tx, usuario, "ACTUALIZAR_GRUPO", "Grupos", grupo.IdGrupo.ToString(CultureInfo.InvariantCulture), nom, ct).ConfigureAwait(false);
         }
 
+        grupo.Nombre = nom;
         await tx.CommitAsync(ct).ConfigureAwait(false);
         return grupo;
     }
@@ -647,35 +726,58 @@ public sealed partial class SqliteImportacionesRepository
     public async Task DeleteGrupoAsync(int idGrupo, string usuario, CancellationToken ct = default)
     {
         await using SqliteConnection conn = await OpenConnectionAsync(ct).ConfigureAwait(false);
-        await using SqliteTransaction tx = conn.BeginTransaction();
-        await ExecuteTxAsync(conn, tx, "DELETE FROM grupos WHERE id_grupo = @id;", ct, ("@id", idGrupo)).ConfigureAwait(false);
-        await AddAuditTxAsync(conn, tx, usuario, "ELIMINAR_GRUPO", "Grupos", idGrupo.ToString(CultureInfo.InvariantCulture), "Grupo eliminado", ct).ConfigureAwait(false);
+        await using SqliteTransaction tx = conn.BeginTransaction(IsolationLevel.Serializable);
+        int affected = await ExecuteTxAsync(conn, tx, "DELETE FROM grupos WHERE id_grupo = @id;", ct, ("@id", idGrupo)).ConfigureAwait(false);
+        if (affected > 0)
+        {
+            await AddAuditTxAsync(conn, tx, usuario, "ELIMINAR_GRUPO", "Grupos", idGrupo.ToString(CultureInfo.InvariantCulture), "Grupo eliminado", ct).ConfigureAwait(false);
+        }
+
         await tx.CommitAsync(ct).ConfigureAwait(false);
     }
 
     public async Task AssignItemsToGrupoAsync(int idGrupo, IEnumerable<int> itemIds, string usuario, CancellationToken ct = default)
     {
         await using SqliteConnection conn = await OpenConnectionAsync(ct).ConfigureAwait(false);
-        await using SqliteTransaction tx = conn.BeginTransaction();
-        int count = 0;
-        foreach (int idItem in itemIds.Distinct())
-        {
-            if (idItem <= 0)
-            {
-                continue;
-            }
+        await using SqliteTransaction tx = conn.BeginTransaction(IsolationLevel.Serializable);
 
-            await ExecuteTxAsync(
-                conn,
-                tx,
-                "INSERT OR IGNORE INTO grupos_item(id_grupo, id_item, cod_sap) SELECT @g, id_item, cod_sap FROM item WHERE id_item = @i;",
-                ct,
-                ("@g", idGrupo),
-                ("@i", idItem)).ConfigureAwait(false);
-            count++;
+        await using (SqliteCommand chkGrp = conn.CreateCommand())
+        {
+            chkGrp.Transaction = tx;
+            chkGrp.CommandText = "SELECT COUNT(*) FROM grupos WHERE id_grupo = @g;";
+            chkGrp.Parameters.AddWithValue("@g", idGrupo);
+            if (Convert.ToInt64(await chkGrp.ExecuteScalarAsync(ct).ConfigureAwait(false), CultureInfo.InvariantCulture) == 0)
+            {
+                throw new InvalidOperationException($"No existe el grupo #{idGrupo}.");
+            }
         }
 
-        await AddAuditTxAsync(conn, tx, usuario, "ASIGNAR_GRUPO", "GruposItem", idGrupo.ToString(CultureInfo.InvariantCulture), $"{count} ítems asociados", ct).ConfigureAwait(false);
+        int inserted = 0;
+        await using (SqliteCommand cmd = conn.CreateCommand())
+        {
+            cmd.Transaction = tx;
+            cmd.CommandText = "INSERT OR IGNORE INTO grupos_item(id_grupo, id_item, cod_sap) SELECT @g, id_item, cod_sap FROM item WHERE id_item = @i;";
+            cmd.Parameters.Add("@g", SqliteType.Integer).Value = idGrupo;
+            SqliteParameter pItem = cmd.Parameters.Add("@i", SqliteType.Integer);
+            cmd.Prepare();
+
+            foreach (int idItem in itemIds.Distinct())
+            {
+                if (idItem <= 0)
+                {
+                    continue;
+                }
+
+                pItem.Value = idItem;
+                inserted += await cmd.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
+            }
+        }
+
+        if (inserted > 0)
+        {
+            await AddAuditTxAsync(conn, tx, usuario, "ASIGNAR_GRUPO", "GruposItem", idGrupo.ToString(CultureInfo.InvariantCulture), $"{inserted} ítems nuevos asociados", ct).ConfigureAwait(false);
+        }
+
         await tx.CommitAsync(ct).ConfigureAwait(false);
     }
 
@@ -726,7 +828,7 @@ public sealed partial class SqliteImportacionesRepository
     public async Task<DestinoItem> SaveDestinoAsync(DestinoItem destino, string usuario, CancellationToken ct = default)
     {
         await using SqliteConnection conn = await OpenConnectionAsync(ct).ConfigureAwait(false);
-        await using SqliteTransaction tx = conn.BeginTransaction();
+        await using SqliteTransaction tx = conn.BeginTransaction(IsolationLevel.Serializable);
         string nom = destino.Nombre.Trim();
         if (destino.IdDestino <= 0)
         {
@@ -740,10 +842,16 @@ public sealed partial class SqliteImportacionesRepository
         }
         else
         {
-            await ExecuteTxAsync(conn, tx, "UPDATE destino_item SET desc_destino = @nom WHERE id_destino = @id;", ct, ("@id", destino.IdDestino), ("@nom", nom)).ConfigureAwait(false);
+            int affected = await ExecuteTxAsync(conn, tx, "UPDATE destino_item SET desc_destino = @nom WHERE id_destino = @id;", ct, ("@id", destino.IdDestino), ("@nom", nom)).ConfigureAwait(false);
+            if (affected == 0)
+            {
+                throw new InvalidOperationException($"No existe el destino #{destino.IdDestino}.");
+            }
+
             await AddAuditTxAsync(conn, tx, usuario, "ACTUALIZAR_DESTINO", "DestinoItem", destino.IdDestino.ToString(CultureInfo.InvariantCulture), nom, ct).ConfigureAwait(false);
         }
 
+        destino.Nombre = nom;
         await tx.CommitAsync(ct).ConfigureAwait(false);
         return destino;
     }
@@ -751,18 +859,39 @@ public sealed partial class SqliteImportacionesRepository
     public async Task AssignDestinoToItemAsync(int idItem, int idDestino, string usuario, CancellationToken ct = default)
     {
         await using SqliteConnection conn = await OpenConnectionAsync(ct).ConfigureAwait(false);
-        await using SqliteTransaction tx = conn.BeginTransaction();
-        await ExecuteTxAsync(conn, tx, "INSERT OR IGNORE INTO destinos_item(id_item, id_destino) VALUES(@i, @d);", ct, ("@i", idItem), ("@d", idDestino)).ConfigureAwait(false);
-        await AddAuditTxAsync(conn, tx, usuario, "ASIGNAR_DESTINO", "DestinosItem", $"{idItem}:{idDestino}", "Destino asignado a ítem", ct).ConfigureAwait(false);
+        await using SqliteTransaction tx = conn.BeginTransaction(IsolationLevel.Serializable);
+
+        int inserted = await ExecuteTxAsync(
+            conn,
+            tx,
+            """
+            INSERT OR IGNORE INTO destinos_item(id_item, id_destino)
+            SELECT @i, @d
+            WHERE EXISTS (SELECT 1 FROM item WHERE id_item = @i)
+              AND EXISTS (SELECT 1 FROM destino_item WHERE id_destino = @d);
+            """,
+            ct,
+            ("@i", idItem),
+            ("@d", idDestino)).ConfigureAwait(false);
+
+        if (inserted > 0)
+        {
+            await AddAuditTxAsync(conn, tx, usuario, "ASIGNAR_DESTINO", "DestinosItem", $"{idItem}:{idDestino}", "Destino asignado a ítem", ct).ConfigureAwait(false);
+        }
+
         await tx.CommitAsync(ct).ConfigureAwait(false);
     }
 
     public async Task RemoveDestinoFromItemAsync(int idItem, int idDestino, string usuario, CancellationToken ct = default)
     {
         await using SqliteConnection conn = await OpenConnectionAsync(ct).ConfigureAwait(false);
-        await using SqliteTransaction tx = conn.BeginTransaction();
-        await ExecuteTxAsync(conn, tx, "DELETE FROM destinos_item WHERE id_item = @i AND id_destino = @d;", ct, ("@i", idItem), ("@d", idDestino)).ConfigureAwait(false);
-        await AddAuditTxAsync(conn, tx, usuario, "QUITAR_DESTINO", "DestinosItem", $"{idItem}:{idDestino}", "Destino desvinculado", ct).ConfigureAwait(false);
+        await using SqliteTransaction tx = conn.BeginTransaction(IsolationLevel.Serializable);
+        int deleted = await ExecuteTxAsync(conn, tx, "DELETE FROM destinos_item WHERE id_item = @i AND id_destino = @d;", ct, ("@i", idItem), ("@d", idDestino)).ConfigureAwait(false);
+        if (deleted > 0)
+        {
+            await AddAuditTxAsync(conn, tx, usuario, "QUITAR_DESTINO", "DestinosItem", $"{idItem}:{idDestino}", "Destino desvinculado", ct).ConfigureAwait(false);
+        }
+
         await tx.CommitAsync(ct).ConfigureAwait(false);
     }
 
@@ -800,7 +929,7 @@ public sealed partial class SqliteImportacionesRepository
     public async Task<CostoItem> AddCostoItemAsync(CostoItem costo, string usuario, CancellationToken ct = default)
     {
         await using SqliteConnection conn = await OpenConnectionAsync(ct).ConfigureAwait(false);
-        await using SqliteTransaction tx = conn.BeginTransaction();
+        await using SqliteTransaction tx = conn.BeginTransaction(IsolationLevel.Serializable);
 
         await using (SqliteCommand maxCmd = conn.CreateCommand())
         {
@@ -842,9 +971,13 @@ public sealed partial class SqliteImportacionesRepository
     public async Task DeleteCostoItemAsync(int idItem, int idCosto, string usuario, CancellationToken ct = default)
     {
         await using SqliteConnection conn = await OpenConnectionAsync(ct).ConfigureAwait(false);
-        await using SqliteTransaction tx = conn.BeginTransaction();
-        await ExecuteTxAsync(conn, tx, "DELETE FROM costos_item WHERE id_item = @i AND id_costo = @c;", ct, ("@i", idItem), ("@c", idCosto)).ConfigureAwait(false);
-        await AddAuditTxAsync(conn, tx, usuario, "ELIMINAR_COSTO", "CostosItem", $"{idItem}:{idCosto}", "Registro de costo eliminado", ct).ConfigureAwait(false);
+        await using SqliteTransaction tx = conn.BeginTransaction(IsolationLevel.Serializable);
+        int deleted = await ExecuteTxAsync(conn, tx, "DELETE FROM costos_item WHERE id_item = @i AND id_costo = @c;", ct, ("@i", idItem), ("@c", idCosto)).ConfigureAwait(false);
+        if (deleted > 0)
+        {
+            await AddAuditTxAsync(conn, tx, usuario, "ELIMINAR_COSTO", "CostosItem", $"{idItem}:{idCosto}", "Registro de costo eliminado", ct).ConfigureAwait(false);
+        }
+
         await tx.CommitAsync(ct).ConfigureAwait(false);
     }
 

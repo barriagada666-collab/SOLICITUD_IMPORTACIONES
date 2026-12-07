@@ -4,6 +4,7 @@ using SolicitudImportaciones.Desktop.Theme;
 using SolicitudImportaciones.Domain.Entities;
 using SolicitudImportaciones.Domain.Enums;
 using SolicitudImportaciones.Domain.Services;
+using SolicitudImportaciones.Infrastructure.Diagnostics;
 
 namespace SolicitudImportaciones.Desktop.Printing;
 
@@ -28,10 +29,16 @@ public static class DirectPrintService
     public static PrintDocument CreatePedidoPrintDocument(PedidoImportacion pedido, PlantaConfiguracion cfg)
     {
         int lineCursor = 0;
+        bool headerDrawn = false;
         PrintDocument doc = new();
-        doc.DocumentName = $"Solicitud_{pedido.IdPedido}";
+        doc.DocumentName = AppTheme.SanitizeFileName($"Solicitud_{pedido.IdPedido}", "Solicitud");
         doc.DefaultPageSettings.Landscape = pedido.Detalles.Count > 0;
         doc.DefaultPageSettings.Margins = new Margins(42, 42, 38, 42);
+        doc.BeginPrint += (_, _) =>
+        {
+            lineCursor = 0;
+            headerDrawn = false;
+        };
 
         doc.PrintPage += (_, e) =>
         {
@@ -39,8 +46,9 @@ public static class DirectPrintService
             RectangleF bounds = e.MarginBounds;
             float y = DrawHeader(g, bounds, $"SOLICITUD DE IMPORTACIÓN — PLANTA {pedido.Planta}", $"Documento Oficial N° {pedido.IdPedido} · Fecha: {pedido.FechaPedido:dd-MM-yyyy}");
 
-            if (lineCursor == 0)
+            if (!headerDrawn)
             {
+                headerDrawn = true;
                 using Font fLbl = new("Segoe UI", 8.5f, FontStyle.Bold);
                 using Font fVal = new("Segoe UI", 8.5f, FontStyle.Regular);
                 using SolidBrush bPetrol = new(AppTheme.SidebarDark);
@@ -61,49 +69,52 @@ public static class DirectPrintService
                 y += 22f;
             }
 
-            float[] colWidths = [32f, 92f, 98f, 102f, 84f, 160f, 52f, 80f, 84f, 40f];
-            float fixedW = colWidths[0] + colWidths[1] + colWidths[2] + colWidths[3] + colWidths[4] + colWidths[6] + colWidths[7] + colWidths[8] + colWidths[9];
-            colWidths[5] = Math.Max(90f, bounds.Width - fixedW);
-            string[] headers = ["N°", "Cod. SAP", "Cod. Prov.", "Destino", "Proforma", "Denominación", "Cant.", "Valor", "Total", "Mon."];
-            y = DrawTableHeader(g, bounds.Left, y, colWidths, headers);
-
-            using Font fRow = new("Segoe UI", 8f);
-            using SolidBrush bCell = new(AppTheme.TextPrimary);
-            using SolidBrush bAlt = new(AppTheme.GridAltRow);
-            using Pen borderPen = new(AppTheme.CardBorder, 0.7f);
-
-            float maxBodyBottom = bounds.Bottom - 110f;
-            while (lineCursor < pedido.Detalles.Count)
+            if (lineCursor < pedido.Detalles.Count)
             {
-                if (y + 20f > maxBodyBottom)
+                float[] colWidths = [32f, 92f, 98f, 102f, 84f, 160f, 52f, 80f, 84f, 40f];
+                float fixedW = colWidths[0] + colWidths[1] + colWidths[2] + colWidths[3] + colWidths[4] + colWidths[6] + colWidths[7] + colWidths[8] + colWidths[9];
+                colWidths[5] = Math.Max(90f, bounds.Width - fixedW);
+                string[] headers = ["N°", "Cod. SAP", "Cod. Prov.", "Destino", "Proforma", "Denominación", "Cant.", "Valor", "Total", "Mon."];
+                y = DrawTableHeader(g, bounds.Left, y, colWidths, headers);
+
+                using Font fRow = new("Segoe UI", 8f);
+                using SolidBrush bCell = new(AppTheme.TextPrimary);
+                using SolidBrush bAlt = new(AppTheme.GridAltRow);
+                using Pen borderPen = new(AppTheme.CardBorder, 0.7f);
+
+                float maxBodyBottom = bounds.Bottom - 110f;
+                while (lineCursor < pedido.Detalles.Count)
                 {
-                    e.HasMorePages = true;
-                    return;
+                    if (y + 20f > maxBodyBottom)
+                    {
+                        e.HasMorePages = true;
+                        return;
+                    }
+
+                    DetallePedido d = pedido.Detalles[lineCursor];
+                    if (lineCursor % 2 == 1)
+                    {
+                        g.FillRectangle(bAlt, bounds.Left, y, bounds.Width, 20f);
+                    }
+
+                    string[] vals =
+                    [
+                        d.Posicion.ToString(CultureInfo.InvariantCulture),
+                        d.CodSap,
+                        d.CodProveedor,
+                        d.Destino,
+                        d.Proforma,
+                        d.Descripcion,
+                        FormatQty(d.Cantidad),
+                        d.CostoUnitario.ToString("N4", ClCulture),
+                        d.TotalLinea.ToString("N2", ClCulture),
+                        d.Moneda.ToString()
+                    ];
+
+                    DrawTableRow(g, bounds.Left, y, 20f, colWidths, vals, fRow, bCell, borderPen, rightAlignFromCol: 6);
+                    y += 20f;
+                    lineCursor++;
                 }
-
-                DetallePedido d = pedido.Detalles[lineCursor];
-                if (lineCursor % 2 == 1)
-                {
-                    g.FillRectangle(bAlt, bounds.Left, y, bounds.Width, 20f);
-                }
-
-                string[] vals =
-                [
-                    d.Posicion.ToString(CultureInfo.InvariantCulture),
-                    d.CodSap,
-                    d.CodProveedor,
-                    d.Destino,
-                    d.Proforma,
-                    d.Descripcion,
-                    FormatQty(d.Cantidad),
-                    d.CostoUnitario.ToString("N4", ClCulture),
-                    d.TotalLinea.ToString("N2", ClCulture),
-                    d.Moneda.ToString()
-                ];
-
-                DrawTableRow(g, bounds.Left, y, 20f, colWidths, vals, fRow, bCell, borderPen, rightAlignFromCol: 6);
-                y += 20f;
-                lineCursor++;
             }
 
             // Verificar espacio para totales + anexos + firmas; saltar de página si queda apretado
@@ -190,10 +201,16 @@ public static class DirectPrintService
     public static PrintDocument CreateCotizacionPrintDocument(Cotizacion cotizacion)
     {
         int cursor = 0;
+        bool headerDrawn = false;
         PrintDocument doc = new();
-        doc.DocumentName = $"Cotizacion_{cotizacion.IdCotizacion}";
+        doc.DocumentName = AppTheme.SanitizeFileName($"Cotizacion_{cotizacion.IdCotizacion}", "Cotizacion");
         doc.DefaultPageSettings.Landscape = true;
         doc.DefaultPageSettings.Margins = new Margins(40, 40, 38, 42);
+        doc.BeginPrint += (_, _) =>
+        {
+            cursor = 0;
+            headerDrawn = false;
+        };
 
         doc.PrintPage += (_, e) =>
         {
@@ -201,8 +218,9 @@ public static class DirectPrintService
             RectangleF bounds = e.MarginBounds;
             float y = DrawHeader(g, bounds, $"SOLICITUD DE COTIZACIÓN N° {cotizacion.IdCotizacion}", $"Fecha: {cotizacion.FechaCotizacion:dd-MM-yyyy}");
 
-            if (cursor == 0)
+            if (!headerDrawn)
             {
+                headerDrawn = true;
                 using Font fLbl = new("Segoe UI", 8.5f, FontStyle.Bold);
                 using Font fVal = new("Segoe UI", 8.5f, FontStyle.Regular);
                 using SolidBrush bNavy = new(AppTheme.SidebarDark);
@@ -215,6 +233,15 @@ public static class DirectPrintService
                 g.DrawString($"Dirección: {cotizacion.Direccion}   |   Fono: {cotizacion.FonoFaxContacto}", fVal, bTxt, bounds.Left, y);
                 g.DrawString($"Obs.: {cotizacion.Observacion}", fVal, bTxt, bounds.Left + bounds.Width * 0.48f, y);
                 y += 22f;
+            }
+
+            if (cotizacion.Detalles.Count == 0)
+            {
+                using Font fEmpty = new("Segoe UI", 8.5f, FontStyle.Italic);
+                using SolidBrush bGray = new(AppTheme.TextSecondary);
+                g.DrawString("Sin repuestos registrados en esta cotización.", fEmpty, bGray, bounds.Left, y + 6f);
+                e.HasMorePages = false;
+                return;
             }
 
             float[] cols = [36f, 108f, 122f, 200f, 70f, 165f];
@@ -291,9 +318,14 @@ public static class DirectPrintService
         int cursor = 0;
         int pageNum = 0;
         PrintDocument doc = new();
-        doc.DocumentName = titulo.Replace(' ', '_');
+        doc.DocumentName = AppTheme.SanitizeFileName(titulo, "Listado");
         doc.DefaultPageSettings.Landscape = landscape;
         doc.DefaultPageSettings.Margins = new Margins(36, 36, 36, 38);
+        doc.BeginPrint += (_, _) =>
+        {
+            cursor = 0;
+            pageNum = 0;
+        };
 
         doc.PrintPage += (_, e) =>
         {
@@ -311,12 +343,7 @@ public static class DirectPrintService
                 return;
             }
 
-            float rawSum = visCols.Sum(c => Math.Max(40f, (float)c.Width));
-            float scale = bounds.Width / Math.Max(1f, rawSum);
-            float[] widths = [.. visCols.Select(c => Math.Max(34f, c.Width * scale))];
-            // Reajuste mínimo para encajar exacto dentro de bounds.Width
-            float wDiff = bounds.Width - widths.Sum();
-            widths[^1] = Math.Max(34f, widths[^1] + wDiff);
+            float[] widths = ComputeScaledWidths(visCols, bounds.Width);
             string[] headers = [.. visCols.Select(c => c.HeaderText)];
             y = DrawTableHeader(g, bounds.Left, y, widths, headers);
 
@@ -415,9 +442,15 @@ public static class DirectPrintService
         }
 
         PrintDocument doc = new();
-        doc.DocumentName = titulo.Replace(' ', '_');
+        doc.DocumentName = AppTheme.SanitizeFileName(titulo, "Ficha");
         doc.DefaultPageSettings.Landscape = visCols.Count > 5;
         doc.DefaultPageSettings.Margins = new Margins(42, 42, 38, 42);
+        doc.BeginPrint += (_, _) =>
+        {
+            fieldIdx = 0;
+            rowIdx = 0;
+            fieldsDone = false;
+        };
 
         doc.PrintPage += (_, e) =>
         {
@@ -461,12 +494,15 @@ public static class DirectPrintService
                 y += 14f;
             }
 
-            if (visCols.Count > 0 && dataRows.Count > 0)
+            if (visCols.Count > 0 && dataRows.Count > 0 && rowIdx < dataRows.Count)
             {
-                float rawSum = visCols.Sum(c => Math.Max(40f, (float)c.Width));
-                float scale = bounds.Width / Math.Max(1f, rawSum);
-                float[] widths = [.. visCols.Select(c => Math.Max(34f, c.Width * scale))];
-                widths[^1] = Math.Max(34f, widths[^1] + (bounds.Width - widths.Sum()));
+                if (y + 42f > bounds.Bottom - 28f)
+                {
+                    e.HasMorePages = true;
+                    return;
+                }
+
+                float[] widths = ComputeScaledWidths(visCols, bounds.Width);
                 y = DrawTableHeader(g, bounds.Left, y, widths, [.. visCols.Select(c => c.HeaderText)]);
 
                 using Font fRow = new("Segoe UI", 7.8f);
@@ -512,6 +548,7 @@ public static class DirectPrintService
         doc.DocumentName = "Informe_Solicitudes_PE_TE";
         doc.DefaultPageSettings.Landscape = true;
         doc.DefaultPageSettings.Margins = new Margins(36, 36, 36, 38);
+        doc.BeginPrint += (_, _) => rowCursor = 0;
 
         doc.PrintPage += (_, e) =>
         {
@@ -519,47 +556,56 @@ public static class DirectPrintService
             RectangleF bounds = e.MarginBounds;
             float y = DrawHeader(g, bounds, "INFORME DE SOLICITUDES DE IMPORTACIÓN (PE / TE)", string.IsNullOrWhiteSpace(tituloFiltro) ? $"Total registros: {pedidos.Count}" : $"{tituloFiltro} ({pedidos.Count} registros)");
 
-            float[] cols = [88f, 44f, 76f, bounds.Width - 650f, 130f, 78f, 52f, 76f, 88f, 68f];
-            // Nota: ajustar columna proveedor si el ancho difiere por impresora predeterminada
-            cols[3] = Math.Max(140f, bounds.Width - (cols[0] + cols[1] + cols[2] + cols[4] + cols[5] + cols[6] + cols[7] + cols[8] + cols[9]));
-            string[] hdrs = ["N° Pedido", "Pl.", "Fecha", "Proveedor / Asunto", "Trámite", "SAP PO", "Mon.", "Total Orig.", "Total CLP", "Estado"];
-            y = DrawTableHeader(g, bounds.Left, y, cols, hdrs);
-
-            using Font fRow = new("Segoe UI", 7.8f);
-            using SolidBrush bCell = new(AppTheme.TextPrimary);
-            using SolidBrush bAlt = new(AppTheme.GridAltRow);
-            using Pen borderPen = new(AppTheme.CardBorder, 0.7f);
-
-            while (rowCursor < pedidos.Count)
+            if (rowCursor < pedidos.Count)
             {
-                if (y + 19f > bounds.Bottom - 34f)
-                {
-                    e.HasMorePages = true;
-                    return;
-                }
+                float[] cols = [88f, 44f, 76f, bounds.Width - 650f, 130f, 78f, 52f, 76f, 88f, 68f];
+                // Nota: ajustar columna proveedor si el ancho difiere por impresora predeterminada
+                cols[3] = Math.Max(140f, bounds.Width - (cols[0] + cols[1] + cols[2] + cols[4] + cols[5] + cols[6] + cols[7] + cols[8] + cols[9]));
+                string[] hdrs = ["N° Pedido", "Pl.", "Fecha", "Proveedor / Asunto", "Trámite", "SAP PO", "Mon.", "Total Orig.", "Total CLP", "Estado"];
+                y = DrawTableHeader(g, bounds.Left, y, cols, hdrs);
 
-                PedidoImportacion p = pedidos[rowCursor];
-                if (rowCursor % 2 == 1)
-                {
-                    g.FillRectangle(bAlt, bounds.Left, y, bounds.Width, 19f);
-                }
+                using Font fRow = new("Segoe UI", 7.8f);
+                using SolidBrush bCell = new(AppTheme.TextPrimary);
+                using SolidBrush bAlt = new(AppTheme.GridAltRow);
+                using Pen borderPen = new(AppTheme.CardBorder, 0.7f);
 
-                string[] vals =
-                [
-                    p.IdPedido,
-                    p.Planta.ToString(),
-                    p.FechaPedido.ToString("dd-MM-yyyy", CultureInfo.InvariantCulture),
-                    p.AsuntoProveedor,
-                    DomainNormalizer.ToDisplayText(p.Tramite),
-                    p.NumeroPedidoSap,
-                    p.MonedaPrincipal.ToString(),
-                    p.Total.ToString("N2", ClCulture),
-                    $"$ {p.TotalPesos.ToString("N0", ClCulture)}",
-                    p.EstadoPedido.ToString()
-                ];
-                DrawTableRow(g, bounds.Left, y, 19f, cols, vals, fRow, bCell, borderPen, rightAlignFromCol: 7);
-                y += 19f;
-                rowCursor++;
+                while (rowCursor < pedidos.Count)
+                {
+                    if (y + 19f > bounds.Bottom - 34f)
+                    {
+                        e.HasMorePages = true;
+                        return;
+                    }
+
+                    PedidoImportacion p = pedidos[rowCursor];
+                    if (rowCursor % 2 == 1)
+                    {
+                        g.FillRectangle(bAlt, bounds.Left, y, bounds.Width, 19f);
+                    }
+
+                    string[] vals =
+                    [
+                        p.IdPedido,
+                        p.Planta.ToString(),
+                        p.FechaPedido.ToString("dd-MM-yyyy", CultureInfo.InvariantCulture),
+                        p.AsuntoProveedor,
+                        DomainNormalizer.ToDisplayText(p.Tramite),
+                        p.NumeroPedidoSap,
+                        p.MonedaPrincipal.ToString(),
+                        p.Total.ToString("N2", ClCulture),
+                        $"$ {p.TotalPesos.ToString("N0", ClCulture)}",
+                        p.EstadoPedido.ToString()
+                    ];
+                    DrawTableRow(g, bounds.Left, y, 19f, cols, vals, fRow, bCell, borderPen, rightAlignFromCol: 7);
+                    y += 19f;
+                    rowCursor++;
+                }
+            }
+
+            if (y + 28f > bounds.Bottom)
+            {
+                e.HasMorePages = true;
+                return;
             }
 
             using Font fFoot = new("Segoe UI", 9f, FontStyle.Bold);
@@ -642,17 +688,39 @@ public static class DirectPrintService
         g.DrawLine(borderPen, startX, y + h, x, y + h);
     }
 
+    private static float[] ComputeScaledWidths(IReadOnlyList<DataGridViewColumn> visCols, float targetWidth)
+    {
+        float rawSum = visCols.Sum(c => Math.Max(40f, (float)c.Width));
+        float scale = targetWidth / Math.Max(1f, rawSum);
+        float[] widths = [.. visCols.Select(c => Math.Max(34f, c.Width * scale))];
+        widths[^1] = Math.Max(34f, widths[^1] + (targetWidth - widths.Sum()));
+        return widths;
+    }
+
     public static void ShowPreviewDialog(IWin32Window owner, PrintDocument doc, string caption)
     {
-        using PrintPreviewDialog dlg = new()
+        try
         {
-            Document = doc,
-            Text = caption,
-            Icon = AppTheme.LoadAppIcon(),
-            WindowState = FormWindowState.Maximized,
-            UseAntiAlias = true
-        };
-        dlg.ShowDialog(owner);
+            using PrintPreviewDialog dlg = new()
+            {
+                Document = doc,
+                Text = caption,
+                Icon = AppTheme.LoadAppIcon(),
+                WindowState = FormWindowState.Maximized,
+                UseAntiAlias = true
+            };
+            dlg.ShowDialog(owner);
+        }
+        catch (InvalidPrinterException ex)
+        {
+            AppLogger.Warn($"Impresora no disponible en vista previa '{doc.DocumentName}': {ex.Message}");
+            MessageBox.Show(owner, $"No se detectó una impresora configurada en Windows para generar la vista previa.\nExporte el documento a PDF.\n\nDetalle: {ex.Message}", "Impresora No Disponible", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+        }
+        catch (Exception ex)
+        {
+            AppLogger.Error($"Error en vista previa '{doc.DocumentName}'", ex);
+            MessageBox.Show(owner, $"No se pudo mostrar la vista previa:\n{ex.Message}", "Error de Vista Previa", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+        }
     }
 
     public static void PrintWithDialog(IWin32Window owner, PrintDocument doc)
@@ -672,10 +740,12 @@ public static class DirectPrintService
         }
         catch (InvalidPrinterException ex)
         {
+            AppLogger.Warn($"Impresora no disponible al imprimir '{doc.DocumentName}': {ex.Message}");
             MessageBox.Show(owner, $"No se detectó una impresora configurada en Windows.\nUse 'Previsualizar Impresión' o exporte a PDF.\n\nDetalle: {ex.Message}", "Impresora No Disponible", MessageBoxButtons.OK, MessageBoxIcon.Warning);
         }
         catch (Exception ex)
         {
+            AppLogger.Error($"Error al imprimir documento '{doc.DocumentName}'", ex);
             MessageBox.Show(owner, $"No se pudo enviar el documento a imprimir:\n{ex.Message}", "Error de Impresión", MessageBoxButtons.OK, MessageBoxIcon.Warning);
         }
     }

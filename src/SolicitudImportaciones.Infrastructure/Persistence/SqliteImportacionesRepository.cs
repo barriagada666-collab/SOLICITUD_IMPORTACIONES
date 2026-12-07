@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Globalization;
 using System.Text.Json;
 using Microsoft.Data.Sqlite;
@@ -5,6 +6,7 @@ using SolicitudImportaciones.Application.Interfaces;
 using SolicitudImportaciones.Application.Services;
 using SolicitudImportaciones.Domain.Entities;
 using SolicitudImportaciones.Domain.Enums;
+using SolicitudImportaciones.Infrastructure.Diagnostics;
 
 namespace SolicitudImportaciones.Infrastructure.Persistence;
 
@@ -17,6 +19,7 @@ public sealed partial class SqliteImportacionesRepository : IImportacionesReposi
     private readonly string _connectionString;
     private readonly SemaphoreSlim _initLock = new(1, 1);
     private bool _initialized;
+    private bool _disposed;
 
     public string DatabasePath { get; }
 
@@ -34,7 +37,8 @@ public sealed partial class SqliteImportacionesRepository : IImportacionesReposi
         {
             DataSource = DatabasePath,
             Mode = SqliteOpenMode.ReadWriteCreate,
-            Cache = SqliteCacheMode.Shared,
+            // Private evita contención SQLITE_LOCKED de SharedCache sobre WAL concurrente
+            Cache = SqliteCacheMode.Private,
             Pooling = true,
             DefaultTimeout = 15
         };
@@ -43,16 +47,18 @@ public sealed partial class SqliteImportacionesRepository : IImportacionesReposi
 
     private async Task<SqliteConnection> OpenConnectionAsync(CancellationToken ct)
     {
+        ObjectDisposedException.ThrowIf(_disposed, this);
         SqliteConnection conn = new(_connectionString);
         await conn.OpenAsync(ct).ConfigureAwait(false);
         await using SqliteCommand pragma = conn.CreateCommand();
-        pragma.CommandText = "PRAGMA foreign_keys = ON; PRAGMA busy_timeout = 8000; PRAGMA cache_size = -32000; PRAGMA temp_store = MEMORY;";
+        pragma.CommandText = "PRAGMA foreign_keys = ON; PRAGMA synchronous = NORMAL; PRAGMA busy_timeout = 8000; PRAGMA cache_size = -32000; PRAGMA temp_store = MEMORY;";
         await pragma.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
         return conn;
     }
 
     public async Task InitializeAsync(CancellationToken ct = default)
     {
+        ObjectDisposedException.ThrowIf(_disposed, this);
         if (_initialized)
         {
             return;
@@ -232,7 +238,7 @@ public sealed partial class SqliteImportacionesRepository : IImportacionesReposi
                     cantidad REAL NOT NULL DEFAULT 0,
                     nombre_anexo TEXT NOT NULL DEFAULT '',
                     ruta_anexo TEXT NOT NULL DEFAULT '',
-                    PRIMARY KEY (id_cotizacion, id_item)
+                    PRIMARY KEY (id_cotizacion, posicion)
                 );
 
                 CREATE TABLE IF NOT EXISTS pedidos (
@@ -263,7 +269,7 @@ public sealed partial class SqliteImportacionesRepository : IImportacionesReposi
                     actualizado_en_utc TEXT NOT NULL DEFAULT ''
                 );
                 CREATE INDEX IF NOT EXISTS idx_pedidos_planta_fecha ON pedidos(planta, fecha_pedido DESC);
-                CREATE INDEX IF NOT EXISTS idx_pedidos_estado_planta_fecha ON pedidos(estado_pedido COLLATE NOCASE, planta, fecha_pedido DESC, id_pedido DESC);
+                CREATE INDEX IF NOT EXISTS idx_pedidos_estado_planta_fecha ON pedidos(estado_pedido COLLATE NOCASE, planta COLLATE NOCASE, fecha_pedido DESC, id_pedido DESC);
                 CREATE INDEX IF NOT EXISTS idx_pedidos_fecha_id ON pedidos(fecha_pedido DESC, id_pedido DESC);
 
                 CREATE TABLE IF NOT EXISTS detalle_pedido (
@@ -283,8 +289,9 @@ public sealed partial class SqliteImportacionesRepository : IImportacionesReposi
                     fecha_recepcion TEXT NOT NULL DEFAULT '',
                     PRIMARY KEY (id_pedido, id_item, posicion)
                 );
-                CREATE INDEX IF NOT EXISTS idx_det_pedido_estado ON detalle_pedido(estado_recepcion, id_item);
+                CREATE INDEX IF NOT EXISTS idx_det_pedido_estado ON detalle_pedido(estado_recepcion COLLATE NOCASE, id_item);
                 CREATE INDEX IF NOT EXISTS idx_det_pedido_pos ON detalle_pedido(id_pedido, posicion);
+                CREATE INDEX IF NOT EXISTS idx_det_pedido_id_item ON detalle_pedido(id_item, id_pedido);
 
                 CREATE TABLE IF NOT EXISTS item_recibidos (
                     id_pedido TEXT NOT NULL,
@@ -314,6 +321,7 @@ public sealed partial class SqliteImportacionesRepository : IImportacionesReposi
             }
 
             await SeedDefaultsAsync(conn, ct).ConfigureAwait(false);
+            await ApplySchemaMigrationsAsync(conn, ct).ConfigureAwait(false);
             _initialized = true;
         }
         finally
@@ -392,6 +400,94 @@ public sealed partial class SqliteImportacionesRepository : IImportacionesReposi
         await tx.CommitAsync(ct).ConfigureAwait(false);
     }
 
+    private static async Task ApplySchemaMigrationsAsync(SqliteConnection conn, CancellationToken ct)
+    {
+        int currentVersion = 0;
+        await using (SqliteCommand verCmd = conn.CreateCommand())
+        {
+            verCmd.CommandText = "SELECT COALESCE(MAX(version), 0) FROM schema_migrations;";
+            currentVersion = Convert.ToInt32(await verCmd.ExecuteScalarAsync(ct).ConfigureAwait(false), CultureInfo.InvariantCulture);
+        }
+
+        if (currentVersion >= 4)
+        {
+            return;
+        }
+
+        // 1. Verificar si detalle_cotizacion existente aún tiene PK heredada (id_cotizacion, id_item) y migrarla a (id_cotizacion, posicion)
+        string? cotDetSql = null;
+        await using (SqliteCommand sqlCmd = conn.CreateCommand())
+        {
+            sqlCmd.CommandText = "SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'detalle_cotizacion';";
+            cotDetSql = Convert.ToString(await sqlCmd.ExecuteScalarAsync(ct).ConfigureAwait(false), CultureInfo.InvariantCulture);
+        }
+
+        if (!string.IsNullOrEmpty(cotDetSql) && cotDetSql.Contains("PRIMARY KEY (id_cotizacion, id_item)", StringComparison.OrdinalIgnoreCase))
+        {
+            await ExecuteTxAsync(conn, null, "PRAGMA foreign_keys = OFF;", ct).ConfigureAwait(false);
+            try
+            {
+                await using SqliteTransaction migTx = conn.BeginTransaction();
+                await ExecuteTxAsync(conn, migTx, """
+                    CREATE TABLE detalle_cotizacion_v4 (
+                        id_cotizacion INTEGER NOT NULL REFERENCES cotizaciones(id_cotizacion) ON DELETE CASCADE,
+                        id_item INTEGER NOT NULL REFERENCES item(id_item),
+                        posicion INTEGER NOT NULL DEFAULT 1,
+                        cod_sap TEXT NOT NULL DEFAULT '',
+                        cod_proveedor TEXT NOT NULL DEFAULT '',
+                        desc_item TEXT NOT NULL DEFAULT '',
+                        cantidad REAL NOT NULL DEFAULT 0,
+                        nombre_anexo TEXT NOT NULL DEFAULT '',
+                        ruta_anexo TEXT NOT NULL DEFAULT '',
+                        PRIMARY KEY (id_cotizacion, posicion)
+                    );
+                    INSERT INTO detalle_cotizacion_v4(id_cotizacion, id_item, posicion, cod_sap, cod_proveedor, desc_item, cantidad, nombre_anexo, ruta_anexo)
+                    SELECT id_cotizacion, id_item,
+                           ROW_NUMBER() OVER (PARTITION BY id_cotizacion ORDER BY posicion ASC, id_item ASC),
+                           cod_sap, cod_proveedor, desc_item, cantidad, nombre_anexo, ruta_anexo
+                    FROM detalle_cotizacion;
+                    DROP TABLE detalle_cotizacion;
+                    ALTER TABLE detalle_cotizacion_v4 RENAME TO detalle_cotizacion;
+                    """, ct).ConfigureAwait(false);
+                await migTx.CommitAsync(ct).ConfigureAwait(false);
+            }
+            finally
+            {
+                await ExecuteTxAsync(conn, null, "PRAGMA foreign_keys = ON;", ct).ConfigureAwait(false);
+            }
+        }
+
+        // 2. Índices de rendimiento adicionales + unicidad NOCASE controlada para usuarios
+        await ExecuteTxAsync(conn, null, """
+            CREATE INDEX IF NOT EXISTS idx_det_pedido_id_item ON detalle_pedido(id_item, id_pedido);
+            CREATE INDEX IF NOT EXISTS idx_det_pedido_estado_nc ON detalle_pedido(estado_recepcion COLLATE NOCASE, id_item);
+            CREATE INDEX IF NOT EXISTS idx_det_cotizacion_item ON detalle_cotizacion(id_item);
+            CREATE INDEX IF NOT EXISTS idx_pedidos_tramite_nc ON pedidos(tramite_pedido COLLATE NOCASE);
+            CREATE INDEX IF NOT EXISTS idx_pedidos_estado_nc_pl_nc ON pedidos(estado_pedido COLLATE NOCASE, planta COLLATE NOCASE, fecha_pedido DESC, id_pedido DESC);
+            """, ct).ConfigureAwait(false);
+
+        await using (SqliteCommand dupUsr = conn.CreateCommand())
+        {
+            dupUsr.CommandText = "SELECT COUNT(*) FROM (SELECT LOWER(nombre_usuario) AS u FROM usuarios GROUP BY u HAVING COUNT(*) > 1);";
+            long dups = Convert.ToInt64(await dupUsr.ExecuteScalarAsync(ct).ConfigureAwait(false), CultureInfo.InvariantCulture);
+            if (dups == 0)
+            {
+                await ExecuteTxAsync(conn, null, "CREATE UNIQUE INDEX IF NOT EXISTS idx_usuarios_nombre_nocase ON usuarios(nombre_usuario COLLATE NOCASE);", ct).ConfigureAwait(false);
+            }
+            else
+            {
+                AppLogger.Warn("Database", "MigrationV4", $"Se detectaron {dups} nombres de usuario con colisión case-insensitive en 'usuarios'; índice único NOCASE omitido para preservar datos.");
+            }
+        }
+
+        await ExecuteTxAsync(
+            conn,
+            null,
+            "INSERT OR IGNORE INTO schema_migrations(version, description, applied_utc) VALUES (4, 'Índices COLLATE NOCASE, PK detalle_cotizacion por posición e integridad WAL', @ts);",
+            ct,
+            ("@ts", DateTime.UtcNow.ToString("O", CultureInfo.InvariantCulture))).ConfigureAwait(false);
+    }
+
     public async Task<string> GetJournalModeAsync(CancellationToken ct = default)
     {
         await using SqliteConnection conn = await OpenConnectionAsync(ct).ConfigureAwait(false);
@@ -414,19 +510,40 @@ public sealed partial class SqliteImportacionesRepository : IImportacionesReposi
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(destinationPath);
         string fullDest = Path.GetFullPath(destinationPath);
+        if (string.Equals(fullDest, DatabasePath, StringComparison.OrdinalIgnoreCase))
+        {
+            throw new ArgumentException("El archivo de respaldo no puede ser el mismo archivo de base de datos activo.");
+        }
+
         string? dir = Path.GetDirectoryName(fullDest);
         if (!string.IsNullOrWhiteSpace(dir))
         {
             Directory.CreateDirectory(dir);
         }
 
+        Stopwatch sw = Stopwatch.StartNew();
+        SqliteConnectionStringBuilder dstBuilder = new()
+        {
+            DataSource = fullDest,
+            Mode = SqliteOpenMode.ReadWriteCreate,
+            Pooling = false
+        };
+
         await using SqliteConnection src = await OpenConnectionAsync(ct).ConfigureAwait(false);
-        await using SqliteConnection dst = new($"Data Source={fullDest}");
+        await using SqliteConnection dst = new(dstBuilder.ToString());
         await dst.OpenAsync(ct).ConfigureAwait(false);
         src.BackupDatabase(dst);
+        SqliteConnection.ClearPool(dst);
+        sw.Stop();
+        AppLogger.Metric("Database", "BackupDatabase", sw.ElapsedMilliseconds, $"dest={fullDest}");
     }
 
-    private static async Task ExecuteTxAsync(
+    private static string EscapeLikePattern(string value)
+        => value.Replace("\\", "\\\\", StringComparison.Ordinal)
+                .Replace("%", "\\%", StringComparison.Ordinal)
+                .Replace("_", "\\_", StringComparison.Ordinal);
+
+    private static async Task<int> ExecuteTxAsync(
         SqliteConnection conn,
         SqliteTransaction? tx,
         string sql,
@@ -441,7 +558,7 @@ public sealed partial class SqliteImportacionesRepository : IImportacionesReposi
             cmd.Parameters.AddWithValue(name, value ?? DBNull.Value);
         }
 
-        await cmd.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
+        return await cmd.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
     }
 
     private static async Task AddAuditTxAsync(
@@ -469,14 +586,20 @@ public sealed partial class SqliteImportacionesRepository : IImportacionesReposi
 
     public void Dispose()
     {
+        if (_disposed)
+        {
+            return;
+        }
+
+        _disposed = true;
         try
         {
             using SqliteConnection pool = new(_connectionString);
             SqliteConnection.ClearPool(pool);
         }
-        catch
+        catch (Exception ex)
         {
-            // Liberación segura del pool SQLite
+            AppLogger.Warn("Database", "Dispose", $"No se pudo vaciar pool SQLite limpiamente: {ex.Message}");
         }
 
         _initLock.Dispose();

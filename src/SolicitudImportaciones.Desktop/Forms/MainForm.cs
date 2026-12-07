@@ -6,6 +6,7 @@ using SolicitudImportaciones.Desktop.Helpers;
 using SolicitudImportaciones.Desktop.Theme;
 using SolicitudImportaciones.Domain.Entities;
 using SolicitudImportaciones.Domain.Enums;
+using SolicitudImportaciones.Infrastructure.Diagnostics;
 
 namespace SolicitudImportaciones.Desktop.Forms;
 
@@ -38,6 +39,7 @@ public sealed class MainForm : Form, INavigationBridge
     private int _activeIndex = -1;
 
     public bool LogoutRequested { get; private set; }
+    public bool ReloadRuntimeRequested { get; private set; }
     public int ActiveModuleIndex => _activeIndex;
     public IReadOnlyList<TabControlBase> Modules => _modules;
 
@@ -59,8 +61,9 @@ public sealed class MainForm : Form, INavigationBridge
 
         string ver = Assembly.GetExecutingAssembly().GetName().Version?.ToString(3) ?? "1.1.0";
         Text = $"Solicitud de Importaciones v{ver} — Cambiaso Hnos. S.A.C. (.NET 11)";
+        AutoScaleMode = AutoScaleMode.Dpi;
         StartPosition = FormStartPosition.CenterScreen;
-        MinimumSize = new Size(1180, 740);
+        MinimumSize = new Size(1240, 740);
         Size = new Size(1380, 860);
         BackColor = AppTheme.CanvasLight;
         Icon = AppTheme.LoadAppIcon();
@@ -87,7 +90,7 @@ public sealed class MainForm : Form, INavigationBridge
         Label lblAppHeader = new()
         {
             Dock = DockStyle.Left,
-            Width = 250,
+            Width = 224,
             Text = $"  SOLICITUD DE IMPORTACIONES\n  v{ver} · PE / TE · SAP PRD",
             Font = AppTheme.FontSmallBold,
             ForeColor = Color.FromArgb(226, 232, 240),
@@ -164,14 +167,14 @@ public sealed class MainForm : Form, INavigationBridge
         _modules =
         [
             new DashboardTab(_app, _session, this),
-            new PedidosTab(_app, _session),
-            new PedidosGestionTab(_app, _session, _settings, this),
+            new PedidosTab(_app, _session, _settings, _settingsStore),
+            new PedidosGestionTab(_app, _session, _settings, this, _settingsStore),
             new ConsultaSapTab(_app, _session, _settings, _settingsStore, _sapConnector, this),
-            new CotizacionesTab(_app, _session, this),
-            new RecepcionesTab(_app, _session, _settings),
+            new CotizacionesTab(_app, _session, this, _settings, _settingsStore),
+            new RecepcionesTab(_app, _session, _settings, _settingsStore),
             new CatalogosTab(_app, _session),
             new MigracionMdbTab(_app, _session, _settingsStore, _settings),
-            new SeguridadAuditoriaTab(_app, _session, _settings)
+            new SeguridadAuditoriaTab(_app, _session, _settings, _settingsStore)
         ];
 
         for (int i = 0; i < _modules.Length; i++)
@@ -240,6 +243,7 @@ public sealed class MainForm : Form, INavigationBridge
         Controls.Add(header);
 
         KeyDown += OnMainKeyDown;
+        FormClosing += OnMainFormClosing;
         Load += (_, _) => RunSafeHost(InitializeUiAsync);
     }
 
@@ -275,36 +279,63 @@ public sealed class MainForm : Form, INavigationBridge
 
     public void SendItemsToQuote(IReadOnlyList<ItemConsultaStock> items)
     {
+        if (!_session.HasPermission(PermisoSistema.GestionarCotizaciones))
+        {
+            SetStatus("Acceso restringido RBAC: requiere GestionarCotizaciones.");
+            MessageBox.Show(this, "Su perfil actual no tiene permiso para gestionar cotizaciones.", "Acceso Restringido", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+            return;
+        }
+
         if (_modules[4] is CotizacionesTab cotTab)
         {
             RunSafeHost(async () =>
             {
-                await SelectModuleAsync(4);
-                cotTab.AppendItemsFromSap(items);
+                if (await SelectModuleAsync(4))
+                {
+                    await cotTab.AppendItemsFromSapAsync(items);
+                }
             });
         }
     }
 
     public void SendItemsToNewOrder(IReadOnlyList<ItemConsultaStock> items, string? proveedor = null)
     {
+        if (!_session.HasPermission(PermisoSistema.CrearPedidos))
+        {
+            SetStatus("Acceso restringido RBAC: requiere CrearPedidos.");
+            MessageBox.Show(this, "Su perfil actual no tiene permiso para crear solicitudes PE/TE.", "Acceso Restringido", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+            return;
+        }
+
         if (_modules[1] is PedidosTab pedTab)
         {
             RunSafeHost(async () =>
             {
-                await SelectModuleAsync(1);
-                pedTab.AppendItems(items, switchToNew: true, proveedor);
+                if (await SelectModuleAsync(1))
+                {
+                    await pedTab.AppendItemsAsync(items, switchToNew: true, proveedor);
+                }
             });
         }
     }
 
     public void SendItemsToModifyOrder(IReadOnlyList<ItemConsultaStock> items)
     {
+        if (!_session.HasPermission(PermisoSistema.ModificarPedidos))
+        {
+            SetStatus("Acceso restringido RBAC: requiere ModificarPedidos.");
+            MessageBox.Show(this, "Su perfil actual no tiene permiso para modificar solicitudes PE/TE.", "Acceso Restringido", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+            return;
+        }
+
         if (_modules[1] is PedidosTab pedTab)
         {
             RunSafeHost(async () =>
             {
-                await SelectModuleAsync(1);
-                pedTab.AppendItems(items, switchToNew: false, proveedor: null);
+                if (await SelectModuleAsync(1))
+                {
+                    await pedTab.AppendItemsAsync(items, switchToNew: false, proveedor: null);
+                }
             });
         }
     }
@@ -325,12 +356,21 @@ public sealed class MainForm : Form, INavigationBridge
 
     public void OpenReceptionForOrder(string idPedido)
     {
+        if (!_session.HasPermission(PermisoSistema.GestionarRecepciones))
+        {
+            SetStatus("Acceso restringido RBAC: requiere GestionarRecepciones.");
+            MessageBox.Show(this, "Su perfil actual no tiene permiso para registrar recepciones de bodega.", "Acceso Restringido", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+            return;
+        }
+
         if (_modules[5] is RecepcionesTab recTab)
         {
             RunSafeHost(async () =>
             {
-                await SelectModuleAsync(5);
-                await recTab.OpenOrderAsync(idPedido);
+                if (await SelectModuleAsync(5))
+                {
+                    await recTab.OpenOrderAsync(idPedido);
+                }
             });
         }
     }
@@ -370,6 +410,8 @@ public sealed class MainForm : Form, INavigationBridge
     private void ApplyRbacNavigationState()
     {
         _btnDbConfig.Enabled = _session.HasPermission(PermisoSistema.ConfigurarSistema);
+        _btnSapPrd.Enabled = _session.HasPermission(PermisoSistema.ConfigurarSistema)
+            || _session.HasPermission(PermisoSistema.ImportarConsultaSap);
         foreach (var entry in _navEntries)
         {
             bool allowed = _session.HasPermission(entry.RequiredPerm);
@@ -435,7 +477,14 @@ public sealed class MainForm : Form, INavigationBridge
 
     private void OpenSapConfig()
     {
-        using SapConexionDialog dlg = new(_settingsStore, _settings, _sapConnector);
+        if (!_session.HasPermission(PermisoSistema.ConfigurarSistema) && !_session.HasPermission(PermisoSistema.ImportarConsultaSap))
+        {
+            MessageBox.Show(this, "Su perfil actual no tiene acceso a la configuración SAP PRD.", "Acceso Restringido", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+            return;
+        }
+
+        bool canSave = _session.HasPermission(PermisoSistema.ConfigurarSistema);
+        using SapConexionDialog dlg = new(_settingsStore, _settings, _sapConnector, canSave);
         dlg.ShowDialog(this);
     }
 
@@ -447,14 +496,33 @@ public sealed class MainForm : Form, INavigationBridge
 
     private async Task OpenDbConfigAsync()
     {
+        if (!_session.HasPermission(PermisoSistema.ConfigurarSistema))
+        {
+            MessageBox.Show(this, "Su perfil no tiene permisos para modificar la base de datos.", "Acceso Restringido", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+            return;
+        }
+
         string prevPath = _settings.DatabasePath;
         using ConfiguracionDbDialog dlg = new(_settingsStore, _settings, _app, _onDatabasePathChanged);
-        if (dlg.ShowDialog(this) == DialogResult.OK && !string.Equals(prevPath, _settings.DatabasePath, StringComparison.OrdinalIgnoreCase))
+        if (dlg.ShowDialog(this) == DialogResult.OK)
         {
+            if (!string.Equals(prevPath, _settings.DatabasePath, StringComparison.OrdinalIgnoreCase))
+            {
+                MessageBox.Show(
+                    this,
+                    $"Base de datos cambiada a:\n{_settings.DatabasePath}\n\nSe cerrará la sesión actual para reconectar todos los módulos a la nueva base.",
+                    "Reinicio de Sesión Requerido",
+                    MessageBoxButtons.OK,
+                    MessageBoxIcon.Information);
+                ReloadRuntimeRequested = true;
+                Close();
+                return;
+            }
+
             string wal = await _app.GetJournalModeAsync();
             _lblWalBadge.Text = $"SQLite {wal.ToUpperInvariant()} v3";
             _lblModeBadge.Text = $"{(_settingsStore.IsPortableMode ? "MODO PORTABLE" : "MODO INSTALADO")} | {Path.GetFileName(_settings.DatabasePath)}";
-            SetStatus("Ruta de base de datos actualizada. Inicie sesión nuevamente si cambió de archivo.");
+            SetStatus("Configuración de base de datos verificada.");
         }
     }
 
@@ -470,9 +538,27 @@ public sealed class MainForm : Form, INavigationBridge
 
     private void PerformLogout()
     {
+        if (ShowInTaskbar && Opacity > 0.05 && !_modules.All(m => m.CanLeaveTab()))
+        {
+            return;
+        }
+
         LogoutRequested = true;
         _session.Logout();
         Close();
+    }
+
+    private void OnMainFormClosing(object? sender, FormClosingEventArgs e)
+    {
+        if (e.CloseReason != CloseReason.UserClosing || LogoutRequested || ReloadRuntimeRequested)
+        {
+            return;
+        }
+
+        if (ShowInTaskbar && Opacity > 0.05 && !_modules.All(m => m.CanLeaveTab()))
+        {
+            e.Cancel = true;
+        }
     }
 
     private void RunSafeHost(Func<Task> action)
@@ -488,6 +574,7 @@ public sealed class MainForm : Form, INavigationBridge
         }
         catch (Exception ex)
         {
+            AppLogger.Error("Error en MainForm", ex);
             SetStatus($"Error: {ex.Message}");
             MessageBox.Show(this, ex.Message, "Solicitud de Importaciones", MessageBoxButtons.OK, MessageBoxIcon.Warning);
         }

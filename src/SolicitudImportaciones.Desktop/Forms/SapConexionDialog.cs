@@ -1,8 +1,12 @@
 using System.Globalization;
+using System.Text.RegularExpressions;
 using SolicitudImportaciones.Application.Interfaces;
+using SolicitudImportaciones.Application.Services;
 using SolicitudImportaciones.Desktop.Helpers;
 using SolicitudImportaciones.Desktop.Theme;
 using SolicitudImportaciones.Domain.Entities;
+using SolicitudImportaciones.Domain.Enums;
+using SolicitudImportaciones.Infrastructure.Diagnostics;
 
 namespace SolicitudImportaciones.Desktop.Forms;
 
@@ -12,6 +16,7 @@ public sealed class SapConexionDialog : Form
     private readonly IAppSettingsStore _settingsStore;
     private readonly AppSettings _settings;
     private readonly ISapConnectorService _connector;
+    private readonly bool _canSaveSettings;
     private readonly ToolTip _tip = new();
 
     private readonly TextBox _txtDesc;
@@ -30,18 +35,20 @@ public sealed class SapConexionDialog : Form
     private readonly Button _btnSave;
     private readonly Button _btnClose;
 
-    public SapConexionDialog(IAppSettingsStore settingsStore, AppSettings settings, ISapConnectorService connector)
+    public SapConexionDialog(IAppSettingsStore settingsStore, AppSettings settings, ISapConnectorService connector, bool canSaveSettings = true)
     {
         _settingsStore = settingsStore;
         _settings = settings;
         _connector = connector;
+        _canSaveSettings = canSaveSettings;
 
         Text = "Conexión SAP PRD (SAP GUI / ZMM_PAP)";
+        AutoScaleMode = AutoScaleMode.Dpi;
         FormBorderStyle = FormBorderStyle.FixedDialog;
         MaximizeBox = false;
         MinimizeBox = false;
         StartPosition = FormStartPosition.CenterParent;
-        Size = new Size(575, 490);
+        Size = new Size(610, 510);
         BackColor = AppTheme.CanvasLight;
         Icon = AppTheme.LoadAppIcon();
 
@@ -49,7 +56,7 @@ public sealed class SapConexionDialog : Form
 
         Panel top = AppTheme.CreateCard("PARÁMETROS DE CONEXIÓN AL SISTEMA SAP");
         top.Location = new Point(16, 12);
-        top.Size = new Size(527, 305);
+        top.Size = new Size(562, 315);
 
         TableLayoutPanel tbl = new() { Dock = DockStyle.Fill, ColumnCount = 4, Padding = new Padding(4, 24, 4, 4) };
         tbl.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 125));
@@ -96,8 +103,8 @@ public sealed class SapConexionDialog : Form
         string? sapExe = _connector.FindSapShortcutExecutable();
         _lblDiag = new Label
         {
-            Location = new Point(16, 326),
-            Size = new Size(527, 54),
+            Location = new Point(16, 336),
+            Size = new Size(562, 56),
             Font = AppTheme.FontSmallBold,
             ForeColor = AppTheme.SidebarDark,
             BackColor = Color.White,
@@ -110,18 +117,26 @@ public sealed class SapConexionDialog : Form
 
         FlowLayoutPanel bar = new()
         {
-            Location = new Point(16, 392),
-            Size = new Size(527, 46),
+            Location = new Point(16, 404),
+            Size = new Size(562, 46),
             FlowDirection = FlowDirection.RightToLeft,
             WrapContents = false
         };
         _btnClose = AppTheme.CreateButton("Cerrar", IconKind.Close, ButtonVariant.Secondary, (_, _) => Close(), "Cerrar configuración SAP", _tip);
         _btnSave = AppTheme.CreateButton("Guardar", IconKind.Save, ButtonVariant.Success, (_, _) => SaveConfig(showToast: true), "Guardar parámetros y clave cifrada DPAPI", _tip);
         _btnLaunch = AppTheme.CreateButton("Abrir SAP GUI", IconKind.Move, ButtonVariant.Gold, (_, _) => LaunchSap(), "Abrir transacción P020 / ZMM_PAP en SAP GUI", _tip);
-        _btnTest = AppTheme.CreateButton("Probar TCP", IconKind.Audit, ButtonVariant.Primary, (_, _) => _ = TestTcpAsync(), "Verificar conectividad TCP hacia servidor SAP", _tip);
+        _btnTest = AppTheme.CreateButton("Probar TCP", IconKind.Audit, ButtonVariant.Primary, (_, _) => _ = AppTheme.RunDialogSafeAsync(this, nameof(SapConexionDialog), TestTcpAsync, _btnTest, _btnLaunch, _btnSave), "Verificar conectividad TCP hacia servidor SAP", _tip);
         bar.Controls.AddRange([_btnClose, _btnSave, _btnLaunch, _btnTest]);
 
+        _btnSave.Enabled = _canSaveSettings;
+        foreach (TextBox tb in new[] { _txtDesc, _txtServer, _txtInst, _txtSid, _txtMandante, _txtRouter, _txtUser, _txtPassword, _txtTrx })
+        {
+            tb.ReadOnly = !_canSaveSettings;
+        }
+
         Controls.AddRange([top, _lblDiag, bar]);
+        AcceptButton = _btnSave.Enabled ? _btnSave : _btnClose;
+        CancelButton = _btnClose;
 
         ContextMenuHelper.AttachContainerMenu(
             this,
@@ -142,9 +157,9 @@ public sealed class SapConexionDialog : Form
                 ("Diagnóstico", _lblDiag.Text)
             ],
             null,
-            new ContextMenuEntry("Probar Conectividad TCP", IconKind.Audit, () => _ = TestTcpAsync()),
+            new ContextMenuEntry("Probar Conectividad TCP", IconKind.Audit, () => _ = AppTheme.RunDialogSafeAsync(this, nameof(SapConexionDialog), TestTcpAsync, _btnTest, _btnLaunch, _btnSave)),
             new ContextMenuEntry("Abrir SAP GUI...", IconKind.Move, LaunchSap),
-            new ContextMenuEntry("Guardar Configuración SAP", IconKind.Save, () => SaveConfig(showToast: true)));
+            new ContextMenuEntry("Guardar Configuración SAP", IconKind.Save, () => SaveConfig(showToast: true), () => _canSaveSettings));
     }
 
     private static void AddRow(TableLayoutPanel tbl, int row, string l1, Control c1, string l2, Control c2)
@@ -158,59 +173,130 @@ public sealed class SapConexionDialog : Form
         tbl.Controls.Add(c2, 3, row);
     }
 
-    private SapConnectionSettings BuildSettingsFromUi()
+    private bool TryBuildSettingsFromUi(bool protectNewSecret, out SapConnectionSettings candidate, out string error)
     {
-        SapConnectionSettings cfg = _settings.SapConfig;
-        cfg.Descripcion = _txtDesc.Text.Trim();
-        cfg.ServidorAplicacion = _txtServer.Text.Trim();
-        cfg.NumeroInstancia = _txtInst.Text.Trim();
-        cfg.IdSistema = _txtSid.Text.Trim();
-        cfg.Mandante = _txtMandante.Text.Trim();
-        cfg.SapRouter = _txtRouter.Text.Trim();
-        cfg.UsuarioSap = _txtUser.Text.Trim();
-        cfg.TransaccionStock = string.IsNullOrWhiteSpace(_txtTrx.Text) ? "ZMM_PAP" : _txtTrx.Text.Trim();
-        if (!string.IsNullOrWhiteSpace(_txtPassword.Text))
+        candidate = new SapConnectionSettings();
+        string server = _txtServer.Text.Trim();
+        string instRaw = _txtInst.Text.Trim();
+        string sid = _txtSid.Text.Trim().ToUpperInvariant();
+        string mandante = string.IsNullOrWhiteSpace(_txtMandante.Text) ? "300" : _txtMandante.Text.Trim();
+        string trx = string.IsNullOrWhiteSpace(_txtTrx.Text) ? "ZMM_PAP" : _txtTrx.Text.Trim();
+
+        if (string.IsNullOrWhiteSpace(server) || server.Any(c => char.IsWhiteSpace(c) || char.IsControl(c)))
         {
-            cfg.PasswordEncryptedBase64 = _connector.ProtectSecret(_txtPassword.Text);
+            error = "Ingrese una IP o nombre de servidor SAP válido sin espacios.";
+            return false;
         }
 
-        return cfg;
+        if (!int.TryParse(instRaw, NumberStyles.None, CultureInfo.InvariantCulture, out int instNum) || instNum < 0 || instNum > 99)
+        {
+            error = "Número de instancia SAP debe estar entre 00 y 99.";
+            return false;
+        }
+
+        if (!Regex.IsMatch(sid, @"^[A-Z0-9]{3}$"))
+        {
+            error = "El ID Sistema SAP debe tener exactamente 3 caracteres alfanuméricos (Ej: PRD).";
+            return false;
+        }
+
+        if (!Regex.IsMatch(mandante, @"^[0-9]{1,3}$"))
+        {
+            error = "El Mandante SAP debe ser numérico de hasta 3 dígitos (Ej: 300).";
+            return false;
+        }
+
+        if (trx.Any(char.IsControl) || _txtUser.Text.Any(char.IsControl) || _txtRouter.Text.Any(char.IsControl))
+        {
+            error = "Los parámetros SAP no deben contener caracteres de control.";
+            return false;
+        }
+
+        SapConnectionSettings current = _settings.SapConfig;
+        candidate = new SapConnectionSettings
+        {
+            Descripcion = _txtDesc.Text.Trim(),
+            ServidorAplicacion = server,
+            NumeroInstancia = instNum.ToString("00", CultureInfo.InvariantCulture),
+            IdSistema = sid,
+            Mandante = mandante,
+            SapRouter = _txtRouter.Text.Trim(),
+            UsuarioSap = _txtUser.Text.Trim(),
+            TransaccionStock = trx,
+            PasswordEncryptedBase64 = protectNewSecret && !string.IsNullOrWhiteSpace(_txtPassword.Text)
+                ? _connector.ProtectSecret(_txtPassword.Text)
+                : current.PasswordEncryptedBase64
+        };
+        error = string.Empty;
+        return true;
     }
 
     private void SaveConfig(bool showToast)
     {
-        _settings.SapConfig = BuildSettingsFromUi();
+        if (!_canSaveSettings)
+        {
+            MessageBox.Show(this, "Su perfil actual solo permite consultar o probar conexión SAP.", "Acceso Restringido", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+            return;
+        }
+
+        if (!TryBuildSettingsFromUi(protectNewSecret: true, out SapConnectionSettings cfg, out string error))
+        {
+            _lblDiag.ForeColor = AppTheme.AccentRed;
+            _lblDiag.Text = error;
+            return;
+        }
+
+        _settings.SapConfig = cfg;
         _settingsStore.Save(_settings);
         if (showToast)
         {
             _lblDiag.ForeColor = AppTheme.AccentEmerald;
-            _lblDiag.Text = $"Configuración SAP PRD guardada localmente (usuario {_settings.SapConfig.UsuarioSap}, servidor {_settings.SapConfig.ServidorAplicacion}:{_settings.SapConfig.PuertoDispatcher.ToString(CultureInfo.InvariantCulture)}).";
+            _lblDiag.Text = $"Configuración SAP PRD guardada localmente (usuario {cfg.UsuarioSap}, servidor {cfg.ServidorAplicacion}:{cfg.PuertoDispatcher.ToString(CultureInfo.InvariantCulture)}).";
         }
     }
 
     private async Task TestTcpAsync()
     {
-        _btnTest.Enabled = false;
+        if (!TryBuildSettingsFromUi(protectNewSecret: false, out SapConnectionSettings cfg, out string error))
+        {
+            _lblDiag.ForeColor = AppTheme.AccentRed;
+            _lblDiag.Text = error;
+            return;
+        }
+
         try
         {
-            SapConnectionSettings cfg = BuildSettingsFromUi();
             _lblDiag.ForeColor = AppTheme.SidebarDark;
             _lblDiag.Text = $"Probando conectividad TCP hacia {cfg.ServidorAplicacion}:{cfg.PuertoDispatcher.ToString(CultureInfo.InvariantCulture)}...";
             (bool ok, _, string msg) = await _connector.TestConnectionAsync(cfg);
             _lblDiag.ForeColor = ok ? AppTheme.AccentEmerald : AppTheme.AccentAmber;
             _lblDiag.Text = msg;
         }
-        finally
+        catch (Exception ex)
         {
-            if (!IsDisposed) _btnTest.Enabled = true;
+            AppLogger.Error("Error probando conectividad TCP SAP", ex);
+            _lblDiag.ForeColor = AppTheme.AccentRed;
+            _lblDiag.Text = $"Error al probar conexión: {ex.Message}";
         }
     }
 
     private void LaunchSap()
     {
-        SaveConfig(showToast: false);
+        if (!TryBuildSettingsFromUi(protectNewSecret: _canSaveSettings, out SapConnectionSettings cfg, out string error))
+        {
+            _lblDiag.ForeColor = AppTheme.AccentRed;
+            _lblDiag.Text = error;
+            return;
+        }
+
+        if (_canSaveSettings)
+        {
+            _settings.SapConfig = cfg;
+            _settingsStore.Save(_settings);
+        }
+
         string? typedPwd = string.IsNullOrWhiteSpace(_txtPassword.Text) ? null : _txtPassword.Text;
-        if (_connector.TryLaunchSapGuiTransaction(_settings.SapConfig, typedPwd, out string msg))
+        if (_connector.TryLaunchSapGuiTransaction(cfg, typedPwd, out string msg))
         {
             _lblDiag.ForeColor = AppTheme.AccentEmerald;
             _lblDiag.Text = msg;

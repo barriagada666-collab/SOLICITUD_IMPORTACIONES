@@ -2,6 +2,7 @@ using SolicitudImportaciones.Application.Interfaces;
 using SolicitudImportaciones.Application.Services;
 using SolicitudImportaciones.Desktop.Helpers;
 using SolicitudImportaciones.Desktop.Theme;
+using SolicitudImportaciones.Infrastructure.Diagnostics;
 using SolicitudImportaciones.Infrastructure.Persistence;
 
 namespace SolicitudImportaciones.Desktop.Forms;
@@ -14,6 +15,7 @@ public sealed class LoginDialog : Form
     private readonly AppSettings _settings;
     private readonly Func<string, Task> _onDatabasePathChanged;
     private readonly ToolTip _tip = new();
+    private readonly Font _titleFont = new("Segoe UI", 13.5F, FontStyle.Bold);
 
     private readonly TextBox _txtUser;
     private readonly TextBox _txtPass;
@@ -22,6 +24,8 @@ public sealed class LoginDialog : Form
     private readonly Button _btnLogin;
     private readonly Button _btnDbConfig;
     private readonly Button _btnCancel;
+
+    public bool DatabaseReloadRequested { get; private set; }
 
     public LoginDialog(
         AuthSessionService session,
@@ -35,11 +39,12 @@ public sealed class LoginDialog : Form
         _onDatabasePathChanged = onDatabasePathChanged;
 
         Text = "Solicitud de Importaciones — Iniciar Sesión";
+        AutoScaleMode = AutoScaleMode.Dpi;
         FormBorderStyle = FormBorderStyle.FixedDialog;
         MaximizeBox = false;
         MinimizeBox = false;
         StartPosition = FormStartPosition.CenterScreen;
-        Size = new Size(510, 400);
+        Size = new Size(540, 415);
         BackColor = AppTheme.CanvasLight;
         Icon = AppTheme.LoadAppIcon();
 
@@ -62,7 +67,7 @@ public sealed class LoginDialog : Form
         Label lblHdr = new()
         {
             Text = "Solicitud de Importaciones",
-            Font = new Font("Segoe UI", 13.5F, FontStyle.Bold),
+            Font = _titleFont,
             ForeColor = Color.White,
             Location = new Point(88, 18),
             AutoSize = true
@@ -86,12 +91,12 @@ public sealed class LoginDialog : Form
         };
 
         Label lblU = new() { Text = "Usuario :", Font = AppTheme.FontBodyBold, Location = new Point(26, 18), AutoSize = true };
-        _txtUser = AppTheme.CreateTextBox(390, "Ej: barriagada");
+        _txtUser = AppTheme.CreateTextBox(454, "Ej: barriagada");
         _txtUser.Location = new Point(26, 42);
         _txtUser.Text = string.IsNullOrWhiteSpace(settings.UltimoUsuario) ? "barriagada" : settings.UltimoUsuario;
 
         Label lblP = new() { Text = "Contraseña :", Font = AppTheme.FontBodyBold, Location = new Point(26, 78), AutoSize = true };
-        _txtPass = AppTheme.CreateTextBox(390, "Ingrese su contraseña");
+        _txtPass = AppTheme.CreateTextBox(454, "Ingrese su contraseña");
         _txtPass.Location = new Point(26, 102);
         _txtPass.UseSystemPasswordChar = true;
 
@@ -101,7 +106,7 @@ public sealed class LoginDialog : Form
             Font = AppTheme.FontSmall,
             ForeColor = AppTheme.TextSecondary,
             Location = new Point(26, 136),
-            Size = new Size(390, 20)
+            Size = new Size(454, 20)
         };
 
         _lblError = new Label
@@ -110,13 +115,13 @@ public sealed class LoginDialog : Form
             Font = AppTheme.FontSmallBold,
             ForeColor = AppTheme.AccentRed,
             Location = new Point(26, 160),
-            Size = new Size(390, 34)
+            Size = new Size(454, 34)
         };
 
         FlowLayoutPanel actions = new()
         {
-            Location = new Point(26, 202),
-            Size = new Size(446, 44),
+            Location = new Point(26, 206),
+            Size = new Size(462, 46),
             FlowDirection = FlowDirection.RightToLeft,
             WrapContents = false
         };
@@ -158,11 +163,15 @@ public sealed class LoginDialog : Form
 
     private async Task ExecuteLoginAsync()
     {
+        if (!_btnLogin.Enabled) return;
         _btnLogin.Enabled = false;
+        _btnDbConfig.Enabled = false;
         _lblError.Text = string.Empty;
         try
         {
-            LoginResult res = await _session.LoginAsync(_txtUser.Text, _txtPass.Text);
+            string user = _txtUser.Text;
+            string pass = _txtPass.Text;
+            LoginResult res = await Task.Run(() => _session.LoginAsync(user, pass));
             if (!res.Success)
             {
                 _lblError.Text = res.Message;
@@ -190,6 +199,7 @@ public sealed class LoginDialog : Form
         }
         catch (Exception ex)
         {
+            AppLogger.Error($"Error al iniciar sesión para '{_txtUser.Text.Trim()}'", ex);
             _lblError.Text = $"Error al iniciar sesión: {ex.Message}";
         }
         finally
@@ -197,15 +207,25 @@ public sealed class LoginDialog : Form
             if (!IsDisposed)
             {
                 _btnLogin.Enabled = true;
+                _btnDbConfig.Enabled = true;
             }
         }
     }
 
     private void OnConfigDbClick(object? sender, EventArgs e)
     {
+        string prevPath = _settings.DatabasePath;
         using ConfiguracionDbDialog dlg = new(_settingsStore, _settings, null, _onDatabasePathChanged);
         if (dlg.ShowDialog(this) == DialogResult.OK)
         {
+            if (!string.Equals(prevPath, _settings.DatabasePath, StringComparison.OrdinalIgnoreCase))
+            {
+                DatabaseReloadRequested = true;
+                DialogResult = DialogResult.Retry;
+                Close();
+                return;
+            }
+
             _lblDbInfo.Text = $"BD: {Path.GetFileName(_settings.DatabasePath)} ({(_settingsStore.IsPortableMode ? "Portable" : "Local/Red")})";
         }
     }
@@ -214,6 +234,7 @@ public sealed class LoginDialog : Form
     {
         if (disposing)
         {
+            _titleFont.Dispose();
             _tip.Dispose();
         }
 

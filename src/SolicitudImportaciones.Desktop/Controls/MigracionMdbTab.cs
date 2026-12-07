@@ -51,7 +51,7 @@ public sealed class MigracionMdbTab : TabControlBase
         _txtMdbPath.Text = _settings.UltimoMdbPath;
         f1.Controls.Add(_txtMdbPath);
 
-        _btnExplorar = AppTheme.CreateButton("Explorar MDB", IconKind.Folder, ButtonVariant.Secondary, (_, _) => BrowseMdb(), "Selecciona el archivo BDPañol.mdb o .accdb", ToolTipControl);
+        _btnExplorar = AppTheme.CreateButton("Explorar MDB", IconKind.Folder, ButtonVariant.Secondary, (_, _) => RunSafe(BrowseMdbAsync, _btnExplorar), "Selecciona el archivo BDPañol.mdb o .accdb", ToolTipControl);
         _btnAuditar = AppTheme.CreateButton("Auditar BD", IconKind.Audit, ButtonVariant.Primary, (_, _) => RunSafe(AuditMdbAsync, _btnAuditar), "Analiza las 14 tablas y anomalías históricas sin modificar SQLite", ToolTipControl);
         _btnMigrar = AppTheme.CreateButton("Migrar SQLite WAL", IconKind.Import, ButtonVariant.Success, (_, _) => RunSafe(MigrateMdbAsync, _btnMigrar), "Ejecuta la migración completa con limpieza automática de anomalías", ToolTipControl);
         _btnRefrescar = AppTheme.CreateButton("Historial", IconKind.Refresh, ButtonVariant.Secondary, (_, _) => RunSafe(LoadHistoryAsync, _btnRefrescar), "Actualiza el historial de importaciones", ToolTipControl);
@@ -123,9 +123,9 @@ public sealed class MigracionMdbTab : TabControlBase
             () => _txtMdbPath.Text.Trim(),
             crudAndExtraActions:
             [
-                new ContextMenuEntry("Explorar Archivo MDB...", IconKind.Folder, BrowseMdb, () => _session.HasPermission(PermisoSistema.MigrarBaseDatos)),
-                new ContextMenuEntry("Auditar BDPañol.mdb (Solo Lectura)", IconKind.Audit, () => RunSafe(AuditMdbAsync), () => _session.HasPermission(PermisoSistema.MigrarBaseDatos)),
-                new ContextMenuEntry("Migrar hacia SQLite WAL v3", IconKind.Import, () => RunSafe(MigrateMdbAsync), () => _session.HasPermission(PermisoSistema.MigrarBaseDatos))
+                new ContextMenuEntry("Explorar Archivo MDB...", IconKind.Folder, () => RunSafe(BrowseMdbAsync, _btnExplorar), () => _session.HasPermission(PermisoSistema.MigrarBaseDatos)),
+                new ContextMenuEntry("Auditar BDPañol.mdb (Solo Lectura)", IconKind.Audit, () => RunSafe(AuditMdbAsync, _btnAuditar), () => _session.HasPermission(PermisoSistema.MigrarBaseDatos)),
+                new ContextMenuEntry("Migrar hacia SQLite WAL v3", IconKind.Import, () => RunSafe(MigrateMdbAsync, _btnMigrar), () => _session.HasPermission(PermisoSistema.MigrarBaseDatos))
             ]);
 
         ContextMenuHelper.AttachGridMenu(
@@ -133,11 +133,11 @@ public sealed class MigracionMdbTab : TabControlBase
             this,
             () => "Historial de Importaciones y Migraciones",
             () => "Registro de import_history SQLite WAL v3",
-            onRefresh: () => RunSafe(LoadHistoryAsync),
+            onRefresh: () => RunSafe(LoadHistoryAsync, _btnRefrescar),
             crudAndExtraActions:
             [
-                new ContextMenuEntry("Auditar BDPañol.mdb", IconKind.Audit, () => RunSafe(AuditMdbAsync), () => _session.HasPermission(PermisoSistema.MigrarBaseDatos)),
-                new ContextMenuEntry("Migrar hacia SQLite WAL v3", IconKind.Import, () => RunSafe(MigrateMdbAsync), () => _session.HasPermission(PermisoSistema.MigrarBaseDatos))
+                new ContextMenuEntry("Auditar BDPañol.mdb", IconKind.Audit, () => RunSafe(AuditMdbAsync, _btnAuditar), () => _session.HasPermission(PermisoSistema.MigrarBaseDatos)),
+                new ContextMenuEntry("Migrar hacia SQLite WAL v3", IconKind.Import, () => RunSafe(MigrateMdbAsync, _btnMigrar), () => _session.HasPermission(PermisoSistema.MigrarBaseDatos))
             ]);
 
         ContextMenuHelper.AttachContainerMenu(
@@ -151,8 +151,8 @@ public sealed class MigracionMdbTab : TabControlBase
                 ("Resultado Auditoría / Migración", _txtLog.Text)
             ],
             null,
-            new ContextMenuEntry("Auditar BD Access", IconKind.Audit, () => RunSafe(AuditMdbAsync), () => _session.HasPermission(PermisoSistema.MigrarBaseDatos)),
-            new ContextMenuEntry("Migrar hacia SQLite WAL", IconKind.Import, () => RunSafe(MigrateMdbAsync), () => _session.HasPermission(PermisoSistema.MigrarBaseDatos)));
+            new ContextMenuEntry("Auditar BD Access", IconKind.Audit, () => RunSafe(AuditMdbAsync, _btnAuditar), () => _session.HasPermission(PermisoSistema.MigrarBaseDatos)),
+            new ContextMenuEntry("Migrar hacia SQLite WAL", IconKind.Import, () => RunSafe(MigrateMdbAsync, _btnMigrar), () => _session.HasPermission(PermisoSistema.MigrarBaseDatos)));
     }
 
     public override async Task ActivateAsync()
@@ -163,31 +163,46 @@ public sealed class MigracionMdbTab : TabControlBase
 
     public override void RefreshPermissions()
     {
+        bool canMigrate = _session.HasPermission(PermisoSistema.MigrarBaseDatos);
         EnsureAdminOrWarn(_session, PermisoSistema.MigrarBaseDatos, _btnExplorar, _btnAuditar, _btnMigrar);
+        _txtMdbPath.ReadOnly = !canMigrate;
     }
 
-    private void BrowseMdb()
+    private async Task BrowseMdbAsync()
     {
+        string? curDir = Path.GetDirectoryName(_txtMdbPath.Text.Trim());
+        string? safeDir = await ResolveSafeInitialDirectoryAsync(curDir);
         using OpenFileDialog ofd = new()
         {
             Filter = "Base Microsoft Access (*.mdb;*.accdb)|*.mdb;*.accdb|Todos los archivos (*.*)|*.*",
-            FileName = _txtMdbPath.Text
+            FileName = Path.GetFileName(_txtMdbPath.Text.Trim())
         };
+        if (!string.IsNullOrWhiteSpace(safeDir))
+        {
+            ofd.InitialDirectory = safeDir;
+        }
+
         if (ofd.ShowDialog(this) == DialogResult.OK)
         {
             _txtMdbPath.Text = ofd.FileName;
             _settings.UltimoMdbPath = ofd.FileName;
-            _settingsStore.Save(_settings);
+            await Task.Run(() => _settingsStore.Save(_settings));
         }
     }
 
     private async Task AuditMdbAsync()
     {
         string path = _txtMdbPath.Text.Trim();
-        _settings.UltimoMdbPath = path;
-        _settingsStore.Save(_settings);
+        if (string.IsNullOrWhiteSpace(path))
+        {
+            throw new ArgumentException("Debe indicar la ruta al archivo BDPañol.mdb.");
+        }
 
-        MdbAuditReport rep = await _app.AuditMdbAsync(path);
+        _settings.UltimoMdbPath = path;
+        await Task.Run(() => _settingsStore.Save(_settings));
+
+        SetStatus("Analizando estructura y anomalías en BDPañol.mdb...");
+        MdbAuditReport rep = await Task.Run(() => _app.AuditMdbAsync(path));
         _gridConteos.Rows.Clear();
         foreach (KeyValuePair<string, int> kv in rep.ConteoTablas)
         {
@@ -222,6 +237,11 @@ public sealed class MigracionMdbTab : TabControlBase
     private async Task MigrateMdbAsync()
     {
         string path = _txtMdbPath.Text.Trim();
+        if (string.IsNullOrWhiteSpace(path))
+        {
+            throw new ArgumentException("Debe indicar la ruta al archivo BDPañol.mdb.");
+        }
+
         if (MessageBox.Show(
                 this,
                 $"Se migrarán todos los registros desde:\n{path}\n\nhacia la base SQLite WAL v3 actual (reemplazando o actualizando registros por clave). ¿Desea continuar?",
@@ -233,9 +253,10 @@ public sealed class MigracionMdbTab : TabControlBase
         }
 
         _settings.UltimoMdbPath = path;
-        _settingsStore.Save(_settings);
+        await Task.Run(() => _settingsStore.Save(_settings));
 
-        MdbMigrationSummary sum = await _app.ImportFromMdbAsync(path);
+        SetStatus("Ejecutando migración Access -> SQLite WAL v3 en segundo plano...");
+        MdbMigrationSummary sum = await Task.Run(() => _app.ImportFromMdbAsync(path));
         StringBuilder sb = new();
         sb.AppendLine("MIGRACIÓN COMPLETADA CON ÉXITO");
         sb.AppendLine(CultureInfo.InvariantCulture, $"  ITEM importados            : {sum.ItemsImportados:N0}");

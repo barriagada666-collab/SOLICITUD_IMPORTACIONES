@@ -1,3 +1,5 @@
+using System.Data;
+using System.Diagnostics;
 using System.Globalization;
 using System.Text.Json;
 using Microsoft.Data.Sqlite;
@@ -5,6 +7,7 @@ using SolicitudImportaciones.Application.Services;
 using SolicitudImportaciones.Domain.Entities;
 using SolicitudImportaciones.Domain.Enums;
 using SolicitudImportaciones.Domain.Services;
+using SolicitudImportaciones.Infrastructure.Diagnostics;
 
 namespace SolicitudImportaciones.Infrastructure.Persistence;
 
@@ -119,7 +122,7 @@ public sealed partial class SqliteImportacionesRepository
     public async Task<Cotizacion> SaveCotizacionAsync(Cotizacion cotizacion, string usuario, CancellationToken ct = default)
     {
         await using SqliteConnection conn = await OpenConnectionAsync(ct).ConfigureAwait(false);
-        await using SqliteTransaction tx = conn.BeginTransaction();
+        await using SqliteTransaction tx = conn.BeginTransaction(IsolationLevel.Serializable);
 
         bool esNuevo = cotizacion.IdCotizacion <= 0;
         if (esNuevo)
@@ -157,28 +160,39 @@ public sealed partial class SqliteImportacionesRepository
 
         await ExecuteTxAsync(conn, tx, "DELETE FROM detalle_cotizacion WHERE id_cotizacion = @id;", ct, ("@id", cotizacion.IdCotizacion)).ConfigureAwait(false);
 
-        int pos = 1;
-        foreach (DetalleCotizacion det in cotizacion.Detalles)
+        await using (SqliteCommand insDet = conn.CreateCommand())
         {
-            det.IdCotizacion = cotizacion.IdCotizacion;
-            det.Posicion = pos++;
-            await ExecuteTxAsync(
-                conn,
-                tx,
-                """
+            insDet.Transaction = tx;
+            insDet.CommandText = """
                 INSERT INTO detalle_cotizacion(id_cotizacion, id_item, posicion, cod_sap, cod_proveedor, desc_item, cantidad, nombre_anexo, ruta_anexo)
                 VALUES(@idc, @idi, @pos, @sap, @prov, @desc, @cant, @na, @ra);
-                """,
-                ct,
-                ("@idc", cotizacion.IdCotizacion),
-                ("@idi", det.IdItem),
-                ("@pos", det.Posicion),
-                ("@sap", det.CodSap.Trim()),
-                ("@prov", det.CodProveedor.Trim()),
-                ("@desc", det.Descripcion.Trim()),
-                ("@cant", (double)det.Cantidad),
-                ("@na", det.NombreAnexo.Trim()),
-                ("@ra", det.RutaAnexo.Trim())).ConfigureAwait(false);
+                """;
+            insDet.Parameters.Add("@idc", SqliteType.Integer).Value = cotizacion.IdCotizacion;
+            SqliteParameter pIdi = insDet.Parameters.Add("@idi", SqliteType.Integer);
+            SqliteParameter pPos = insDet.Parameters.Add("@pos", SqliteType.Integer);
+            SqliteParameter pSap = insDet.Parameters.Add("@sap", SqliteType.Text);
+            SqliteParameter pProv = insDet.Parameters.Add("@prov", SqliteType.Text);
+            SqliteParameter pDesc = insDet.Parameters.Add("@desc", SqliteType.Text);
+            SqliteParameter pCant = insDet.Parameters.Add("@cant", SqliteType.Real);
+            SqliteParameter pNa = insDet.Parameters.Add("@na", SqliteType.Text);
+            SqliteParameter pRa = insDet.Parameters.Add("@ra", SqliteType.Text);
+            insDet.Prepare();
+
+            int pos = 1;
+            foreach (DetalleCotizacion det in cotizacion.Detalles)
+            {
+                det.IdCotizacion = cotizacion.IdCotizacion;
+                det.Posicion = pos++;
+                pIdi.Value = det.IdItem;
+                pPos.Value = det.Posicion;
+                pSap.Value = det.CodSap.Trim();
+                pProv.Value = det.CodProveedor.Trim();
+                pDesc.Value = det.Descripcion.Trim();
+                pCant.Value = (double)det.Cantidad;
+                pNa.Value = det.NombreAnexo.Trim();
+                pRa.Value = det.RutaAnexo.Trim();
+                await insDet.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
+            }
         }
 
         await AddAuditTxAsync(conn, tx, usuario, esNuevo ? "CREAR_COTIZACION" : "ACTUALIZAR_COTIZACION", "Cotizaciones", cotizacion.IdCotizacion.ToString(CultureInfo.InvariantCulture), $"{cotizacion.Proveedor} ({cotizacion.Detalles.Count} ítems)", ct).ConfigureAwait(false);
@@ -189,9 +203,13 @@ public sealed partial class SqliteImportacionesRepository
     public async Task DeleteCotizacionAsync(int idCotizacion, string usuario, CancellationToken ct = default)
     {
         await using SqliteConnection conn = await OpenConnectionAsync(ct).ConfigureAwait(false);
-        await using SqliteTransaction tx = conn.BeginTransaction();
-        await ExecuteTxAsync(conn, tx, "DELETE FROM cotizaciones WHERE id_cotizacion = @id;", ct, ("@id", idCotizacion)).ConfigureAwait(false);
-        await AddAuditTxAsync(conn, tx, usuario, "ELIMINAR_COTIZACION", "Cotizaciones", idCotizacion.ToString(CultureInfo.InvariantCulture), "Cotización eliminada", ct).ConfigureAwait(false);
+        await using SqliteTransaction tx = conn.BeginTransaction(IsolationLevel.Serializable);
+        int affected = await ExecuteTxAsync(conn, tx, "DELETE FROM cotizaciones WHERE id_cotizacion = @id;", ct, ("@id", idCotizacion)).ConfigureAwait(false);
+        if (affected > 0)
+        {
+            await AddAuditTxAsync(conn, tx, usuario, "ELIMINAR_COTIZACION", "Cotizaciones", idCotizacion.ToString(CultureInfo.InvariantCulture), "Cotización eliminada", ct).ConfigureAwait(false);
+        }
+
         await tx.CommitAsync(ct).ConfigureAwait(false);
     }
 
@@ -207,18 +225,33 @@ public sealed partial class SqliteImportacionesRepository
         CancellationToken ct = default)
     {
         await using SqliteConnection conn = await OpenConnectionAsync(ct).ConfigureAwait(false);
+        return await GetPedidosWithConnectionAsync(conn, planta, incluirAnulados, filtro, estado, tramite, desde, hasta, limit, ct).ConfigureAwait(false);
+    }
+
+    private static async Task<IReadOnlyList<PedidoImportacion>> GetPedidosWithConnectionAsync(
+        SqliteConnection conn,
+        PlantaCodigo? planta,
+        bool incluirAnulados,
+        string? filtro,
+        EstadoPedido? estado,
+        TipoTramite? tramite,
+        DateOnly? desde,
+        DateOnly? hasta,
+        int? limit,
+        CancellationToken ct)
+    {
         await using SqliteCommand cmd = conn.CreateCommand();
 
         List<string> where = [];
         if (planta.HasValue)
         {
-            where.Add("UPPER(p.planta) = @pl");
+            where.Add("p.planta COLLATE NOCASE = @pl");
             cmd.Parameters.AddWithValue("@pl", planta.Value.ToString());
         }
 
         if (!incluirAnulados)
         {
-            where.Add("LOWER(p.estado_pedido) <> 'anulado'");
+            where.Add("p.estado_pedido COLLATE NOCASE <> 'anulado'");
         }
 
         if (estado.HasValue)
@@ -226,24 +259,35 @@ public sealed partial class SqliteImportacionesRepository
             switch (estado.Value)
             {
                 case EstadoPedido.Anulado:
-                    where.Add("LOWER(p.estado_pedido) = 'anulado'");
+                    where.Add("p.estado_pedido COLLATE NOCASE = 'anulado'");
                     break;
                 case EstadoPedido.Completado:
-                    where.Add("LOWER(p.estado_pedido) IN ('completado', 'recibido')");
+                    where.Add("p.estado_pedido COLLATE NOCASE IN ('completado', 'recibido')");
                     break;
                 case EstadoPedido.Pendiente:
-                    where.Add("LOWER(p.estado_pedido) = 'pendiente'");
+                    where.Add("p.estado_pedido COLLATE NOCASE = 'pendiente'");
                     break;
                 default:
-                    where.Add("LOWER(p.estado_pedido) NOT IN ('anulado', 'completado', 'recibido', 'pendiente')");
+                    where.Add("p.estado_pedido COLLATE NOCASE NOT IN ('anulado', 'completado', 'recibido', 'pendiente')");
                     break;
             }
         }
 
         if (tramite.HasValue)
         {
-            where.Add("UPPER(p.tramite_pedido) = @tra");
-            cmd.Parameters.AddWithValue("@tra", DomainNormalizer.ToDisplayText(tramite.Value));
+            switch (tramite.Value)
+            {
+                case TipoTramite.InstalacionInmediataUrgente:
+                    where.Add("p.tramite_pedido LIKE '%URGENTE%' COLLATE NOCASE");
+                    break;
+                case TipoTramite.InstalacionInmediata:
+                    where.Add("(p.tramite_pedido COLLATE NOCASE = 'INSTALACION INMEDIATA' OR p.tramite_pedido COLLATE NOCASE = 'INSTALACIÓN INMEDIATA')");
+                    break;
+                default:
+                    where.Add("p.tramite_pedido COLLATE NOCASE = @tra");
+                    cmd.Parameters.AddWithValue("@tra", DomainNormalizer.ToDisplayText(tramite.Value));
+                    break;
+            }
         }
 
         if (desde.HasValue)
@@ -261,8 +305,8 @@ public sealed partial class SqliteImportacionesRepository
         string q = (filtro ?? string.Empty).Trim();
         if (!string.IsNullOrEmpty(q))
         {
-            where.Add("(p.id_pedido LIKE @q COLLATE NOCASE OR p.asunto_pedido LIKE @q COLLATE NOCASE OR p.n_pedido_sap LIKE @q COLLATE NOCASE OR p.creado_por LIKE @q COLLATE NOCASE)");
-            cmd.Parameters.AddWithValue("@q", $"%{q}%");
+            where.Add("(p.id_pedido LIKE @q COLLATE NOCASE ESCAPE '\\' OR p.asunto_pedido LIKE @q COLLATE NOCASE ESCAPE '\\' OR p.n_pedido_sap LIKE @q COLLATE NOCASE ESCAPE '\\' OR p.creado_por LIKE @q COLLATE NOCASE ESCAPE '\\')");
+            cmd.Parameters.AddWithValue("@q", $"%{EscapeLikePattern(q)}%");
         }
 
         string whereSql = where.Count > 0 ? "WHERE " + string.Join(" AND ", where) : string.Empty;
@@ -282,7 +326,7 @@ public sealed partial class SqliteImportacionesRepository
             LEFT JOIN (
                 SELECT id_pedido,
                        COUNT(*) AS cant_lineas,
-                       SUM(CASE WHEN LOWER(estado_recepcion) = 'recibido' THEN 1 ELSE 0 END) AS recibidas
+                       SUM(CASE WHEN estado_recepcion COLLATE NOCASE = 'recibido' THEN 1 ELSE 0 END) AS recibidas
                 FROM detalle_pedido
                 GROUP BY id_pedido
             ) agg ON agg.id_pedido = p.id_pedido
@@ -330,6 +374,18 @@ public sealed partial class SqliteImportacionesRepository
             return null;
         }
 
+        Dictionary<int, decimal> receivedByItem = [];
+        await using (SqliteCommand recCmd = conn.CreateCommand())
+        {
+            recCmd.CommandText = "SELECT id_item, COALESCE(SUM(cantidad), 0) FROM item_recibidos WHERE id_pedido = @id GROUP BY id_item;";
+            recCmd.Parameters.AddWithValue("@id", idPedido);
+            await using SqliteDataReader rdrRec = await recCmd.ExecuteReaderAsync(ct).ConfigureAwait(false);
+            while (await rdrRec.ReadAsync(ct).ConfigureAwait(false))
+            {
+                receivedByItem[rdrRec.GetInt32(0)] = Convert.ToDecimal(rdrRec.GetDouble(1));
+            }
+        }
+
         await using SqliteCommand detCmd = conn.CreateCommand();
         detCmd.CommandText = """
             SELECT dp.id_pedido, dp.id_item, dp.posicion,
@@ -337,8 +393,7 @@ public sealed partial class SqliteImportacionesRepository
                    COALESCE(NULLIF(dp.cod_proveedor, ''), i.cod_proveedor, ''),
                    COALESCE(NULLIF(dp.desc_item, ''), i.desc_item, ''),
                    dp.destino_item, dp.proforma, dp.path_proforma,
-                   dp.cantidad, dp.costo_item, dp.moneda, dp.estado_recepcion, dp.fecha_recepcion,
-                   COALESCE((SELECT SUM(ir.cantidad) FROM item_recibidos ir WHERE ir.id_pedido = dp.id_pedido AND ir.id_item = dp.id_item), 0) AS recibido
+                   dp.cantidad, dp.costo_item, dp.moneda, dp.estado_recepcion, dp.fecha_recepcion
             FROM detalle_pedido dp
             LEFT JOIN item i ON i.id_item = dp.id_item
             WHERE dp.id_pedido = @id
@@ -365,9 +420,40 @@ public sealed partial class SqliteImportacionesRepository
                 CostoUnitario = Convert.ToDecimal(dr.GetDouble(10)),
                 Moneda = DomainNormalizer.ParseMoneda(dr.GetString(11)),
                 EstadoRecepcion = DomainNormalizer.ParseEstadoRecepcion(dr.GetString(12)),
-                FechaRecepcion = string.IsNullOrWhiteSpace(fRec) ? null : DomainNormalizer.ParseLegacyDate(fRec),
-                CantidadRecibida = Convert.ToDecimal(dr.GetDouble(14))
+                FechaRecepcion = string.IsNullOrWhiteSpace(fRec) ? null : DomainNormalizer.ParseLegacyDate(fRec)
             });
+        }
+
+        // Distribuir lo recibido en item_recibidos secuencialmente por posición (sin duplicar si hay múltiples líneas del mismo IdItem)
+        Dictionary<int, int> lastIdxByItem = [];
+        for (int i = 0; i < pedido.Detalles.Count; i++)
+        {
+            lastIdxByItem[pedido.Detalles[i].IdItem] = i;
+        }
+
+        for (int i = 0; i < pedido.Detalles.Count; i++)
+        {
+            DetallePedido d = pedido.Detalles[i];
+            if (!receivedByItem.TryGetValue(d.IdItem, out decimal rem) || rem <= 0m)
+            {
+                d.CantidadRecibida = 0m;
+                continue;
+            }
+
+            decimal allocated = i == lastIdxByItem[d.IdItem] ? rem : Math.Min(d.Cantidad, rem);
+            d.CantidadRecibida = allocated;
+            receivedByItem[d.IdItem] = Math.Max(0m, rem - allocated);
+        }
+
+        await using (SqliteCommand profCmd = conn.CreateCommand())
+        {
+            profCmd.CommandText = "SELECT proforma, path_proforma FROM pedido_proforma WHERE id_pedido = @id ORDER BY id;";
+            profCmd.Parameters.AddWithValue("@id", idPedido);
+            await using SqliteDataReader rdrProf = await profCmd.ExecuteReaderAsync(ct).ConfigureAwait(false);
+            while (await rdrProf.ReadAsync(ct).ConfigureAwait(false))
+            {
+                pedido.ProformasAdicionales.Add((rdrProf.GetString(0), rdrProf.GetString(1)));
+            }
         }
 
         return pedido;
@@ -376,8 +462,15 @@ public sealed partial class SqliteImportacionesRepository
     public async Task<string> GetNextPedidoIdAsync(PlantaCodigo planta, CancellationToken ct = default)
     {
         await using SqliteConnection conn = await OpenConnectionAsync(ct).ConfigureAwait(false);
+        return await GenerateNextOrderIdAsync(conn, null, planta, ct).ConfigureAwait(false);
+    }
+
+    private static async Task<string> GenerateNextOrderIdAsync(SqliteConnection conn, SqliteTransaction? tx, PlantaCodigo planta, CancellationToken ct)
+    {
         await using SqliteCommand cmd = conn.CreateCommand();
-        cmd.CommandText = "SELECT id_pedido FROM pedidos;";
+        cmd.Transaction = tx;
+        cmd.CommandText = "SELECT id_pedido FROM pedidos WHERE id_pedido LIKE @pref COLLATE NOCASE ESCAPE '\\';";
+        cmd.Parameters.AddWithValue("@pref", $"{planta}-%");
         List<string> ids = [];
         await using SqliteDataReader rdr = await cmd.ExecuteReaderAsync(ct).ConfigureAwait(false);
         while (await rdr.ReadAsync(ct).ConfigureAwait(false))
@@ -391,25 +484,48 @@ public sealed partial class SqliteImportacionesRepository
     public async Task<PedidoImportacion> SavePedidoAsync(PedidoImportacion pedido, bool esNuevo, string usuario, CancellationToken ct = default)
     {
         await using SqliteConnection conn = await OpenConnectionAsync(ct).ConfigureAwait(false);
-        await using SqliteTransaction tx = conn.BeginTransaction();
+        await using SqliteTransaction tx = conn.BeginTransaction(IsolationLevel.Serializable);
 
-        if (esNuevo && string.IsNullOrWhiteSpace(pedido.IdPedido))
+        if (esNuevo)
         {
-            List<string> ids = [];
-            await using SqliteCommand idCmd = conn.CreateCommand();
-            idCmd.Transaction = tx;
-            idCmd.CommandText = "SELECT id_pedido FROM pedidos;";
-            await using SqliteDataReader rdr = await idCmd.ExecuteReaderAsync(ct).ConfigureAwait(false);
-            while (await rdr.ReadAsync(ct).ConfigureAwait(false))
+            if (string.IsNullOrWhiteSpace(pedido.IdPedido))
             {
-                ids.Add(rdr.GetString(0));
+                pedido.IdPedido = await GenerateNextOrderIdAsync(conn, tx, pedido.Planta, ct).ConfigureAwait(false);
             }
-
-            pedido.IdPedido = DomainNormalizer.BuildNextOrderId(pedido.Planta, ids);
+            else
+            {
+                await using SqliteCommand existsCmd = conn.CreateCommand();
+                existsCmd.Transaction = tx;
+                existsCmd.CommandText = "SELECT COUNT(*) FROM pedidos WHERE id_pedido = @id;";
+                existsCmd.Parameters.AddWithValue("@id", pedido.IdPedido.Trim());
+                if (Convert.ToInt64(await existsCmd.ExecuteScalarAsync(ct).ConfigureAwait(false), CultureInfo.InvariantCulture) > 0)
+                {
+                    throw new InvalidOperationException($"Ya existe una solicitud registrada con el N° '{pedido.IdPedido.Trim()}'.");
+                }
+            }
         }
 
+        string idPedidoNorm = pedido.IdPedido.Trim();
+        pedido.IdPedido = idPedidoNorm;
         string now = DateTime.UtcNow.ToString("O", CultureInfo.InvariantCulture);
         pedido.ActualizadoEnUtc = now;
+
+        if (!esNuevo)
+        {
+            await using SqliteCommand origCmd = conn.CreateCommand();
+            origCmd.Transaction = tx;
+            origCmd.CommandText = "SELECT creado_por FROM pedidos WHERE id_pedido = @id;";
+            origCmd.Parameters.AddWithValue("@id", idPedidoNorm);
+            object? origCreator = await origCmd.ExecuteScalarAsync(ct).ConfigureAwait(false);
+            if (origCreator is not null and not DBNull)
+            {
+                pedido.CreadoPor = Convert.ToString(origCreator, CultureInfo.InvariantCulture) ?? pedido.CreadoPor;
+            }
+        }
+        else if (string.IsNullOrWhiteSpace(pedido.CreadoPor))
+        {
+            pedido.CreadoPor = usuario;
+        }
 
         await ExecuteTxAsync(
             conn,
@@ -448,7 +564,7 @@ public sealed partial class SqliteImportacionesRepository
                 actualizado_en_utc = excluded.actualizado_en_utc;
             """,
             ct,
-            ("@id", pedido.IdPedido.Trim()),
+            ("@id", idPedidoNorm),
             ("@pl", pedido.Planta.ToString()),
             ("@fec", pedido.FechaPedido.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture)),
             ("@est", ToDbEstadoPedido(pedido.EstadoPedido)),
@@ -471,16 +587,16 @@ public sealed partial class SqliteImportacionesRepository
             ("@totp", (double)pedido.TotalPesos),
             ("@idc", pedido.IdConsulta),
             ("@sap", pedido.NumeroPedidoSap.Trim()),
-            ("@usr", usuario),
+            ("@usr", pedido.CreadoPor),
             ("@ts", now)).ConfigureAwait(false);
 
-        // Protege ítems ya recepcionados si se intenta quitar una línea con recepciones registradas
+        // Protege ítems ya recepcionados contra eliminación o reducción por debajo de lo ingresado
         Dictionary<int, decimal> receivedByItem = [];
         await using (SqliteCommand recCmd = conn.CreateCommand())
         {
             recCmd.Transaction = tx;
             recCmd.CommandText = "SELECT id_item, SUM(cantidad) FROM item_recibidos WHERE id_pedido = @id GROUP BY id_item;";
-            recCmd.Parameters.AddWithValue("@id", pedido.IdPedido);
+            recCmd.Parameters.AddWithValue("@id", idPedidoNorm);
             await using SqliteDataReader rdr = await recCmd.ExecuteReaderAsync(ct).ConfigureAwait(false);
             while (await rdr.ReadAsync(ct).ConfigureAwait(false))
             {
@@ -488,69 +604,143 @@ public sealed partial class SqliteImportacionesRepository
             }
         }
 
-        HashSet<int> incomingIds = pedido.Detalles.Select(d => d.IdItem).ToHashSet();
+        Dictionary<int, decimal> newSumByItem = pedido.Detalles
+            .GroupBy(d => d.IdItem)
+            .ToDictionary(g => g.Key, g => g.Sum(x => x.Cantidad));
+
         foreach (KeyValuePair<int, decimal> kv in receivedByItem)
         {
-            if (kv.Value > 0m && !incomingIds.Contains(kv.Key))
+            if (kv.Value <= 0m) continue;
+            if (!newSumByItem.TryGetValue(kv.Key, out decimal solicitedTotal))
             {
                 throw new InvalidOperationException($"No es posible quitar el ítem #{kv.Key} porque registra recepciones físicas en bodega ({kv.Value:0.##}).");
             }
+
+            if (solicitedTotal + 0.0001m < kv.Value)
+            {
+                throw new InvalidOperationException($"No es posible reducir la cantidad del ítem #{kv.Key} a {solicitedTotal:0.##} porque ya registra {kv.Value:0.##} recibidos en bodega.");
+            }
         }
 
-        await ExecuteTxAsync(conn, tx, "DELETE FROM detalle_pedido WHERE id_pedido = @id;", ct, ("@id", pedido.IdPedido)).ConfigureAwait(false);
-        await ExecuteTxAsync(conn, tx, "DELETE FROM pedido_proforma WHERE id_pedido = @id;", ct, ("@id", pedido.IdPedido)).ConfigureAwait(false);
+        await ExecuteTxAsync(conn, tx, "DELETE FROM detalle_pedido WHERE id_pedido = @id;", ct, ("@id", idPedidoNorm)).ConfigureAwait(false);
+        await ExecuteTxAsync(conn, tx, "DELETE FROM pedido_proforma WHERE id_pedido = @id;", ct, ("@id", idPedidoNorm)).ConfigureAwait(false);
 
-        int pos = 1;
+        Dictionary<int, decimal> remainingToAllocate = new(receivedByItem);
         HashSet<(string Proforma, string Path)> proformasSeen = [];
-        foreach (DetallePedido det in pedido.Detalles)
-        {
-            det.IdPedido = pedido.IdPedido;
-            det.Posicion = pos++;
-            decimal rec = receivedByItem.GetValueOrDefault(det.IdItem);
-            EstadoRecepcion estadoRec = ImportacionCalculator.CalcularEstadoRecepcion(det.Cantidad, rec, pedido.EstadoPedido);
-            det.EstadoRecepcion = estadoRec;
 
-            await ExecuteTxAsync(
-                conn,
-                tx,
-                """
+        await using (SqliteCommand insDet = conn.CreateCommand())
+        {
+            insDet.Transaction = tx;
+            insDet.CommandText = """
                 INSERT INTO detalle_pedido(id_pedido, id_item, posicion, cod_sap, cod_proveedor, desc_item, destino_item, proforma, path_proforma, cantidad, costo_item, moneda, estado_recepcion, fecha_recepcion)
                 VALUES(@idp, @idi, @pos, @sap, @prov, @desc, @dest, @prof, @path, @cant, @cost, @mon, @est, @frec);
-                """,
-                ct,
-                ("@idp", pedido.IdPedido),
-                ("@idi", det.IdItem),
-                ("@pos", det.Posicion),
-                ("@sap", det.CodSap.Trim()),
-                ("@prov", det.CodProveedor.Trim()),
-                ("@desc", det.Descripcion.Trim()),
-                ("@dest", det.Destino.Trim()),
-                ("@prof", det.Proforma.Trim()),
-                ("@path", det.PathProforma.Trim()),
-                ("@cant", (double)det.Cantidad),
-                ("@cost", (double)det.CostoUnitario),
-                ("@mon", det.Moneda.ToString()),
-                ("@est", estadoRec.ToString()),
-                ("@frec", det.FechaRecepcion?.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture) ?? string.Empty)).ConfigureAwait(false);
+                """;
+            SqliteParameter pIdp = insDet.Parameters.Add("@idp", SqliteType.Text);
+            SqliteParameter pIdi = insDet.Parameters.Add("@idi", SqliteType.Integer);
+            SqliteParameter pPos = insDet.Parameters.Add("@pos", SqliteType.Integer);
+            SqliteParameter pSap = insDet.Parameters.Add("@sap", SqliteType.Text);
+            SqliteParameter pProv = insDet.Parameters.Add("@prov", SqliteType.Text);
+            SqliteParameter pDesc = insDet.Parameters.Add("@desc", SqliteType.Text);
+            SqliteParameter pDest = insDet.Parameters.Add("@dest", SqliteType.Text);
+            SqliteParameter pProf = insDet.Parameters.Add("@prof", SqliteType.Text);
+            SqliteParameter pPath = insDet.Parameters.Add("@path", SqliteType.Text);
+            SqliteParameter pCant = insDet.Parameters.Add("@cant", SqliteType.Real);
+            SqliteParameter pCost = insDet.Parameters.Add("@cost", SqliteType.Real);
+            SqliteParameter pMon = insDet.Parameters.Add("@mon", SqliteType.Text);
+            SqliteParameter pEst = insDet.Parameters.Add("@est", SqliteType.Text);
+            SqliteParameter pFrec = insDet.Parameters.Add("@frec", SqliteType.Text);
+            insDet.Prepare();
 
-            if (!string.IsNullOrWhiteSpace(det.Proforma) || !string.IsNullOrWhiteSpace(det.PathProforma))
+            await using SqliteCommand insProf = conn.CreateCommand();
+            insProf.Transaction = tx;
+            insProf.CommandText = "INSERT INTO pedido_proforma(id_pedido, proforma, path_proforma) VALUES(@idp, @p, @pa);";
+            SqliteParameter ppIdp = insProf.Parameters.Add("@idp", SqliteType.Text);
+            SqliteParameter ppP = insProf.Parameters.Add("@p", SqliteType.Text);
+            SqliteParameter ppPa = insProf.Parameters.Add("@pa", SqliteType.Text);
+            insProf.Prepare();
+
+            int pos = 1;
+            foreach (DetallePedido det in pedido.Detalles)
             {
-                (string, string) key = (det.Proforma.Trim(), det.PathProforma.Trim());
-                if (proformasSeen.Add(key))
+                det.IdPedido = idPedidoNorm;
+                det.Posicion = pos++;
+
+                decimal rem = remainingToAllocate.GetValueOrDefault(det.IdItem);
+                decimal lineRec = Math.Min(det.Cantidad, rem);
+                if (rem > 0m)
                 {
-                    await ExecuteTxAsync(
-                        conn,
-                        tx,
-                        "INSERT INTO pedido_proforma(id_pedido, proforma, path_proforma) VALUES(@idp, @p, @pa);",
-                        ct,
-                        ("@idp", pedido.IdPedido),
-                        ("@p", key.Item1),
-                        ("@pa", key.Item2)).ConfigureAwait(false);
+                    remainingToAllocate[det.IdItem] = Math.Max(0m, rem - lineRec);
+                }
+
+                EstadoRecepcion estadoRec;
+                if (pedido.EstadoPedido == EstadoPedido.Anulado)
+                {
+                    estadoRec = EstadoRecepcion.Anulado;
+                }
+                else if (lineRec > 0m)
+                {
+                    estadoRec = lineRec + 0.0001m >= det.Cantidad ? EstadoRecepcion.Recibido : EstadoRecepcion.Parcial;
+                }
+                else if (det.EstadoRecepcion == EstadoRecepcion.Recibido)
+                {
+                    // Conserva estado manual previo cuando no había ingresos en item_recibidos
+                    estadoRec = EstadoRecepcion.Recibido;
+                }
+                else
+                {
+                    estadoRec = EstadoRecepcion.Pendiente;
+                }
+
+                det.EstadoRecepcion = estadoRec;
+                pIdp.Value = idPedidoNorm;
+                pIdi.Value = det.IdItem;
+                pPos.Value = det.Posicion;
+                pSap.Value = det.CodSap.Trim();
+                pProv.Value = det.CodProveedor.Trim();
+                pDesc.Value = det.Descripcion.Trim();
+                pDest.Value = det.Destino.Trim();
+                pProf.Value = det.Proforma.Trim();
+                pPath.Value = det.PathProforma.Trim();
+                pCant.Value = (double)det.Cantidad;
+                pCost.Value = (double)det.CostoUnitario;
+                pMon.Value = det.Moneda.ToString();
+                pEst.Value = estadoRec.ToString();
+                pFrec.Value = det.FechaRecepcion?.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture) ?? string.Empty;
+                await insDet.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
+
+                if (!string.IsNullOrWhiteSpace(det.Proforma) || !string.IsNullOrWhiteSpace(det.PathProforma))
+                {
+                    (string, string) key = (det.Proforma.Trim(), det.PathProforma.Trim());
+                    if (proformasSeen.Add(key))
+                    {
+                        ppIdp.Value = idPedidoNorm;
+                        ppP.Value = key.Item1;
+                        ppPa.Value = key.Item2;
+                        await insProf.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
+                    }
+                }
+            }
+
+            foreach ((string prof, string path) in pedido.ProformasAdicionales)
+            {
+                string cleanProf = prof?.Trim() ?? string.Empty;
+                string cleanPath = path?.Trim() ?? string.Empty;
+                if (string.IsNullOrWhiteSpace(cleanProf) && string.IsNullOrWhiteSpace(cleanPath))
+                {
+                    continue;
+                }
+
+                if (proformasSeen.Add((cleanProf, cleanPath)))
+                {
+                    ppIdp.Value = idPedidoNorm;
+                    ppP.Value = cleanProf;
+                    ppPa.Value = cleanPath;
+                    await insProf.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
                 }
             }
         }
 
-        await AddAuditTxAsync(conn, tx, usuario, esNuevo ? "CREAR_PEDIDO" : "ACTUALIZAR_PEDIDO", "Pedidos", pedido.IdPedido, $"{pedido.Planta} | {pedido.AsuntoProveedor} | {pedido.MonedaPrincipal} {pedido.Total:N2}", ct).ConfigureAwait(false);
+        await AddAuditTxAsync(conn, tx, usuario, esNuevo ? "CREAR_PEDIDO" : "ACTUALIZAR_PEDIDO", "Pedidos", idPedidoNorm, $"{pedido.Planta} | {pedido.AsuntoProveedor} | {pedido.MonedaPrincipal} {pedido.Total:N2}", ct).ConfigureAwait(false);
         await tx.CommitAsync(ct).ConfigureAwait(false);
         return pedido;
     }
@@ -558,9 +748,11 @@ public sealed partial class SqliteImportacionesRepository
     public async Task UpdateEstadoPedidoAsync(string idPedido, EstadoPedido nuevoEstado, string motivo, string usuario, CancellationToken ct = default)
     {
         await using SqliteConnection conn = await OpenConnectionAsync(ct).ConfigureAwait(false);
-        await using SqliteTransaction tx = conn.BeginTransaction();
+        await using SqliteTransaction tx = conn.BeginTransaction(IsolationLevel.Serializable);
         string dbEstado = ToDbEstadoPedido(nuevoEstado);
-        await ExecuteTxAsync(
+        string todayStr = DateOnly.FromDateTime(DateTime.Today).ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
+
+        int updated = await ExecuteTxAsync(
             conn,
             tx,
             "UPDATE pedidos SET estado_pedido = @est, actualizado_en_utc = @ts WHERE id_pedido = @id;",
@@ -569,17 +761,28 @@ public sealed partial class SqliteImportacionesRepository
             ("@est", dbEstado),
             ("@ts", DateTime.UtcNow.ToString("O", CultureInfo.InvariantCulture))).ConfigureAwait(false);
 
+        if (updated == 0)
+        {
+            throw new InvalidOperationException($"No existe la solicitud '{idPedido}'.");
+        }
+
         if (nuevoEstado == EstadoPedido.Anulado)
         {
             await ExecuteTxAsync(conn, tx, "UPDATE detalle_pedido SET estado_recepcion = 'anulado' WHERE id_pedido = @id;", ct, ("@id", idPedido)).ConfigureAwait(false);
         }
         else if (nuevoEstado == EstadoPedido.Completado)
         {
-            await ExecuteTxAsync(conn, tx, "UPDATE detalle_pedido SET estado_recepcion = 'Recibido' WHERE id_pedido = @id AND LOWER(estado_recepcion) <> 'anulado';", ct, ("@id", idPedido)).ConfigureAwait(false);
+            await ExecuteTxAsync(
+                conn,
+                tx,
+                "UPDATE detalle_pedido SET estado_recepcion = 'Recibido', fecha_recepcion = CASE WHEN COALESCE(fecha_recepcion, '') = '' THEN @hoy ELSE fecha_recepcion END WHERE id_pedido = @id;",
+                ct,
+                ("@id", idPedido),
+                ("@hoy", todayStr)).ConfigureAwait(false);
         }
         else
         {
-            await ExecuteTxAsync(conn, tx, "UPDATE detalle_pedido SET estado_recepcion = 'Pendiente' WHERE id_pedido = @id AND LOWER(estado_recepcion) = 'anulado';", ct, ("@id", idPedido)).ConfigureAwait(false);
+            await RecalculateDetalleRecepcionEstadosTxAsync(conn, tx, idPedido, ct).ConfigureAwait(false);
         }
 
         string detalleAudit = string.IsNullOrWhiteSpace(motivo) ? $"Estado -> {nuevoEstado}" : $"Estado -> {nuevoEstado} ({motivo.Trim()})";
@@ -590,8 +793,13 @@ public sealed partial class SqliteImportacionesRepository
     public async Task AnularPedidoAsync(string idPedido, string usuario, CancellationToken ct = default)
     {
         await using SqliteConnection conn = await OpenConnectionAsync(ct).ConfigureAwait(false);
-        await using SqliteTransaction tx = conn.BeginTransaction();
-        await ExecuteTxAsync(conn, tx, "UPDATE pedidos SET estado_pedido = 'anulado', actualizado_en_utc = @ts WHERE id_pedido = @id;", ct, ("@id", idPedido), ("@ts", DateTime.UtcNow.ToString("O", CultureInfo.InvariantCulture))).ConfigureAwait(false);
+        await using SqliteTransaction tx = conn.BeginTransaction(IsolationLevel.Serializable);
+        int affected = await ExecuteTxAsync(conn, tx, "UPDATE pedidos SET estado_pedido = 'anulado', actualizado_en_utc = @ts WHERE id_pedido = @id;", ct, ("@id", idPedido), ("@ts", DateTime.UtcNow.ToString("O", CultureInfo.InvariantCulture))).ConfigureAwait(false);
+        if (affected == 0)
+        {
+            throw new InvalidOperationException($"No existe la solicitud '{idPedido}'.");
+        }
+
         await ExecuteTxAsync(conn, tx, "UPDATE detalle_pedido SET estado_recepcion = 'anulado' WHERE id_pedido = @id;", ct, ("@id", idPedido)).ConfigureAwait(false);
         await AddAuditTxAsync(conn, tx, usuario, "ANULAR_PEDIDO", "Pedidos", idPedido, "Pedido anulado", ct).ConfigureAwait(false);
         await tx.CommitAsync(ct).ConfigureAwait(false);
@@ -600,7 +808,7 @@ public sealed partial class SqliteImportacionesRepository
     public async Task DeletePedidoControladoAsync(string idPedido, string usuario, CancellationToken ct = default)
     {
         await using SqliteConnection conn = await OpenConnectionAsync(ct).ConfigureAwait(false);
-        await using SqliteTransaction tx = conn.BeginTransaction();
+        await using SqliteTransaction tx = conn.BeginTransaction(IsolationLevel.Serializable);
 
         await using (SqliteCommand chk = conn.CreateCommand())
         {
@@ -614,16 +822,20 @@ public sealed partial class SqliteImportacionesRepository
             }
         }
 
-        await ExecuteTxAsync(conn, tx, "DELETE FROM pedidos WHERE id_pedido = @id;", ct, ("@id", idPedido)).ConfigureAwait(false);
-        await AddAuditTxAsync(conn, tx, usuario, "ELIMINAR_PEDIDO", "Pedidos", idPedido, "Solicitud eliminada sin recepciones", ct).ConfigureAwait(false);
+        int deleted = await ExecuteTxAsync(conn, tx, "DELETE FROM pedidos WHERE id_pedido = @id;", ct, ("@id", idPedido)).ConfigureAwait(false);
+        if (deleted > 0)
+        {
+            await AddAuditTxAsync(conn, tx, usuario, "ELIMINAR_PEDIDO", "Pedidos", idPedido, "Solicitud eliminada sin recepciones", ct).ConfigureAwait(false);
+        }
+
         await tx.CommitAsync(ct).ConfigureAwait(false);
     }
 
     public async Task UpdateNumeroPedidoSapAsync(string idPedido, string numeroPedidoSap, string usuario, CancellationToken ct = default)
     {
         await using SqliteConnection conn = await OpenConnectionAsync(ct).ConfigureAwait(false);
-        await using SqliteTransaction tx = conn.BeginTransaction();
-        await ExecuteTxAsync(
+        await using SqliteTransaction tx = conn.BeginTransaction(IsolationLevel.Serializable);
+        int updated = await ExecuteTxAsync(
             conn,
             tx,
             "UPDATE pedidos SET n_pedido_sap = @sap, actualizado_en_utc = @ts WHERE id_pedido = @id;",
@@ -631,7 +843,13 @@ public sealed partial class SqliteImportacionesRepository
             ("@id", idPedido),
             ("@sap", numeroPedidoSap.Trim()),
             ("@ts", DateTime.UtcNow.ToString("O", CultureInfo.InvariantCulture))).ConfigureAwait(false);
-        await AddAuditTxAsync(conn, tx, usuario, "ASIGNAR_SAP", "Pedidos", idPedido, $"N° Pedido SAP: {numeroPedidoSap.Trim()}", ct).ConfigureAwait(false);
+
+        if (updated == 0)
+        {
+            throw new InvalidOperationException($"No existe la solicitud '{idPedido}'.");
+        }
+
+        await AddAuditTxAsync(conn, tx, usuario, "ASIGNAR_SAP_PO", "Pedidos", idPedido, $"SAP PO={numeroPedidoSap.Trim()}", ct).ConfigureAwait(false);
         await tx.CommitAsync(ct).ConfigureAwait(false);
     }
 
@@ -669,8 +887,30 @@ public sealed partial class SqliteImportacionesRepository
 
     public async Task RegisterRecepcionAsync(RecepcionItem recepcion, CancellationToken ct = default)
     {
+        if (recepcion.Cantidad <= 0m)
+        {
+            throw new ArgumentException("La cantidad recibida debe ser mayor a cero.");
+        }
+
         await using SqliteConnection conn = await OpenConnectionAsync(ct).ConfigureAwait(false);
-        await using SqliteTransaction tx = conn.BeginTransaction();
+        await using SqliteTransaction tx = conn.BeginTransaction(IsolationLevel.Serializable);
+
+        await using (SqliteCommand pedCmd = conn.CreateCommand())
+        {
+            pedCmd.Transaction = tx;
+            pedCmd.CommandText = "SELECT estado_pedido FROM pedidos WHERE id_pedido = @idp;";
+            pedCmd.Parameters.AddWithValue("@idp", recepcion.IdPedido);
+            object? rawEst = await pedCmd.ExecuteScalarAsync(ct).ConfigureAwait(false);
+            if (rawEst is null or DBNull)
+            {
+                throw new InvalidOperationException($"No existe la solicitud '{recepcion.IdPedido}'.");
+            }
+
+            if (DomainNormalizer.ParseEstadoPedido(Convert.ToString(rawEst, CultureInfo.InvariantCulture)) == EstadoPedido.Anulado)
+            {
+                throw new InvalidOperationException("No se pueden registrar recepciones físicas en una solicitud ANULADA.");
+            }
+        }
 
         decimal solicitado;
         await using (SqliteCommand solCmd = conn.CreateCommand())
@@ -729,20 +969,10 @@ public sealed partial class SqliteImportacionesRepository
             ("@obs", recepcion.Observacion.Trim()),
             ("@usr", recepcion.Usuario)).ConfigureAwait(false);
 
+        await RecalculateDetalleRecepcionEstadosTxAsync(conn, tx, recepcion.IdPedido, ct, recepcion.IdItem).ConfigureAwait(false);
+
         decimal nuevoTotal = recibidoPrevio + recepcion.Cantidad;
-        EstadoRecepcion nuevoEstado = nuevoTotal >= solicitado ? EstadoRecepcion.Recibido : EstadoRecepcion.Parcial;
-        string fechaStr = nuevoEstado == EstadoRecepcion.Recibido ? recepcion.FechaIngreso.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture) : string.Empty;
-
-        await ExecuteTxAsync(
-            conn,
-            tx,
-            "UPDATE detalle_pedido SET estado_recepcion = @est, fecha_recepcion = @fec WHERE id_pedido = @idp AND id_item = @idi;",
-            ct,
-            ("@est", nuevoEstado.ToString()),
-            ("@fec", fechaStr),
-            ("@idp", recepcion.IdPedido),
-            ("@idi", recepcion.IdItem)).ConfigureAwait(false);
-
+        EstadoRecepcion nuevoEstado = nuevoTotal + 0.0001m >= solicitado ? EstadoRecepcion.Recibido : EstadoRecepcion.Parcial;
         await AddAuditTxAsync(conn, tx, recepcion.Usuario, "RECEPCION_ITEM", "ItemRecibidos", $"{recepcion.IdPedido}:{recepcion.IdItem}", $"Ingreso #{nextIngreso} (+{recepcion.Cantidad:0.##}, estado {nuevoEstado})", ct).ConfigureAwait(false);
         await tx.CommitAsync(ct).ConfigureAwait(false);
     }
@@ -750,9 +980,9 @@ public sealed partial class SqliteImportacionesRepository
     public async Task DeleteRecepcionAsync(string idPedido, int idItem, int numeroIngreso, string usuario, CancellationToken ct = default)
     {
         await using SqliteConnection conn = await OpenConnectionAsync(ct).ConfigureAwait(false);
-        await using SqliteTransaction tx = conn.BeginTransaction();
+        await using SqliteTransaction tx = conn.BeginTransaction(IsolationLevel.Serializable);
 
-        await ExecuteTxAsync(
+        int deleted = await ExecuteTxAsync(
             conn,
             tx,
             "DELETE FROM item_recibidos WHERE id_pedido = @idp AND id_item = @idi AND n_ingreso = @ing;",
@@ -761,43 +991,155 @@ public sealed partial class SqliteImportacionesRepository
             ("@idi", idItem),
             ("@ing", numeroIngreso)).ConfigureAwait(false);
 
-        await using SqliteCommand sumCmd = conn.CreateCommand();
-        sumCmd.Transaction = tx;
-        sumCmd.CommandText = "SELECT COALESCE(SUM(cantidad), 0) FROM item_recibidos WHERE id_pedido = @idp AND id_item = @idi;";
-        sumCmd.Parameters.AddWithValue("@idp", idPedido);
-        sumCmd.Parameters.AddWithValue("@idi", idItem);
-        decimal rec = Convert.ToDecimal(await sumCmd.ExecuteScalarAsync(ct).ConfigureAwait(false), CultureInfo.InvariantCulture);
+        if (deleted == 0)
+        {
+            throw new InvalidOperationException($"No se encontró el ingreso #{numeroIngreso} para el ítem #{idItem}.");
+        }
 
-        EstadoRecepcion est = rec <= 0m ? EstadoRecepcion.Pendiente : EstadoRecepcion.Parcial;
-        await ExecuteTxAsync(
-            conn,
-            tx,
-            "UPDATE detalle_pedido SET estado_recepcion = @est, fecha_recepcion = '' WHERE id_pedido = @idp AND id_item = @idi;",
-            ct,
-            ("@est", est.ToString()),
-            ("@idp", idPedido),
-            ("@idi", idItem)).ConfigureAwait(false);
+        await RecalculateDetalleRecepcionEstadosTxAsync(conn, tx, idPedido, ct, idItem).ConfigureAwait(false);
 
-        await AddAuditTxAsync(conn, tx, usuario, "ELIMINAR_RECEPCION", "ItemRecibidos", $"{idPedido}:{idItem}#{numeroIngreso}", $"Estado revertido a {est}", ct).ConfigureAwait(false);
+        await AddAuditTxAsync(conn, tx, usuario, "ELIMINAR_RECEPCION", "ItemRecibidos", $"{idPedido}:{idItem}#{numeroIngreso}", "Estado recalculado por FIFO", ct).ConfigureAwait(false);
         await tx.CommitAsync(ct).ConfigureAwait(false);
     }
 
     public async Task SetEstadoRecepcionManualAsync(string idPedido, int idItem, EstadoRecepcion estado, DateOnly fecha, string usuario, CancellationToken ct = default)
     {
         await using SqliteConnection conn = await OpenConnectionAsync(ct).ConfigureAwait(false);
-        await using SqliteTransaction tx = conn.BeginTransaction();
+        await using SqliteTransaction tx = conn.BeginTransaction(IsolationLevel.Serializable);
         string fecStr = estado == EstadoRecepcion.Recibido ? fecha.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture) : string.Empty;
-        await ExecuteTxAsync(
+        int affected = await ExecuteTxAsync(
             conn,
             tx,
             "UPDATE detalle_pedido SET estado_recepcion = @est, fecha_recepcion = @fec WHERE id_pedido = @idp AND id_item = @idi;",
             ct,
-            ("@est", estado.ToString()),
+            ("@est", estado == EstadoRecepcion.Anulado ? "anulado" : estado.ToString()),
             ("@fec", fecStr),
             ("@idp", idPedido),
             ("@idi", idItem)).ConfigureAwait(false);
+
+        if (affected == 0)
+        {
+            throw new InvalidOperationException($"No existe la línea del ítem #{idItem} en la solicitud '{idPedido}'.");
+        }
+
         await AddAuditTxAsync(conn, tx, usuario, "CAMBIO_ESTADO_RECEPCION", "DetallePedido", $"{idPedido}:{idItem}", $"Estado -> {estado}", ct).ConfigureAwait(false);
         await tx.CommitAsync(ct).ConfigureAwait(false);
+    }
+
+    private static async Task RecalculateDetalleRecepcionEstadosTxAsync(
+        SqliteConnection conn,
+        SqliteTransaction tx,
+        string idPedido,
+        CancellationToken ct,
+        int? idItemFilter = null)
+    {
+        string? pedEstadoStr;
+        await using (SqliteCommand pedCmd = conn.CreateCommand())
+        {
+            pedCmd.Transaction = tx;
+            pedCmd.CommandText = "SELECT estado_pedido FROM pedidos WHERE id_pedido = @idp;";
+            pedCmd.Parameters.AddWithValue("@idp", idPedido);
+            pedEstadoStr = Convert.ToString(await pedCmd.ExecuteScalarAsync(ct).ConfigureAwait(false), CultureInfo.InvariantCulture);
+        }
+
+        bool isAnulado = DomainNormalizer.ParseEstadoPedido(pedEstadoStr) == EstadoPedido.Anulado;
+        if (isAnulado)
+        {
+            if (idItemFilter.HasValue)
+            {
+                await ExecuteTxAsync(
+                    conn,
+                    tx,
+                    "UPDATE detalle_pedido SET estado_recepcion = 'anulado', fecha_recepcion = '' WHERE id_pedido = @idp AND id_item = @idi;",
+                    ct,
+                    ("@idp", idPedido),
+                    ("@idi", idItemFilter.Value)).ConfigureAwait(false);
+            }
+            else
+            {
+                await ExecuteTxAsync(
+                    conn,
+                    tx,
+                    "UPDATE detalle_pedido SET estado_recepcion = 'anulado', fecha_recepcion = '' WHERE id_pedido = @idp;",
+                    ct,
+                    ("@idp", idPedido)).ConfigureAwait(false);
+            }
+
+            return;
+        }
+
+        Dictionary<int, (decimal Recibido, string MaxFecha)> receivedStats = [];
+        await using (SqliteCommand recCmd = conn.CreateCommand())
+        {
+            recCmd.Transaction = tx;
+            recCmd.CommandText = idItemFilter.HasValue
+                ? "SELECT id_item, COALESCE(SUM(cantidad), 0), COALESCE(MAX(fecha_ingreso), '') FROM item_recibidos WHERE id_pedido = @idp AND id_item = @idi GROUP BY id_item;"
+                : "SELECT id_item, COALESCE(SUM(cantidad), 0), COALESCE(MAX(fecha_ingreso), '') FROM item_recibidos WHERE id_pedido = @idp GROUP BY id_item;";
+            recCmd.Parameters.AddWithValue("@idp", idPedido);
+            if (idItemFilter.HasValue)
+            {
+                recCmd.Parameters.AddWithValue("@idi", idItemFilter.Value);
+            }
+
+            await using SqliteDataReader rdr = await recCmd.ExecuteReaderAsync(ct).ConfigureAwait(false);
+            while (await rdr.ReadAsync(ct).ConfigureAwait(false))
+            {
+                receivedStats[rdr.GetInt32(0)] = (Convert.ToDecimal(rdr.GetDouble(1)), rdr.GetString(2));
+            }
+        }
+
+        List<(int Posicion, int IdItem, decimal Cantidad)> lines = [];
+        await using (SqliteCommand detCmd = conn.CreateCommand())
+        {
+            detCmd.Transaction = tx;
+            detCmd.CommandText = idItemFilter.HasValue
+                ? "SELECT posicion, id_item, cantidad FROM detalle_pedido WHERE id_pedido = @idp AND id_item = @idi ORDER BY posicion ASC;"
+                : "SELECT posicion, id_item, cantidad FROM detalle_pedido WHERE id_pedido = @idp ORDER BY posicion ASC;";
+            detCmd.Parameters.AddWithValue("@idp", idPedido);
+            if (idItemFilter.HasValue)
+            {
+                detCmd.Parameters.AddWithValue("@idi", idItemFilter.Value);
+            }
+
+            await using SqliteDataReader rdr = await detCmd.ExecuteReaderAsync(ct).ConfigureAwait(false);
+            while (await rdr.ReadAsync(ct).ConfigureAwait(false))
+            {
+                lines.Add((rdr.GetInt32(0), rdr.GetInt32(1), Convert.ToDecimal(rdr.GetDouble(2))));
+            }
+        }
+
+        Dictionary<int, decimal> remainingByItem = receivedStats.ToDictionary(kv => kv.Key, kv => kv.Value.Recibido);
+        await using SqliteCommand updCmd = conn.CreateCommand();
+        updCmd.Transaction = tx;
+        updCmd.CommandText = "UPDATE detalle_pedido SET estado_recepcion = @est, fecha_recepcion = @fec WHERE id_pedido = @idp AND posicion = @pos;";
+        SqliteParameter pEst = updCmd.Parameters.Add("@est", SqliteType.Text);
+        SqliteParameter pFec = updCmd.Parameters.Add("@fec", SqliteType.Text);
+        SqliteParameter pIdp = updCmd.Parameters.Add("@idp", SqliteType.Text);
+        SqliteParameter pPos = updCmd.Parameters.Add("@pos", SqliteType.Integer);
+        updCmd.Prepare();
+
+        foreach ((int pos, int idItem, decimal cant) in lines)
+        {
+            decimal rem = remainingByItem.GetValueOrDefault(idItem);
+            decimal lineRec = rem > 0m ? Math.Min(cant, rem) : 0m;
+            if (rem > 0m)
+            {
+                remainingByItem[idItem] = Math.Max(0m, rem - lineRec);
+            }
+
+            EstadoRecepcion est = lineRec <= 0m
+                ? EstadoRecepcion.Pendiente
+                : lineRec + 0.0001m >= cant && cant > 0m
+                    ? EstadoRecepcion.Recibido
+                    : EstadoRecepcion.Parcial;
+            string maxFecha = receivedStats.TryGetValue(idItem, out (decimal Recibido, string MaxFecha) st) ? st.MaxFecha : string.Empty;
+
+            pEst.Value = est.ToString();
+            pFec.Value = est == EstadoRecepcion.Recibido ? maxFecha : string.Empty;
+            pIdp.Value = idPedido;
+            pPos.Value = pos;
+            await updCmd.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
+        }
     }
 
     public async Task<IReadOnlyList<PlantaConfiguracion>> GetPlantasConfigAsync(CancellationToken ct = default)
@@ -829,7 +1171,7 @@ public sealed partial class SqliteImportacionesRepository
     public async Task SavePlantaConfigAsync(PlantaConfiguracion config, string usuario, CancellationToken ct = default)
     {
         await using SqliteConnection conn = await OpenConnectionAsync(ct).ConfigureAwait(false);
-        await using SqliteTransaction tx = conn.BeginTransaction();
+        await using SqliteTransaction tx = conn.BeginTransaction(IsolationLevel.Serializable);
         await ExecuteTxAsync(
             conn,
             tx,
@@ -876,21 +1218,79 @@ public sealed partial class SqliteImportacionesRepository
         string usuario,
         CancellationToken ct = default)
     {
+        Stopwatch sw = Stopwatch.StartNew();
         await using SqliteConnection conn = await OpenConnectionAsync(ct).ConfigureAwait(false);
-        await using SqliteTransaction tx = conn.BeginTransaction();
+        await using SqliteTransaction tx = conn.BeginTransaction(IsolationLevel.Serializable);
 
         string nowUtc = DateTime.UtcNow.ToString("O", CultureInfo.InvariantCulture);
         HashSet<int> validItems = [];
-        HashSet<int> validGrupos = [];
+        Dictionary<int, int> grupoIdMap = [];
         HashSet<int> validDestinos = [];
         HashSet<int> validConsultas = [];
+        HashSet<string> validPedidos = new(StringComparer.OrdinalIgnoreCase);
 
+        // Cargar grupos existentes por nombre para evitar violación UNIQUE(desc_grupo) en re-importaciones
+        Dictionary<string, int> existingGruposByName = new(StringComparer.OrdinalIgnoreCase);
+        await using (SqliteCommand grpScan = conn.CreateCommand())
+        {
+            grpScan.Transaction = tx;
+            grpScan.CommandText = "SELECT id_grupo, desc_grupo FROM grupos;";
+            await using SqliteDataReader rdr = await grpScan.ExecuteReaderAsync(ct).ConfigureAwait(false);
+            while (await rdr.ReadAsync(ct).ConfigureAwait(false))
+            {
+                existingGruposByName[rdr.GetString(1).Trim()] = rdr.GetInt32(0);
+            }
+        }
+
+        // Cargar items y pedidos preexistentes en BD para integridad en migraciones incrementales
+        await using (SqliteCommand itemScan = conn.CreateCommand())
+        {
+            itemScan.Transaction = tx;
+            itemScan.CommandText = "SELECT id_item FROM item;";
+            await using SqliteDataReader rdr = await itemScan.ExecuteReaderAsync(ct).ConfigureAwait(false);
+            while (await rdr.ReadAsync(ct).ConfigureAwait(false))
+            {
+                validItems.Add(rdr.GetInt32(0));
+            }
+        }
+
+        await using (SqliteCommand destScan = conn.CreateCommand())
+        {
+            destScan.Transaction = tx;
+            destScan.CommandText = "SELECT id_destino FROM destino_item;";
+            await using SqliteDataReader rdr = await destScan.ExecuteReaderAsync(ct).ConfigureAwait(false);
+            while (await rdr.ReadAsync(ct).ConfigureAwait(false))
+            {
+                validDestinos.Add(rdr.GetInt32(0));
+            }
+        }
+
+        await using (SqliteCommand pedScan = conn.CreateCommand())
+        {
+            pedScan.Transaction = tx;
+            pedScan.CommandText = "SELECT id_pedido FROM pedidos;";
+            await using SqliteDataReader rdr = await pedScan.ExecuteReaderAsync(ct).ConfigureAwait(false);
+            while (await rdr.ReadAsync(ct).ConfigureAwait(false))
+            {
+                validPedidos.Add(rdr.GetString(0));
+            }
+        }
+
+        // UPSERT en tablas padre (evita DELETE implícito de INSERT OR REPLACE y disparos de ON DELETE CASCADE)
         await using (SqliteCommand cmd = conn.CreateCommand())
         {
             cmd.Transaction = tx;
             cmd.CommandText = """
-                INSERT OR REPLACE INTO item(id_item, cod_sap, cod_proveedor, desc_item, d_stock_unidad, dias_entrega, prioridad_item, actualizado_en_utc)
-                VALUES(@id, @sap, @prov, @desc, @dsu, @de, @pri, @ts);
+                INSERT INTO item(id_item, cod_sap, cod_proveedor, desc_item, d_stock_unidad, dias_entrega, prioridad_item, actualizado_en_utc)
+                VALUES(@id, @sap, @prov, @desc, @dsu, @de, @pri, @ts)
+                ON CONFLICT(id_item) DO UPDATE SET
+                    cod_sap = excluded.cod_sap,
+                    cod_proveedor = excluded.cod_proveedor,
+                    desc_item = excluded.desc_item,
+                    d_stock_unidad = excluded.d_stock_unidad,
+                    dias_entrega = excluded.dias_entrega,
+                    prioridad_item = excluded.prioridad_item,
+                    actualizado_en_utc = excluded.actualizado_en_utc;
                 """;
             cmd.Parameters.Add("@id", SqliteType.Integer);
             cmd.Parameters.Add("@sap", SqliteType.Text);
@@ -920,15 +1320,27 @@ public sealed partial class SqliteImportacionesRepository
         await using (SqliteCommand cmd = conn.CreateCommand())
         {
             cmd.Transaction = tx;
-            cmd.CommandText = "INSERT OR REPLACE INTO grupos(id_grupo, desc_grupo) VALUES(@id, @nom);";
+            cmd.CommandText = """
+                INSERT INTO grupos(id_grupo, desc_grupo) VALUES(@id, @nom)
+                ON CONFLICT(id_grupo) DO UPDATE SET desc_grupo = excluded.desc_grupo;
+                """;
             cmd.Parameters.Add("@id", SqliteType.Integer);
             cmd.Parameters.Add("@nom", SqliteType.Text);
             cmd.Prepare();
+
             foreach (GrupoItem g in grupos)
             {
-                validGrupos.Add(g.IdGrupo);
+                string gName = g.Nombre.Trim();
+                if (existingGruposByName.TryGetValue(gName, out int existingId) && existingId != g.IdGrupo)
+                {
+                    grupoIdMap[g.IdGrupo] = existingId;
+                    continue;
+                }
+
+                existingGruposByName[gName] = g.IdGrupo;
+                grupoIdMap[g.IdGrupo] = g.IdGrupo;
                 cmd.Parameters["@id"].Value = g.IdGrupo;
-                cmd.Parameters["@nom"].Value = g.Nombre;
+                cmd.Parameters["@nom"].Value = gName;
                 await cmd.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
             }
         }
@@ -936,15 +1348,18 @@ public sealed partial class SqliteImportacionesRepository
         await using (SqliteCommand cmd = conn.CreateCommand())
         {
             cmd.Transaction = tx;
-            cmd.CommandText = "INSERT OR IGNORE INTO grupos_item(id_grupo, id_item, cod_sap) VALUES(@g, @i, @s);";
+            cmd.CommandText = """
+                INSERT INTO grupos_item(id_grupo, id_item, cod_sap) VALUES(@g, @i, @s)
+                ON CONFLICT(id_grupo, id_item) DO UPDATE SET cod_sap = excluded.cod_sap;
+                """;
             cmd.Parameters.Add("@g", SqliteType.Integer);
             cmd.Parameters.Add("@i", SqliteType.Integer);
             cmd.Parameters.Add("@s", SqliteType.Text);
             cmd.Prepare();
             foreach ((int g, int i, string sap) in gruposItem)
             {
-                if (!validGrupos.Contains(g) || !validItems.Contains(i)) continue;
-                cmd.Parameters["@g"].Value = g;
+                if (!grupoIdMap.TryGetValue(g, out int realGroupId) || !validItems.Contains(i)) continue;
+                cmd.Parameters["@g"].Value = realGroupId;
                 cmd.Parameters["@i"].Value = i;
                 cmd.Parameters["@s"].Value = sap;
                 await cmd.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
@@ -954,7 +1369,10 @@ public sealed partial class SqliteImportacionesRepository
         await using (SqliteCommand cmd = conn.CreateCommand())
         {
             cmd.Transaction = tx;
-            cmd.CommandText = "INSERT OR REPLACE INTO destino_item(id_destino, desc_destino) VALUES(@id, @nom);";
+            cmd.CommandText = """
+                INSERT INTO destino_item(id_destino, desc_destino) VALUES(@id, @nom)
+                ON CONFLICT(id_destino) DO UPDATE SET desc_destino = excluded.desc_destino;
+                """;
             cmd.Parameters.Add("@id", SqliteType.Integer);
             cmd.Parameters.Add("@nom", SqliteType.Text);
             cmd.Prepare();
@@ -987,7 +1405,14 @@ public sealed partial class SqliteImportacionesRepository
         await using (SqliteCommand cmd = conn.CreateCommand())
         {
             cmd.Transaction = tx;
-            cmd.CommandText = "INSERT OR REPLACE INTO costos_item(id_item, id_costo, cod_sap, fecha, moneda, costo_item) VALUES(@i, @c, @s, @f, @m, @v);";
+            cmd.CommandText = """
+                INSERT INTO costos_item(id_item, id_costo, cod_sap, fecha, moneda, costo_item) VALUES(@i, @c, @s, @f, @m, @v)
+                ON CONFLICT(id_item, id_costo) DO UPDATE SET
+                    cod_sap = excluded.cod_sap,
+                    fecha = excluded.fecha,
+                    moneda = excluded.moneda,
+                    costo_item = excluded.costo_item;
+                """;
             cmd.Parameters.Add("@i", SqliteType.Integer);
             cmd.Parameters.Add("@c", SqliteType.Integer);
             cmd.Parameters.Add("@s", SqliteType.Text);
@@ -1012,7 +1437,17 @@ public sealed partial class SqliteImportacionesRepository
         await using (SqliteCommand cmd = conn.CreateCommand())
         {
             cmd.Transaction = tx;
-            cmd.CommandText = "INSERT OR REPLACE INTO consultas_stock_item(id_consulta, fecha_consulta, hora_consulta, estado_consulta, usuario_sap, archivo_origen, total_registros) VALUES(@id, @f, @h, @e, @u, @o, @t);";
+            cmd.CommandText = """
+                INSERT INTO consultas_stock_item(id_consulta, fecha_consulta, hora_consulta, estado_consulta, usuario_sap, archivo_origen, total_registros)
+                VALUES(@id, @f, @h, @e, @u, @o, @t)
+                ON CONFLICT(id_consulta) DO UPDATE SET
+                    fecha_consulta = excluded.fecha_consulta,
+                    hora_consulta = excluded.hora_consulta,
+                    estado_consulta = excluded.estado_consulta,
+                    usuario_sap = excluded.usuario_sap,
+                    archivo_origen = excluded.archivo_origen,
+                    total_registros = excluded.total_registros;
+                """;
             cmd.Parameters.Add("@id", SqliteType.Integer);
             cmd.Parameters.Add("@f", SqliteType.Text);
             cmd.Parameters.Add("@h", SqliteType.Text);
@@ -1039,7 +1474,17 @@ public sealed partial class SqliteImportacionesRepository
         await using (SqliteCommand cmd = conn.CreateCommand())
         {
             cmd.Transaction = tx;
-            cmd.CommandText = "INSERT OR REPLACE INTO items_consulta(id_consulta, cod_sap, desc_item, stk_min, stk_max, stk_libre, obs_item, cant_solicitar) VALUES(@idc, @sap, @d, @min, @max, @lib, @obs, @sol);";
+            cmd.CommandText = """
+                INSERT INTO items_consulta(id_consulta, cod_sap, desc_item, stk_min, stk_max, stk_libre, obs_item, cant_solicitar)
+                VALUES(@idc, @sap, @d, @min, @max, @lib, @obs, @sol)
+                ON CONFLICT(id_consulta, cod_sap) DO UPDATE SET
+                    desc_item = excluded.desc_item,
+                    stk_min = excluded.stk_min,
+                    stk_max = excluded.stk_max,
+                    stk_libre = excluded.stk_libre,
+                    obs_item = excluded.obs_item,
+                    cant_solicitar = excluded.cant_solicitar;
+                """;
             cmd.Parameters.Add("@idc", SqliteType.Integer);
             cmd.Parameters.Add("@sap", SqliteType.Text);
             cmd.Parameters.Add("@d", SqliteType.Text);
@@ -1065,56 +1510,124 @@ public sealed partial class SqliteImportacionesRepository
             }
         }
 
-        foreach (Cotizacion cot in cotizaciones)
+        await using (SqliteCommand cmdCot = conn.CreateCommand())
         {
-            await ExecuteTxAsync(
-                conn,
-                tx,
-                "INSERT OR REPLACE INTO cotizaciones(id_cotizacion, fecha_cotizacion, proveedor, direccion, contacto, correo_contacto, fono_fax_contacto, observacion) VALUES(@id, @f, @p, @d, @c, @co, @fo, @o);",
-                ct,
-                ("@id", cot.IdCotizacion),
-                ("@f", cot.FechaCotizacion.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture)),
-                ("@p", cot.Proveedor),
-                ("@d", cot.Direccion),
-                ("@c", cot.Contacto),
-                ("@co", cot.CorreoContacto),
-                ("@fo", cot.FonoFaxContacto),
-                ("@o", cot.Observacion)).ConfigureAwait(false);
+            cmdCot.Transaction = tx;
+            cmdCot.CommandText = """
+                INSERT INTO cotizaciones(id_cotizacion, fecha_cotizacion, proveedor, direccion, contacto, correo_contacto, fono_fax_contacto, observacion)
+                VALUES(@id, @f, @p, @d, @c, @co, @fo, @o)
+                ON CONFLICT(id_cotizacion) DO UPDATE SET
+                    fecha_cotizacion = excluded.fecha_cotizacion,
+                    proveedor = excluded.proveedor,
+                    direccion = excluded.direccion,
+                    contacto = excluded.contacto,
+                    correo_contacto = excluded.correo_contacto,
+                    fono_fax_contacto = excluded.fono_fax_contacto,
+                    observacion = excluded.observacion;
+                """;
+            cmdCot.Parameters.Add("@id", SqliteType.Integer);
+            cmdCot.Parameters.Add("@f", SqliteType.Text);
+            cmdCot.Parameters.Add("@p", SqliteType.Text);
+            cmdCot.Parameters.Add("@d", SqliteType.Text);
+            cmdCot.Parameters.Add("@c", SqliteType.Text);
+            cmdCot.Parameters.Add("@co", SqliteType.Text);
+            cmdCot.Parameters.Add("@fo", SqliteType.Text);
+            cmdCot.Parameters.Add("@o", SqliteType.Text);
+            cmdCot.Prepare();
 
-            int pos = 1;
-            foreach (DetalleCotizacion dc in cot.Detalles)
+            await using SqliteCommand cmdDc = conn.CreateCommand();
+            cmdDc.Transaction = tx;
+            cmdDc.CommandText = """
+                INSERT INTO detalle_cotizacion(id_cotizacion, id_item, posicion, cod_sap, cod_proveedor, desc_item, cantidad, nombre_anexo, ruta_anexo)
+                VALUES(@idc, @idi, @pos, @sap, @prov, @desc, @cant, @na, @ra)
+                ON CONFLICT(id_cotizacion, posicion) DO UPDATE SET
+                    id_item = excluded.id_item,
+                    cod_sap = excluded.cod_sap,
+                    cod_proveedor = excluded.cod_proveedor,
+                    desc_item = excluded.desc_item,
+                    cantidad = excluded.cantidad,
+                    nombre_anexo = excluded.nombre_anexo,
+                    ruta_anexo = excluded.ruta_anexo;
+                """;
+            cmdDc.Parameters.Add("@idc", SqliteType.Integer);
+            cmdDc.Parameters.Add("@idi", SqliteType.Integer);
+            cmdDc.Parameters.Add("@pos", SqliteType.Integer);
+            cmdDc.Parameters.Add("@sap", SqliteType.Text);
+            cmdDc.Parameters.Add("@prov", SqliteType.Text);
+            cmdDc.Parameters.Add("@desc", SqliteType.Text);
+            cmdDc.Parameters.Add("@cant", SqliteType.Real);
+            cmdDc.Parameters.Add("@na", SqliteType.Text);
+            cmdDc.Parameters.Add("@ra", SqliteType.Text);
+            cmdDc.Prepare();
+
+            foreach (Cotizacion cot in cotizaciones)
             {
-                if (!validItems.Contains(dc.IdItem)) continue;
-                await ExecuteTxAsync(
-                    conn,
-                    tx,
-                    "INSERT OR REPLACE INTO detalle_cotizacion(id_cotizacion, id_item, posicion, cod_sap, cod_proveedor, desc_item, cantidad, nombre_anexo, ruta_anexo) VALUES(@idc, @idi, @pos, @sap, @prov, @desc, @cant, @na, @ra);",
-                    ct,
-                    ("@idc", cot.IdCotizacion),
-                    ("@idi", dc.IdItem),
-                    ("@pos", pos++),
-                    ("@sap", dc.CodSap),
-                    ("@prov", dc.CodProveedor),
-                    ("@desc", dc.Descripcion),
-                    ("@cant", (double)dc.Cantidad),
-                    ("@na", dc.NombreAnexo),
-                    ("@ra", dc.RutaAnexo)).ConfigureAwait(false);
+                cmdCot.Parameters["@id"].Value = cot.IdCotizacion;
+                cmdCot.Parameters["@f"].Value = cot.FechaCotizacion.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
+                cmdCot.Parameters["@p"].Value = cot.Proveedor;
+                cmdCot.Parameters["@d"].Value = cot.Direccion;
+                cmdCot.Parameters["@c"].Value = cot.Contacto;
+                cmdCot.Parameters["@co"].Value = cot.CorreoContacto;
+                cmdCot.Parameters["@fo"].Value = cot.FonoFaxContacto;
+                cmdCot.Parameters["@o"].Value = cot.Observacion;
+                await cmdCot.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
+
+                int pos = 1;
+                foreach (DetalleCotizacion dc in cot.Detalles)
+                {
+                    if (!validItems.Contains(dc.IdItem)) continue;
+                    cmdDc.Parameters["@idc"].Value = cot.IdCotizacion;
+                    cmdDc.Parameters["@idi"].Value = dc.IdItem;
+                    cmdDc.Parameters["@pos"].Value = pos++;
+                    cmdDc.Parameters["@sap"].Value = dc.CodSap;
+                    cmdDc.Parameters["@prov"].Value = dc.CodProveedor;
+                    cmdDc.Parameters["@desc"].Value = dc.Descripcion;
+                    cmdDc.Parameters["@cant"].Value = (double)dc.Cantidad;
+                    cmdDc.Parameters["@na"].Value = dc.NombreAnexo;
+                    cmdDc.Parameters["@ra"].Value = dc.RutaAnexo;
+                    await cmdDc.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
+                }
             }
         }
 
         int detImp = 0;
+        int missingItemDet = 0;
         await using (SqliteCommand cmdPed = conn.CreateCommand())
         {
             cmdPed.Transaction = tx;
             cmdPed.CommandText = """
-                INSERT OR REPLACE INTO pedidos(
+                INSERT INTO pedidos(
                     id_pedido, planta, fecha_pedido, estado_pedido, tramite_pedido, asunto_pedido, moneda_principal,
                     subtotal, desc_costo_a1, valor_costo_a1, desc_costo_a2, valor_costo_a2, desc_costo_a3, valor_costo_a3, desc_costo_a4, valor_costo_a4,
                     total, dkk_usd_observado, usd_euro_observado, usd_clp_observado, total_pesos, id_consulta, n_pedido_sap, creado_por, actualizado_en_utc)
                 VALUES(
                     @id, @pl, @fec, @est, @tra, @asu, @mon,
                     @sub, @da1, @va1, @da2, @va2, @da3, @va3, @da4, @va4,
-                    @tot, @dkk, @eur, @clp, @totp, @idc, @sap, @usr, @ts);
+                    @tot, @dkk, @eur, @clp, @totp, @idc, @sap, @usr, @ts)
+                ON CONFLICT(id_pedido) DO UPDATE SET
+                    planta = excluded.planta,
+                    fecha_pedido = excluded.fecha_pedido,
+                    estado_pedido = excluded.estado_pedido,
+                    tramite_pedido = excluded.tramite_pedido,
+                    asunto_pedido = excluded.asunto_pedido,
+                    moneda_principal = excluded.moneda_principal,
+                    subtotal = excluded.subtotal,
+                    desc_costo_a1 = excluded.desc_costo_a1,
+                    valor_costo_a1 = excluded.valor_costo_a1,
+                    desc_costo_a2 = excluded.desc_costo_a2,
+                    valor_costo_a2 = excluded.valor_costo_a2,
+                    desc_costo_a3 = excluded.desc_costo_a3,
+                    valor_costo_a3 = excluded.valor_costo_a3,
+                    desc_costo_a4 = excluded.desc_costo_a4,
+                    valor_costo_a4 = excluded.valor_costo_a4,
+                    total = excluded.total,
+                    dkk_usd_observado = excluded.dkk_usd_observado,
+                    usd_euro_observado = excluded.usd_euro_observado,
+                    usd_clp_observado = excluded.usd_clp_observado,
+                    total_pesos = excluded.total_pesos,
+                    id_consulta = excluded.id_consulta,
+                    n_pedido_sap = excluded.n_pedido_sap,
+                    actualizado_en_utc = excluded.actualizado_en_utc;
                 """;
             cmdPed.Parameters.Add("@id", SqliteType.Text);
             cmdPed.Parameters.Add("@pl", SqliteType.Text);
@@ -1146,8 +1659,20 @@ public sealed partial class SqliteImportacionesRepository
             await using SqliteCommand cmdDet = conn.CreateCommand();
             cmdDet.Transaction = tx;
             cmdDet.CommandText = """
-                INSERT OR REPLACE INTO detalle_pedido(id_pedido, id_item, posicion, cod_sap, cod_proveedor, desc_item, destino_item, proforma, path_proforma, cantidad, costo_item, moneda, estado_recepcion, fecha_recepcion)
-                VALUES(@idp, @idi, @pos, @sap, @prov, @desc, @dest, @prof, @path, @cant, @cost, @mon, @est, @frec);
+                INSERT INTO detalle_pedido(id_pedido, id_item, posicion, cod_sap, cod_proveedor, desc_item, destino_item, proforma, path_proforma, cantidad, costo_item, moneda, estado_recepcion, fecha_recepcion)
+                VALUES(@idp, @idi, @pos, @sap, @prov, @desc, @dest, @prof, @path, @cant, @cost, @mon, @est, @frec)
+                ON CONFLICT(id_pedido, id_item, posicion) DO UPDATE SET
+                    cod_sap = excluded.cod_sap,
+                    cod_proveedor = excluded.cod_proveedor,
+                    desc_item = excluded.desc_item,
+                    destino_item = excluded.destino_item,
+                    proforma = excluded.proforma,
+                    path_proforma = excluded.path_proforma,
+                    cantidad = excluded.cantidad,
+                    costo_item = excluded.costo_item,
+                    moneda = excluded.moneda,
+                    estado_recepcion = excluded.estado_recepcion,
+                    fecha_recepcion = excluded.fecha_recepcion;
                 """;
             cmdDet.Parameters.Add("@idp", SqliteType.Text);
             cmdDet.Parameters.Add("@idi", SqliteType.Integer);
@@ -1165,8 +1690,17 @@ public sealed partial class SqliteImportacionesRepository
             cmdDet.Parameters.Add("@frec", SqliteType.Text);
             cmdDet.Prepare();
 
+            await using SqliteCommand cmdProf = conn.CreateCommand();
+            cmdProf.Transaction = tx;
+            cmdProf.CommandText = "INSERT INTO pedido_proforma(id_pedido, proforma, path_proforma) VALUES(@idp, @p, @pa);";
+            cmdProf.Parameters.Add("@idp", SqliteType.Text);
+            cmdProf.Parameters.Add("@p", SqliteType.Text);
+            cmdProf.Parameters.Add("@pa", SqliteType.Text);
+            cmdProf.Prepare();
+
             foreach (PedidoImportacion p in pedidos)
             {
+                validPedidos.Add(p.IdPedido);
                 cmdPed.Parameters["@id"].Value = p.IdPedido;
                 cmdPed.Parameters["@pl"].Value = p.Planta.ToString();
                 cmdPed.Parameters["@fec"].Value = p.FechaPedido.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
@@ -1190,13 +1724,19 @@ public sealed partial class SqliteImportacionesRepository
                 cmdPed.Parameters["@totp"].Value = (double)p.TotalPesos;
                 cmdPed.Parameters["@idc"].Value = p.IdConsulta;
                 cmdPed.Parameters["@sap"].Value = p.NumeroPedidoSap;
-                cmdPed.Parameters["@usr"].Value = usuario;
+                cmdPed.Parameters["@usr"].Value = string.IsNullOrWhiteSpace(p.CreadoPor) ? usuario : p.CreadoPor;
                 cmdPed.Parameters["@ts"].Value = nowUtc;
                 await cmdPed.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
 
+                HashSet<(string Proforma, string Path)> proformasPedido = [];
                 foreach (DetallePedido d in p.Detalles)
                 {
-                    if (!validItems.Contains(d.IdItem)) continue;
+                    if (!validItems.Contains(d.IdItem))
+                    {
+                        missingItemDet++;
+                        continue;
+                    }
+
                     cmdDet.Parameters["@idp"].Value = p.IdPedido;
                     cmdDet.Parameters["@idi"].Value = d.IdItem;
                     cmdDet.Parameters["@pos"].Value = d.Posicion;
@@ -1209,19 +1749,53 @@ public sealed partial class SqliteImportacionesRepository
                     cmdDet.Parameters["@cant"].Value = (double)d.Cantidad;
                     cmdDet.Parameters["@cost"].Value = (double)d.CostoUnitario;
                     cmdDet.Parameters["@mon"].Value = d.Moneda.ToString();
-                    cmdDet.Parameters["@est"].Value = d.EstadoRecepcion.ToString();
+                    cmdDet.Parameters["@est"].Value = d.EstadoRecepcion == EstadoRecepcion.Anulado ? "anulado" : d.EstadoRecepcion.ToString();
                     cmdDet.Parameters["@frec"].Value = d.FechaRecepcion?.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture) ?? string.Empty;
                     await cmdDet.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
                     detImp++;
+
+                    if (!string.IsNullOrWhiteSpace(d.Proforma) || !string.IsNullOrWhiteSpace(d.PathProforma))
+                    {
+                        proformasPedido.Add((d.Proforma.Trim(), d.PathProforma.Trim()));
+                    }
+                }
+
+                foreach ((string prof, string path) in p.ProformasAdicionales)
+                {
+                    if (!string.IsNullOrWhiteSpace(prof) || !string.IsNullOrWhiteSpace(path))
+                    {
+                        proformasPedido.Add((prof.Trim(), path.Trim()));
+                    }
+                }
+
+                if (proformasPedido.Count > 0)
+                {
+                    await ExecuteTxAsync(conn, tx, "DELETE FROM pedido_proforma WHERE id_pedido = @id;", ct, ("@id", p.IdPedido)).ConfigureAwait(false);
+                    foreach ((string prof, string path) in proformasPedido)
+                    {
+                        cmdProf.Parameters["@idp"].Value = p.IdPedido;
+                        cmdProf.Parameters["@p"].Value = prof;
+                        cmdProf.Parameters["@pa"].Value = path;
+                        await cmdProf.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
+                    }
                 }
             }
         }
 
         int recImp = 0;
+        int orphanRec = 0;
         await using (SqliteCommand cmdRec = conn.CreateCommand())
         {
             cmdRec.Transaction = tx;
-            cmdRec.CommandText = "INSERT OR REPLACE INTO item_recibidos(id_pedido, id_item, n_ingreso, fecha_ingreso, cantidad, observacion, usuario) VALUES(@idp, @idi, @ing, @fec, @cant, @obs, @usr);";
+            cmdRec.CommandText = """
+                INSERT INTO item_recibidos(id_pedido, id_item, n_ingreso, fecha_ingreso, cantidad, observacion, usuario)
+                VALUES(@idp, @idi, @ing, @fec, @cant, @obs, @usr)
+                ON CONFLICT(id_pedido, id_item, n_ingreso) DO UPDATE SET
+                    fecha_ingreso = excluded.fecha_ingreso,
+                    cantidad = excluded.cantidad,
+                    observacion = excluded.observacion,
+                    usuario = excluded.usuario;
+                """;
             cmdRec.Parameters.Add("@idp", SqliteType.Text);
             cmdRec.Parameters.Add("@idi", SqliteType.Integer);
             cmdRec.Parameters.Add("@ing", SqliteType.Integer);
@@ -1232,16 +1806,33 @@ public sealed partial class SqliteImportacionesRepository
             cmdRec.Prepare();
             foreach (RecepcionItem r in recepciones)
             {
+                if (!validPedidos.Contains(r.IdPedido) || !validItems.Contains(r.IdItem))
+                {
+                    orphanRec++;
+                    continue;
+                }
+
                 cmdRec.Parameters["@idp"].Value = r.IdPedido;
                 cmdRec.Parameters["@idi"].Value = r.IdItem;
                 cmdRec.Parameters["@ing"].Value = r.NumeroIngreso;
                 cmdRec.Parameters["@fec"].Value = r.FechaIngreso.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
                 cmdRec.Parameters["@cant"].Value = (double)r.Cantidad;
                 cmdRec.Parameters["@obs"].Value = r.Observacion;
-                cmdRec.Parameters["@usr"].Value = usuario;
+                cmdRec.Parameters["@usr"].Value = string.IsNullOrWhiteSpace(r.Usuario) ? usuario : r.Usuario;
                 await cmdRec.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
                 recImp++;
             }
+        }
+
+        List<string> allWarnings = [.. advertencias];
+        if (missingItemDet > 0)
+        {
+            allWarnings.Add($"Se omitieron {missingItemDet} líneas en DETALLE_PEDIDO cuyo ID_ITEM no existe en ITEM.");
+        }
+
+        if (orphanRec > 0)
+        {
+            allWarnings.Add($"Se omitieron {orphanRec} recepciones huérfanas sin pedido o ítem válido en destino.");
         }
 
         await ExecuteTxAsync(
@@ -1249,19 +1840,22 @@ public sealed partial class SqliteImportacionesRepository
             tx,
             """
             INSERT INTO import_history(timestamp_utc, usuario, tipo_origen, origen_detalle, destino_detalle, leidos_origen, importados_nuevos, omitidos, estado, observacion)
-            VALUES(@ts, @usr, 'Access MDB', @ori, @dst, @leidos, @imp, 0, 'COMPLETADA', @obs);
+            VALUES(@ts, @usr, 'Access MDB', @ori, @dst, @leidos, @imp, @omi, 'COMPLETADA', @obs);
             """,
             ct,
             ("@ts", nowUtc),
             ("@usr", usuario),
             ("@ori", rutaOrigen),
             ("@dst", DatabasePath),
-            ("@leidos", items.Count + pedidos.Count + detImp),
+            ("@leidos", items.Count + pedidos.Count + detImp + missingItemDet),
             ("@imp", pedidos.Count + detImp),
+            ("@omi", missingItemDet + orphanRec),
             ("@obs", $"Migración completa Access -> SQLite WAL v3. Anomalías saneadas: {anomaliasCorregidas}.")).ConfigureAwait(false);
 
-        await AddAuditTxAsync(conn, tx, usuario, "MIGRAR_MDB", "AccessMDB", Path.GetFileName(rutaOrigen), $"Ítems={items.Count}, Pedidos={pedidos.Count}, Detalles={detImp}, Anomalías={anomaliasCorregidas}", ct).ConfigureAwait(false);
+        await AddAuditTxAsync(conn, tx, usuario, "MIGRAR_MDB", "AccessMDB", Path.GetFileName(rutaOrigen), $"Ítems={items.Count}, Pedidos={pedidos.Count}, Detalles={detImp}, Recepciones={recImp}, Anomalías={anomaliasCorregidas}", ct).ConfigureAwait(false);
         await tx.CommitAsync(ct).ConfigureAwait(false);
+        sw.Stop();
+        AppLogger.Metric("Database", "ApplyMdbBatch", sw.ElapsedMilliseconds, $"items={items.Count}, pedidos={pedidos.Count}, det={detImp}");
 
         return new MdbMigrationSummary
         {
@@ -1275,8 +1869,8 @@ public sealed partial class SqliteImportacionesRepository
             PedidosImportados = pedidos.Count,
             DetallesPedidoImportados = detImp,
             RecepcionesImportadas = recImp,
-            AnomaliasCorregidas = anomaliasCorregidas,
-            Advertencias = [.. advertencias]
+            AnomaliasCorregidas = anomaliasCorregidas + missingItemDet + orphanRec,
+            Advertencias = allWarnings
         };
     }
 
@@ -1284,6 +1878,11 @@ public sealed partial class SqliteImportacionesRepository
     public async Task<Usuario?> GetUsuarioByUsernameAsync(string username, CancellationToken ct = default)
     {
         await using SqliteConnection conn = await OpenConnectionAsync(ct).ConfigureAwait(false);
+        return await GetUsuarioByUsernameWithConnectionAsync(conn, username, ct).ConfigureAwait(false);
+    }
+
+    private static async Task<Usuario?> GetUsuarioByUsernameWithConnectionAsync(SqliteConnection conn, string username, CancellationToken ct)
+    {
         await using SqliteCommand cmd = conn.CreateCommand();
         cmd.CommandText = """
             SELECT u.id, u.nombre_usuario, u.nombre_completo, u.perfil_id, rp.nombre,
@@ -1291,7 +1890,7 @@ public sealed partial class SqliteImportacionesRepository
                    u.intentos_fallidos, u.bloqueado_hasta_utc, rp.permisos_json, u.creado_en_utc, u.ultimo_acceso_utc
             FROM usuarios u
             INNER JOIN role_profiles rp ON rp.id = u.perfil_id
-            WHERE LOWER(u.nombre_usuario) = LOWER(@u);
+            WHERE u.nombre_usuario COLLATE NOCASE = @u;
             """;
         cmd.Parameters.AddWithValue("@u", username.Trim());
 
@@ -1325,11 +1924,23 @@ public sealed partial class SqliteImportacionesRepository
     public async Task<Usuario> SaveUsuarioAsync(Usuario usuario, string? plainPassword, string actor, CancellationToken ct = default)
     {
         await using SqliteConnection conn = await OpenConnectionAsync(ct).ConfigureAwait(false);
-        await using SqliteTransaction tx = conn.BeginTransaction();
+        await using SqliteTransaction tx = conn.BeginTransaction(IsolationLevel.Serializable);
         string now = DateTime.UtcNow.ToString("O", CultureInfo.InvariantCulture);
+        string normUser = usuario.NombreUsuario.Trim();
 
         if (usuario.Id <= 0)
         {
+            await using (SqliteCommand chkDup = conn.CreateCommand())
+            {
+                chkDup.Transaction = tx;
+                chkDup.CommandText = "SELECT COUNT(*) FROM usuarios WHERE nombre_usuario = @u COLLATE NOCASE;";
+                chkDup.Parameters.AddWithValue("@u", normUser);
+                if (Convert.ToInt64(await chkDup.ExecuteScalarAsync(ct).ConfigureAwait(false), CultureInfo.InvariantCulture) > 0)
+                {
+                    throw new InvalidOperationException($"Ya existe una cuenta con el usuario '{normUser}'.");
+                }
+            }
+
             (string hash, string salt) = PasswordSecurity.HashPassword(plainPassword!);
             await using SqliteCommand cmd = conn.CreateCommand();
             cmd.Transaction = tx;
@@ -1338,7 +1949,7 @@ public sealed partial class SqliteImportacionesRepository
                 VALUES(@u, @nc, @pid, @h, @s, @act, @dcc, 0, @ts);
                 SELECT last_insert_rowid();
                 """;
-            cmd.Parameters.AddWithValue("@u", usuario.NombreUsuario.Trim());
+            cmd.Parameters.AddWithValue("@u", normUser);
             cmd.Parameters.AddWithValue("@nc", usuario.NombreCompleto.Trim());
             cmd.Parameters.AddWithValue("@pid", usuario.PerfilId);
             cmd.Parameters.AddWithValue("@h", hash);
@@ -1347,11 +1958,11 @@ public sealed partial class SqliteImportacionesRepository
             cmd.Parameters.AddWithValue("@dcc", usuario.DebeCambiarClave ? 1 : 0);
             cmd.Parameters.AddWithValue("@ts", now);
             usuario.Id = Convert.ToInt32(await cmd.ExecuteScalarAsync(ct).ConfigureAwait(false), CultureInfo.InvariantCulture);
-            await AddAuditTxAsync(conn, tx, actor, "CREAR_USUARIO", "Usuarios", usuario.NombreUsuario, $"PerfilId={usuario.PerfilId}", ct).ConfigureAwait(false);
+            await AddAuditTxAsync(conn, tx, actor, "CREAR_USUARIO", "Usuarios", normUser, $"PerfilId={usuario.PerfilId}", ct).ConfigureAwait(false);
         }
         else
         {
-            await ExecuteTxAsync(
+            int affected = await ExecuteTxAsync(
                 conn,
                 tx,
                 """
@@ -1366,24 +1977,29 @@ public sealed partial class SqliteImportacionesRepository
                 ("@act", usuario.Activo ? 1 : 0),
                 ("@dcc", usuario.DebeCambiarClave ? 1 : 0)).ConfigureAwait(false);
 
+            if (affected == 0)
+            {
+                throw new InvalidOperationException($"No existe el usuario #{usuario.Id}.");
+            }
+
             if (!string.IsNullOrWhiteSpace(plainPassword))
             {
                 (string hash, string salt) = PasswordSecurity.HashPassword(plainPassword);
                 await ExecuteTxAsync(conn, tx, "UPDATE usuarios SET password_hash = @h, password_salt = @s WHERE id = @id;", ct, ("@id", usuario.Id), ("@h", hash), ("@s", salt)).ConfigureAwait(false);
             }
 
-            await AddAuditTxAsync(conn, tx, actor, "ACTUALIZAR_USUARIO", "Usuarios", usuario.NombreUsuario, $"Activo={usuario.Activo}, PerfilId={usuario.PerfilId}", ct).ConfigureAwait(false);
+            await AddAuditTxAsync(conn, tx, actor, "ACTUALIZAR_USUARIO", "Usuarios", normUser, $"Activo={usuario.Activo}, PerfilId={usuario.PerfilId}", ct).ConfigureAwait(false);
         }
 
         await tx.CommitAsync(ct).ConfigureAwait(false);
-        return (await GetUsuarioByUsernameAsync(usuario.NombreUsuario, ct).ConfigureAwait(false)) ?? usuario;
+        return (await GetUsuarioByUsernameWithConnectionAsync(conn, normUser, ct).ConfigureAwait(false)) ?? usuario;
     }
 
     public async Task UpdatePasswordAsync(int userId, string hash, string salt, bool debeCambiarClave, string actor, CancellationToken ct = default)
     {
         await using SqliteConnection conn = await OpenConnectionAsync(ct).ConfigureAwait(false);
-        await using SqliteTransaction tx = conn.BeginTransaction();
-        await ExecuteTxAsync(
+        await using SqliteTransaction tx = conn.BeginTransaction(IsolationLevel.Serializable);
+        int affected = await ExecuteTxAsync(
             conn,
             tx,
             "UPDATE usuarios SET password_hash = @h, password_salt = @s, debe_cambiar_clave = @dcc WHERE id = @id;",
@@ -1392,6 +2008,12 @@ public sealed partial class SqliteImportacionesRepository
             ("@h", hash),
             ("@s", salt),
             ("@dcc", debeCambiarClave ? 1 : 0)).ConfigureAwait(false);
+
+        if (affected == 0)
+        {
+            throw new InvalidOperationException($"No existe el usuario #{userId}.");
+        }
+
         await AddAuditTxAsync(conn, tx, actor, "CAMBIO_CLAVE", "Usuarios", userId.ToString(CultureInfo.InvariantCulture), "Contraseña actualizada PBKDF2-SHA256", ct).ConfigureAwait(false);
         await tx.CommitAsync(ct).ConfigureAwait(false);
     }
@@ -1414,11 +2036,21 @@ public sealed partial class SqliteImportacionesRepository
         await ExecuteTxAsync(
             conn,
             null,
-            "UPDATE usuarios SET intentos_fallidos = @int, bloqueado_hasta_utc = @bl WHERE id = @id;",
+            """
+            UPDATE usuarios
+            SET intentos_fallidos = CASE WHEN intentos_fallidos + 1 > @int THEN intentos_fallidos + 1 ELSE @int END,
+                bloqueado_hasta_utc = CASE
+                    WHEN @bl IS NOT NULL THEN @bl
+                    WHEN intentos_fallidos + 1 >= 5 THEN COALESCE(@blFallback, bloqueado_hasta_utc)
+                    ELSE bloqueado_hasta_utc
+                END
+            WHERE id = @id;
+            """,
             ct,
             ("@id", userId),
             ("@int", intentos),
-            ("@bl", bloqueadoHastaUtc?.ToString("O", CultureInfo.InvariantCulture))).ConfigureAwait(false);
+            ("@bl", bloqueadoHastaUtc?.ToString("O", CultureInfo.InvariantCulture)),
+            ("@blFallback", DateTime.UtcNow.AddSeconds(30).ToString("O", CultureInfo.InvariantCulture))).ConfigureAwait(false);
     }
 
     public async Task<IReadOnlyList<PerfilRol>> GetPerfilesAsync(CancellationToken ct = default)
@@ -1431,7 +2063,7 @@ public sealed partial class SqliteImportacionesRepository
         await using SqliteDataReader rdr = await cmd.ExecuteReaderAsync(ct).ConfigureAwait(false);
         while (await rdr.ReadAsync(ct).ConfigureAwait(false))
         {
-            List<PermisoSistema> perms = JsonSerializer.Deserialize<List<PermisoSistema>>(rdr.GetString(4)) ?? [];
+            List<PermisoSistema> perms = DeserializePermissionsSafe(rdr.GetString(4), rdr.GetString(1));
             list.Add(new PerfilRol
             {
                 Id = rdr.GetInt32(0),
@@ -1448,11 +2080,24 @@ public sealed partial class SqliteImportacionesRepository
     public async Task<PerfilRol> SavePerfilAsync(PerfilRol perfil, string actor, CancellationToken ct = default)
     {
         await using SqliteConnection conn = await OpenConnectionAsync(ct).ConfigureAwait(false);
-        await using SqliteTransaction tx = conn.BeginTransaction();
-        string permJson = JsonSerializer.Serialize(perfil.Permisos);
+        await using SqliteTransaction tx = conn.BeginTransaction(IsolationLevel.Serializable);
+        string nom = perfil.Nombre.Trim();
+
+        await using (SqliteCommand dupCmd = conn.CreateCommand())
+        {
+            dupCmd.Transaction = tx;
+            dupCmd.CommandText = "SELECT COUNT(*) FROM role_profiles WHERE nombre = @nom COLLATE NOCASE AND id <> @id;";
+            dupCmd.Parameters.AddWithValue("@nom", nom);
+            dupCmd.Parameters.AddWithValue("@id", perfil.Id);
+            if (Convert.ToInt64(await dupCmd.ExecuteScalarAsync(ct).ConfigureAwait(false), CultureInfo.InvariantCulture) > 0)
+            {
+                throw new InvalidOperationException($"Ya existe un perfil llamado '{nom}'.");
+            }
+        }
 
         if (perfil.Id <= 0)
         {
+            string permJson = JsonSerializer.Serialize(perfil.Permisos);
             await using SqliteCommand cmd = conn.CreateCommand();
             cmd.Transaction = tx;
             cmd.CommandText = """
@@ -1460,24 +2105,59 @@ public sealed partial class SqliteImportacionesRepository
                 VALUES(@nom, @desc, 0, @perm);
                 SELECT last_insert_rowid();
                 """;
-            cmd.Parameters.AddWithValue("@nom", perfil.Nombre.Trim());
+            cmd.Parameters.AddWithValue("@nom", nom);
             cmd.Parameters.AddWithValue("@desc", perfil.Descripcion.Trim());
             cmd.Parameters.AddWithValue("@perm", permJson);
             perfil.Id = Convert.ToInt32(await cmd.ExecuteScalarAsync(ct).ConfigureAwait(false), CultureInfo.InvariantCulture);
-            await AddAuditTxAsync(conn, tx, actor, "CREAR_PERFIL", "Perfiles", perfil.Id.ToString(CultureInfo.InvariantCulture), perfil.Nombre, ct).ConfigureAwait(false);
+            await AddAuditTxAsync(conn, tx, actor, "CREAR_PERFIL", "Perfiles", perfil.Id.ToString(CultureInfo.InvariantCulture), nom, ct).ConfigureAwait(false);
         }
         else
         {
+            bool esSistema = false;
+            string currentName = nom;
+            await using (SqliteCommand sysCmd = conn.CreateCommand())
+            {
+                sysCmd.Transaction = tx;
+                sysCmd.CommandText = "SELECT es_sistema, nombre FROM role_profiles WHERE id = @id;";
+                sysCmd.Parameters.AddWithValue("@id", perfil.Id);
+                await using SqliteDataReader rdr = await sysCmd.ExecuteReaderAsync(ct).ConfigureAwait(false);
+                if (!await rdr.ReadAsync(ct).ConfigureAwait(false))
+                {
+                    throw new InvalidOperationException($"No existe el perfil #{perfil.Id}.");
+                }
+
+                esSistema = rdr.GetInt32(0) == 1;
+                currentName = rdr.GetString(1);
+            }
+
+            if (esSistema && !string.Equals(currentName, nom, StringComparison.OrdinalIgnoreCase))
+            {
+                throw new InvalidOperationException($"No está permitido renombrar el perfil del sistema '{currentName}'.");
+            }
+
+            List<PermisoSistema> effectivePerms = [.. perfil.Permisos.Distinct()];
+            if (esSistema && perfil.Id == 1)
+            {
+                if (!effectivePerms.Contains(PermisoSistema.AdministrarSeguridad))
+                    effectivePerms.Add(PermisoSistema.AdministrarSeguridad);
+                if (!effectivePerms.Contains(PermisoSistema.ConfigurarSistema))
+                    effectivePerms.Add(PermisoSistema.ConfigurarSistema);
+            }
+
+            perfil.Nombre = nom;
+            perfil.Permisos = effectivePerms;
+            string permJson = JsonSerializer.Serialize(effectivePerms);
+
             await ExecuteTxAsync(
                 conn,
                 tx,
                 "UPDATE role_profiles SET nombre = @nom, descripcion = @desc, permisos_json = @perm WHERE id = @id;",
                 ct,
                 ("@id", perfil.Id),
-                ("@nom", perfil.Nombre.Trim()),
+                ("@nom", nom),
                 ("@desc", perfil.Descripcion.Trim()),
                 ("@perm", permJson)).ConfigureAwait(false);
-            await AddAuditTxAsync(conn, tx, actor, "ACTUALIZAR_PERFIL", "Perfiles", perfil.Id.ToString(CultureInfo.InvariantCulture), $"{perfil.Nombre} ({perfil.Permisos.Count} permisos)", ct).ConfigureAwait(false);
+            await AddAuditTxAsync(conn, tx, actor, "ACTUALIZAR_PERFIL", "Perfiles", perfil.Id.ToString(CultureInfo.InvariantCulture), $"{nom} ({effectivePerms.Count} permisos)", ct).ConfigureAwait(false);
         }
 
         await tx.CommitAsync(ct).ConfigureAwait(false);
@@ -1492,6 +2172,7 @@ public sealed partial class SqliteImportacionesRepository
 
     public async Task<IReadOnlyList<AuditEntry>> GetAuditLogsAsync(DateTime? desdeUtc = null, DateTime? hastaUtc = null, string? filtro = null, int maxRows = 300, CancellationToken ct = default)
     {
+        int safeLimit = Math.Clamp(maxRows <= 0 ? 300 : maxRows, 1, 5000);
         await using SqliteConnection conn = await OpenConnectionAsync(ct).ConfigureAwait(false);
         await using SqliteCommand cmd = conn.CreateCommand();
         List<string> where = [];
@@ -1510,8 +2191,8 @@ public sealed partial class SqliteImportacionesRepository
         string q = (filtro ?? string.Empty).Trim();
         if (!string.IsNullOrEmpty(q))
         {
-            where.Add("(usuario LIKE @q COLLATE NOCASE OR accion LIKE @q COLLATE NOCASE OR entidad LIKE @q COLLATE NOCASE OR detalle LIKE @q COLLATE NOCASE)");
-            cmd.Parameters.AddWithValue("@q", $"%{q}%");
+            where.Add("(usuario LIKE @q COLLATE NOCASE ESCAPE '\\' OR accion LIKE @q COLLATE NOCASE ESCAPE '\\' OR entidad LIKE @q COLLATE NOCASE ESCAPE '\\' OR registro_id LIKE @q COLLATE NOCASE ESCAPE '\\' OR detalle LIKE @q COLLATE NOCASE ESCAPE '\\')");
+            cmd.Parameters.AddWithValue("@q", $"%{EscapeLikePattern(q)}%");
         }
 
         string whereSql = where.Count > 0 ? "WHERE " + string.Join(" AND ", where) : string.Empty;
@@ -1522,7 +2203,7 @@ public sealed partial class SqliteImportacionesRepository
             ORDER BY id DESC
             LIMIT @lim;
             """;
-        cmd.Parameters.AddWithValue("@lim", maxRows);
+        cmd.Parameters.AddWithValue("@lim", safeLimit);
 
         List<AuditEntry> list = [];
         await using SqliteDataReader rdr = await cmd.ExecuteReaderAsync(ct).ConfigureAwait(false);
@@ -1545,6 +2226,7 @@ public sealed partial class SqliteImportacionesRepository
 
     public async Task<IReadOnlyList<ImportHistoryEntry>> GetImportHistoryAsync(int maxRows = 100, CancellationToken ct = default)
     {
+        int safeLimit = Math.Clamp(maxRows <= 0 ? 100 : maxRows, 1, 5000);
         await using SqliteConnection conn = await OpenConnectionAsync(ct).ConfigureAwait(false);
         await using SqliteCommand cmd = conn.CreateCommand();
         cmd.CommandText = """
@@ -1553,7 +2235,7 @@ public sealed partial class SqliteImportacionesRepository
             ORDER BY id DESC
             LIMIT @lim;
             """;
-        cmd.Parameters.AddWithValue("@lim", maxRows);
+        cmd.Parameters.AddWithValue("@lim", safeLimit);
 
         List<ImportHistoryEntry> list = [];
         await using SqliteDataReader rdr = await cmd.ExecuteReaderAsync(ct).ConfigureAwait(false);
@@ -1619,11 +2301,12 @@ public sealed partial class SqliteImportacionesRepository
     {
         string? lockText = rdr.IsDBNull(10) ? null : rdr.GetString(10);
         DateTime? lockUtc = DateTime.TryParse(lockText, CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind, out DateTime dt) ? dt : null;
-        List<PermisoSistema> perms = JsonSerializer.Deserialize<List<PermisoSistema>>(rdr.GetString(11)) ?? [];
+        string username = rdr.GetString(1);
+        List<PermisoSistema> perms = DeserializePermissionsSafe(rdr.GetString(11), username);
         return new Usuario
         {
             Id = rdr.GetInt32(0),
-            NombreUsuario = rdr.GetString(1),
+            NombreUsuario = username,
             NombreCompleto = rdr.GetString(2),
             PerfilId = rdr.GetInt32(3),
             NombrePerfil = rdr.GetString(4),
@@ -1637,5 +2320,23 @@ public sealed partial class SqliteImportacionesRepository
             CreadoEnUtc = rdr.GetString(12),
             UltimoAccesoUtc = rdr.GetString(13)
         };
+    }
+
+    private static List<PermisoSistema> DeserializePermissionsSafe(string json, string contextName)
+    {
+        if (string.IsNullOrWhiteSpace(json))
+        {
+            return [];
+        }
+
+        try
+        {
+            return JsonSerializer.Deserialize<List<PermisoSistema>>(json) ?? [];
+        }
+        catch (Exception ex)
+        {
+            AppLogger.Warn("Security", "DeserializePermisos", $"JSON de permisos inválido para '{contextName}': {ex.Message}");
+            return [];
+        }
     }
 }

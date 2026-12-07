@@ -149,6 +149,7 @@ public sealed class PedidoImportacion
     public int CantidadLineas { get; set; }
     public int LineasRecibidas { get; set; }
     public List<DetallePedido> Detalles { get; set; } = [];
+    public List<(string Proforma, string PathProforma)> ProformasAdicionales { get; } = [];
 }
 
 /// <summary>Parámetros no secretos de conexión SAP R/3 / ECC (la clave local se cifra vía DPAPI).</summary>

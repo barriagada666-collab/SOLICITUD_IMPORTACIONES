@@ -1,4 +1,5 @@
 using System.Globalization;
+using SolicitudImportaciones.Application.Interfaces;
 using SolicitudImportaciones.Application.Services;
 using SolicitudImportaciones.Desktop.Forms;
 using SolicitudImportaciones.Desktop.Helpers;
@@ -16,6 +17,9 @@ public sealed class PedidosTab : TabControlBase
 {
     private readonly ImportacionesAppService _app;
     private readonly AuthSessionService _session;
+    private readonly AppSettings? _settings;
+    private readonly IAppSettingsStore? _settingsStore;
+    private readonly Font _totalPesosFont = new("Segoe UI", 12F, FontStyle.Bold);
 
     private readonly RadioButton _rbNuevo;
     private readonly RadioButton _rbEditar;
@@ -59,12 +63,16 @@ public sealed class PedidosTab : TabControlBase
     private readonly Button _btnEliminar;
 
     private List<DetallePedido> _lines = [];
+    private EstadoPedido _loadedEstadoPedido = EstadoPedido.Activo;
     private bool _suppressEvents;
+    private bool _isDirty;
 
-    public PedidosTab(ImportacionesAppService app, AuthSessionService session)
+    public PedidosTab(ImportacionesAppService app, AuthSessionService session, AppSettings? settings = null, IAppSettingsStore? settingsStore = null)
     {
         _app = app;
         _session = session;
+        _settings = settings;
+        _settingsStore = settingsStore;
 
         TableLayoutPanel root = new() { Dock = DockStyle.Fill, RowCount = 4, ColumnCount = 1 };
         root.RowStyles.Add(new RowStyle(SizeType.AutoSize));
@@ -91,8 +99,28 @@ public sealed class PedidosTab : TabControlBase
         FlowLayoutPanel modePanel = new() { Dock = DockStyle.Fill, AutoSize = true, WrapContents = false };
         _rbNuevo = new RadioButton { Text = "Nuevo", Checked = true, Font = AppTheme.FontSmallBold, AutoSize = true };
         _rbEditar = new RadioButton { Text = "Modificar Exist.", Font = AppTheme.FontSmallBold, AutoSize = true };
-        _rbNuevo.CheckedChanged += (_, _) => { if (!_suppressEvents && _rbNuevo.Checked) RunSafe(SwitchToNewModeAsync); };
-        _rbEditar.CheckedChanged += (_, _) => { if (!_suppressEvents && _rbEditar.Checked) RunSafe(SwitchToEditModeAsync); };
+        _rbNuevo.CheckedChanged += (_, _) =>
+        {
+            if (_suppressEvents || !_rbNuevo.Checked) return;
+            if (!ConfirmDiscardIfDirty())
+            {
+                RestoreModeRadio(isNew: false);
+                return;
+            }
+
+            RunSafe(SwitchToNewModeAsync);
+        };
+        _rbEditar.CheckedChanged += (_, _) =>
+        {
+            if (_suppressEvents || !_rbEditar.Checked) return;
+            if (!ConfirmDiscardIfDirty())
+            {
+                RestoreModeRadio(isNew: true);
+                return;
+            }
+
+            RunSafe(SwitchToEditModeAsync);
+        };
         modePanel.Controls.AddRange([_rbNuevo, _rbEditar]);
 
         _cbPlanta = AppTheme.CreateComboBox(100); _cbPlanta.Dock = DockStyle.Fill;
@@ -104,16 +132,27 @@ public sealed class PedidosTab : TabControlBase
 
         _txtIdPedido = AppTheme.CreateTextBox(120); _txtIdPedido.ReadOnly = true; _txtIdPedido.Dock = DockStyle.Fill; _txtIdPedido.Font = AppTheme.FontBodyBold;
         _dtpFecha = new DateTimePicker { Format = DateTimePickerFormat.Short, Font = AppTheme.FontBody, Dock = DockStyle.Fill };
+        _dtpFecha.ValueChanged += (_, _) => MarkDirty();
 
         _cbTramite = AppTheme.CreateComboBox(180); _cbTramite.Dock = DockStyle.Fill;
         _cbTramite.DataSource = Enum.GetValues<TipoTramite>();
+        _cbTramite.SelectedIndexChanged += (_, _) => MarkDirty();
 
         _cbMoneda = AppTheme.CreateComboBox(100); _cbMoneda.Dock = DockStyle.Fill;
         _cbMoneda.DataSource = Enum.GetValues<MonedaCodigo>();
-        _cbMoneda.SelectedIndexChanged += (_, _) => { if (!_suppressEvents) ApplyMonedaToLines(); };
+        _cbMoneda.SelectedIndexChanged += (_, _) =>
+        {
+            if (!_suppressEvents)
+            {
+                ApplyMonedaToLines();
+                MarkDirty();
+            }
+        };
 
         _txtProveedor = AppTheme.CreateTextBox(220, "Ej: IMA / LEMO / ACMA"); _txtProveedor.Dock = DockStyle.Fill;
+        _txtProveedor.TextChanged += (_, _) => MarkDirty();
         _txtPedidoSap = AppTheme.CreateTextBox(140, "N° Pedido SAP (opcional)"); _txtPedidoSap.Dock = DockStyle.Fill;
+        _txtPedidoSap.TextChanged += (_, _) => MarkDirty();
 
         hdr.Controls.Add(new Label { Text = "Operación :", Font = AppTheme.FontSmallBold, TextAlign = ContentAlignment.MiddleRight, Dock = DockStyle.Fill }, 0, 0);
         hdr.Controls.Add(modePanel, 1, 0);
@@ -163,7 +202,7 @@ public sealed class PedidosTab : TabControlBase
             RowCount = 1
         };
         split.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
-        split.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 340));
+        split.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 364));
         split.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
 
         Panel gridCard = AppTheme.CreateCard("DETALLE DE SOLICITUD (Edite Destino, Proforma, Cantidad o Valor directo en la grilla)");
@@ -185,6 +224,12 @@ public sealed class PedidosTab : TabControlBase
             PropagateSameProformaPath(e.RowIndex);
             RecalculateTotals();
             _grid.Refresh();
+            MarkDirty();
+        };
+        _grid.DataError += (_, e) =>
+        {
+            e.ThrowException = false;
+            MessageBox.Show(this, "Ingrese un valor numérico válido en la celda (ej: Cantidad o Valor).", "Error de Formato", MessageBoxButtons.OK, MessageBoxIcon.Warning);
         };
         gridCard.Controls.Add(_grid);
         _grid.BringToFront();
@@ -214,7 +259,7 @@ public sealed class PedidosTab : TabControlBase
         _txtTasaEur = AddRateRow(tot, 7, "USD a EURO :");
         _txtTasaClp = AddRateRow(tot, 8, "Tasa a CLP ($) :");
 
-        _lblTotalPesos = new Label { Text = "$ 0", Font = new Font("Segoe UI", 12F, FontStyle.Bold), ForeColor = AppTheme.AccentEmerald, TextAlign = ContentAlignment.MiddleRight, Dock = DockStyle.Fill };
+        _lblTotalPesos = new Label { Text = "$ 0", Font = _totalPesosFont, ForeColor = AppTheme.AccentEmerald, TextAlign = ContentAlignment.MiddleRight, Dock = DockStyle.Fill };
         tot.Controls.Add(new Label { Text = "TOTAL EN PESOS :", Font = AppTheme.FontBodyBold, ForeColor = AppTheme.SidebarDark, Dock = DockStyle.Fill, TextAlign = ContentAlignment.MiddleLeft }, 0, 9);
         tot.Controls.Add(_lblTotalPesos, 1, 9);
 
@@ -232,12 +277,12 @@ public sealed class PedidosTab : TabControlBase
         bottomCard.Margin = new Padding(0, 6, 0, 0);
 
         FlowLayoutPanel fBot = new() { Dock = DockStyle.Top, AutoSize = true, WrapContents = true };
-        _btnGuardar = AppTheme.CreateButton("Guardar Solicitud", IconKind.Save, ButtonVariant.Success, (_, _) => RunSafe(SavePedidoAsync), "Guardar pedido en SQLite WAL v3", ToolTipControl);
-        _btnImprimir = AppTheme.CreateButton("Imprimir", IconKind.Print, ButtonVariant.Secondary, (_, _) => RunSafe(PrintPedidoAsync), "Vista previa e impresión directa del documento", ToolTipControl);
-        _btnExcel = AppTheme.CreateButton("Exportar Excel", IconKind.Excel, ButtonVariant.Primary, (_, _) => RunSafe(() => ExportPedidoAsync(false)), "Generar planilla oficial Planta PE/TE (.xlsx)", ToolTipControl);
-        _btnPdf = AppTheme.CreateButton("Exportar PDF", IconKind.Pdf, ButtonVariant.Danger, (_, _) => RunSafe(() => ExportPedidoAsync(true)), "Generar comprobante PDF corporativo", ToolTipControl);
-        _btnAnular = AppTheme.CreateButton("Anular Pedido", IconKind.Ban, ButtonVariant.Warning, (_, _) => RunSafe(AnularPedidoAsync), "Anular solicitud manteniendo historial", ToolTipControl);
-        _btnEliminar = AppTheme.CreateButton("Eliminar Pedido", IconKind.Trash, ButtonVariant.Danger, (_, _) => RunSafe(DeletePedidoAsync), "Eliminar solicitud sin recepciones en bodega", ToolTipControl);
+        _btnGuardar = AppTheme.CreateButton("Guardar Solicitud", IconKind.Save, ButtonVariant.Success, (_, _) => RunSafe(() => SavePedidoAsync(), _btnGuardar), "Guardar pedido en SQLite WAL v3", ToolTipControl);
+        _btnImprimir = AppTheme.CreateButton("Imprimir", IconKind.Print, ButtonVariant.Secondary, (_, _) => RunSafe(PrintPedidoAsync, _btnImprimir), "Vista previa e impresión directa del documento", ToolTipControl);
+        _btnExcel = AppTheme.CreateButton("Exportar Excel", IconKind.Excel, ButtonVariant.Primary, (_, _) => RunSafe(() => ExportPedidoAsync(false), _btnExcel), "Generar planilla oficial Planta PE/TE (.xlsx)", ToolTipControl);
+        _btnPdf = AppTheme.CreateButton("Exportar PDF", IconKind.Pdf, ButtonVariant.Danger, (_, _) => RunSafe(() => ExportPedidoAsync(true), _btnPdf), "Generar comprobante PDF corporativo", ToolTipControl);
+        _btnAnular = AppTheme.CreateButton("Anular Pedido", IconKind.Ban, ButtonVariant.Warning, (_, _) => RunSafe(AnularPedidoAsync, _btnAnular), "Anular solicitud manteniendo historial", ToolTipControl);
+        _btnEliminar = AppTheme.CreateButton("Eliminar Pedido", IconKind.Trash, ButtonVariant.Danger, (_, _) => RunSafe(DeletePedidoAsync, _btnEliminar), "Eliminar solicitud sin recepciones en bodega", ToolTipControl);
         fBot.Controls.AddRange([_btnGuardar, _btnImprimir, _btnExcel, _btnPdf, _btnAnular, _btnEliminar]);
         bottomCard.Controls.Add(fBot);
 
@@ -257,23 +302,24 @@ public sealed class PedidosTab : TabControlBase
                 new ContextMenuEntry("Asignar Costo / Histórico...", IconKind.Dollar, () => RunSafe(AssignCostoModalAsync), () => CanWriteCurrentOrder() && _grid.CurrentRow?.DataBoundItem is DetallePedido),
                 new ContextMenuEntry("Adjuntar Proforma...", IconKind.Link, AttachProformaFile, () => CanWriteCurrentOrder() && _grid.CurrentRow?.DataBoundItem is DetallePedido),
                 new ContextMenuEntry("Quitar Línea(s) Seleccionada(s)", IconKind.Trash, RemoveSelectedLines, () => CanWriteCurrentOrder() && _grid.SelectedRows.Count > 0),
-                new ContextMenuEntry("Guardar Solicitud", IconKind.Save, () => RunSafe(SavePedidoAsync), () => CanWriteCurrentOrder(), SeparatorBefore: true),
-                new ContextMenuEntry("Nueva Solicitud PE/TE", IconKind.Plus, () => { _rbNuevo.Checked = true; RunSafe(SwitchToNewModeAsync); }, () => _session.HasPermission(PermisoSistema.CrearPedidos)),
-                new ContextMenuEntry("Exportar Excel Oficial", IconKind.Excel, () => RunSafe(() => ExportPedidoAsync(false))),
-                new ContextMenuEntry("Exportar PDF Corporativo", IconKind.Pdf, () => RunSafe(() => ExportPedidoAsync(true))),
-                new ContextMenuEntry("Anular Solicitud", IconKind.Ban, () => RunSafe(AnularPedidoAsync), () => _rbEditar.Checked && _session.HasPermission(PermisoSistema.AnularEliminarPedidos), SeparatorBefore: true),
-                new ContextMenuEntry("Eliminar Solicitud", IconKind.Trash, () => RunSafe(DeletePedidoAsync), () => _rbEditar.Checked && _session.HasPermission(PermisoSistema.AnularEliminarPedidos))
+                new ContextMenuEntry("Guardar Solicitud", IconKind.Save, () => RunSafe(() => SavePedidoAsync(), _btnGuardar), () => CanWriteCurrentOrder(), SeparatorBefore: true),
+                new ContextMenuEntry("Nueva Solicitud PE/TE", IconKind.Plus, TriggerNewOrderFromMenu, () => _session.HasPermission(PermisoSistema.CrearPedidos)),
+                new ContextMenuEntry("Exportar Excel Oficial", IconKind.Excel, () => RunSafe(() => ExportPedidoAsync(false), _btnExcel)),
+                new ContextMenuEntry("Exportar PDF Corporativo", IconKind.Pdf, () => RunSafe(() => ExportPedidoAsync(true), _btnPdf)),
+                new ContextMenuEntry("Anular Solicitud", IconKind.Ban, () => RunSafe(AnularPedidoAsync, _btnAnular), () => CanAnularCurrentOrder(), SeparatorBefore: true),
+                new ContextMenuEntry("Eliminar Solicitud", IconKind.Trash, () => RunSafe(DeletePedidoAsync, _btnEliminar), () => CanDeleteCurrentOrder())
             ]);
 
         ContextMenuEntry[] headerOrderActions =
         [
-            new ContextMenuEntry("Nueva Solicitud PE/TE", IconKind.Plus, () => { _rbNuevo.Checked = true; RunSafe(SwitchToNewModeAsync); }, () => _session.HasPermission(PermisoSistema.CrearPedidos)),
-            new ContextMenuEntry("Guardar Solicitud", IconKind.Save, () => RunSafe(SavePedidoAsync), () => CanWriteCurrentOrder()),
+            new ContextMenuEntry("Nueva Solicitud PE/TE", IconKind.Plus, TriggerNewOrderFromMenu, () => _session.HasPermission(PermisoSistema.CrearPedidos)),
+            new ContextMenuEntry("Guardar Solicitud", IconKind.Save, () => RunSafe(() => SavePedidoAsync(), _btnGuardar), () => CanWriteCurrentOrder()),
             new ContextMenuEntry("Previsualizar Solicitud Oficial...", IconKind.Report, () => RunSafe(() => PrintPedidoAsync(directPrint: false))),
             new ContextMenuEntry("Imprimir Solicitud Oficial Directo...", IconKind.Print, () => RunSafe(() => PrintPedidoAsync(directPrint: true))),
-            new ContextMenuEntry("Exportar Excel Oficial", IconKind.Excel, () => RunSafe(() => ExportPedidoAsync(false))),
-            new ContextMenuEntry("Exportar PDF Corporativo", IconKind.Pdf, () => RunSafe(() => ExportPedidoAsync(true))),
-            new ContextMenuEntry("Anular / Eliminar Solicitud", IconKind.Trash, () => RunSafe(AnularPedidoAsync), () => _rbEditar.Checked && _session.HasPermission(PermisoSistema.AnularEliminarPedidos), SeparatorBefore: true)
+            new ContextMenuEntry("Exportar Excel Oficial", IconKind.Excel, () => RunSafe(() => ExportPedidoAsync(false), _btnExcel)),
+            new ContextMenuEntry("Exportar PDF Corporativo", IconKind.Pdf, () => RunSafe(() => ExportPedidoAsync(true), _btnPdf)),
+            new ContextMenuEntry("Anular Solicitud", IconKind.Ban, () => RunSafe(AnularPedidoAsync, _btnAnular), () => CanAnularCurrentOrder(), SeparatorBefore: true),
+            new ContextMenuEntry("Eliminar Solicitud", IconKind.Trash, () => RunSafe(DeletePedidoAsync, _btnEliminar), () => CanDeleteCurrentOrder())
         ];
         ContextMenuHelper.AttachContainerMenu(hdrCard, this, "Solicitud de Importación PE / TE", () => $"N° {_txtIdPedido.Text.Trim()} · {_txtProveedor.Text.Trim()}", BuildCurrentOrderSummaryFields, null, headerOrderActions);
         ContextMenuHelper.AttachContainerMenu(totCard, this, "Resumen Financiero Solicitud PE / TE", () => $"N° {_txtIdPedido.Text.Trim()} · {_lblTotalPesos.Text}", BuildCurrentOrderSummaryFields, null, headerOrderActions);
@@ -289,10 +335,15 @@ public sealed class PedidosTab : TabControlBase
     {
         TextBox desc = AppTheme.CreateTextBox(120, placeholder);
         desc.Dock = DockStyle.Fill;
+        desc.TextChanged += (_, _) => MarkDirty();
         TextBox val = AppTheme.CreateTextBox(80, "0");
         val.Dock = DockStyle.Fill;
         val.TextAlign = HorizontalAlignment.Right;
-        val.TextChanged += (_, _) => RecalculateTotals();
+        val.TextChanged += (_, _) =>
+        {
+            RecalculateTotals();
+            MarkDirty();
+        };
         tbl.Controls.Add(desc, 0, row);
         tbl.Controls.Add(val, 1, row);
         return (desc, val);
@@ -303,10 +354,58 @@ public sealed class PedidosTab : TabControlBase
         TextBox rate = AppTheme.CreateTextBox(80, "0");
         rate.Dock = DockStyle.Fill;
         rate.TextAlign = HorizontalAlignment.Right;
-        rate.TextChanged += (_, _) => RecalculateTotals();
+        rate.TextChanged += (_, _) =>
+        {
+            RecalculateTotals();
+            MarkDirty();
+        };
         tbl.Controls.Add(new Label { Text = label, Font = AppTheme.FontSmallBold, Dock = DockStyle.Fill, TextAlign = ContentAlignment.MiddleLeft }, 0, row);
         tbl.Controls.Add(rate, 1, row);
         return rate;
+    }
+
+    private void MarkDirty()
+    {
+        if (!_suppressEvents) _isDirty = true;
+    }
+
+    private bool ConfirmDiscardIfDirty()
+    {
+        if (!_isDirty || !CanWriteCurrentOrder() || !ShouldPromptInteractiveDirty()) return true;
+        return MessageBox.Show(
+            this,
+            "Hay modificaciones sin guardar en la solicitud actual.\n¿Desea descartar los cambios?",
+            "Cambios Sin Guardar",
+            MessageBoxButtons.YesNo,
+            MessageBoxIcon.Question) == DialogResult.Yes;
+    }
+
+    public override bool CanLeaveTab() => ConfirmDiscardIfDirty();
+
+    private void RestoreModeRadio(bool isNew)
+    {
+        _suppressEvents = true;
+        try
+        {
+            _rbNuevo.Checked = isNew;
+            _rbEditar.Checked = !isNew;
+        }
+        finally
+        {
+            _suppressEvents = false;
+        }
+    }
+
+    private void TriggerNewOrderFromMenu()
+    {
+        if (!_rbNuevo.Checked)
+        {
+            _rbNuevo.Checked = true;
+        }
+        else if (ConfirmDiscardIfDirty())
+        {
+            RunSafe(SwitchToNewModeAsync);
+        }
     }
 
     public override void RefreshPermissions()
@@ -321,10 +420,31 @@ public sealed class PedidosTab : TabControlBase
             _suppressEvents = false;
         }
 
-        bool canWrite = _rbNuevo.Checked
-            ? canCreate
-            : _session.HasPermission(PermisoSistema.ModificarPedidos);
-        bool canAnular = _session.HasPermission(PermisoSistema.AnularEliminarPedidos);
+        bool isAnulado = _rbEditar.Checked && _loadedEstadoPedido == EstadoPedido.Anulado;
+        bool hasSelectedOrder = !_rbEditar.Checked || !string.IsNullOrWhiteSpace(_txtIdPedido.Text);
+        bool canWrite = CanWriteCurrentOrder() && hasSelectedOrder;
+        bool canAnular = CanAnularCurrentOrder();
+        bool canDelete = CanDeleteCurrentOrder();
+
+        _dtpFecha.Enabled = canWrite;
+        _cbTramite.Enabled = canWrite;
+        _cbMoneda.Enabled = canWrite;
+        _txtProveedor.ReadOnly = !canWrite;
+        _txtPedidoSap.ReadOnly = !canWrite;
+        _cbPlanta.Enabled = _rbEditar.Checked || canCreate;
+
+        foreach (TextBox tb in new[] { _txtDescA1, _txtValA1, _txtDescA2, _txtValA2, _txtDescA3, _txtValA3, _txtDescA4, _txtValA4, _txtTasaDkk, _txtTasaEur, _txtTasaClp })
+        {
+            tb.ReadOnly = !canWrite;
+        }
+
+        foreach (DataGridViewColumn col in _grid.Columns)
+        {
+            if (col.DataPropertyName is "Destino" or "Proforma" or "Cantidad" or "CostoUnitario")
+            {
+                col.ReadOnly = !canWrite;
+            }
+        }
 
         _btnAgregarCat.Enabled = canWrite;
         _btnNuevoItem.Enabled = canWrite;
@@ -333,8 +453,12 @@ public sealed class PedidosTab : TabControlBase
         _btnAdjuntarProforma.Enabled = canWrite;
         _btnQuitarLinea.Enabled = canWrite;
         _btnGuardar.Enabled = canWrite;
-        _btnAnular.Enabled = _rbEditar.Checked && canAnular;
-        _btnEliminar.Enabled = _rbEditar.Checked && canAnular;
+        _btnAnular.Enabled = canAnular;
+        _btnEliminar.Enabled = canDelete;
+        if (isAnulado && _rbEditar.Checked)
+        {
+            SetStatus($"Solicitud {_txtIdPedido.Text} ANULADA — modo solo lectura.");
+        }
     }
 
     public override async Task ActivateAsync()
@@ -347,28 +471,41 @@ public sealed class PedidosTab : TabControlBase
                 await SwitchToNewModeAsync();
             }
         }
-        else
+        else if (!_isDirty)
         {
             await SwitchToEditModeAsync();
         }
     }
 
-    public void AppendItems(IReadOnlyList<ItemConsultaStock> items, bool switchToNew, string? proveedor)
+    public async Task AppendItemsAsync(IReadOnlyList<ItemConsultaStock> items, bool switchToNew, string? proveedor)
     {
         if (switchToNew)
         {
             _suppressEvents = true;
-            _rbNuevo.Checked = true;
-            _cbPedidosExistentes.Enabled = false;
-            _suppressEvents = false;
-            RunSafe(SwitchToNewModeAsync);
+            try
+            {
+                _rbNuevo.Checked = true;
+                _cbPedidosExistentes.Enabled = false;
+            }
+            finally
+            {
+                _suppressEvents = false;
+            }
+
+            await SwitchToNewModeAsync();
         }
         else
         {
             _suppressEvents = true;
-            _rbEditar.Checked = true;
-            _cbPedidosExistentes.Enabled = true;
-            _suppressEvents = false;
+            try
+            {
+                _rbEditar.Checked = true;
+                _cbPedidosExistentes.Enabled = true;
+            }
+            finally
+            {
+                _suppressEvents = false;
+            }
         }
 
         if (!string.IsNullOrWhiteSpace(proveedor))
@@ -392,6 +529,7 @@ public sealed class PedidosTab : TabControlBase
         }
 
         RebindLines();
+        _isDirty = true;
         RefreshPermissions();
     }
 
@@ -436,20 +574,38 @@ public sealed class PedidosTab : TabControlBase
             return;
         }
 
-        _cbPedidosExistentes.Enabled = false;
         PlantaCodigo planta = _cbPlanta.SelectedItem is PlantaCodigo p ? p : PlantaCodigo.PE;
-        _txtIdPedido.Text = await _app.GetNextPedidoIdAsync(planta);
-        _dtpFecha.Value = DateTime.Today;
-        _txtProveedor.Clear();
-        _txtPedidoSap.Clear();
-        _txtDescA1.Clear(); _txtValA1.Text = "0";
-        _txtDescA2.Clear(); _txtValA2.Text = "0";
-        _txtDescA3.Clear(); _txtValA3.Text = "0";
-        _txtDescA4.Clear(); _txtValA4.Text = "0";
-        _txtTasaDkk.Text = "0"; _txtTasaEur.Text = "0"; _txtTasaClp.Text = "0";
-        _lines = [];
-        RebindLines();
+        string suggested = await _app.GetNextPedidoIdAsync(planta);
+        ClearOrderFields(suggested);
+        _loadedEstadoPedido = EstadoPedido.Activo;
+        _cbPedidosExistentes.Enabled = false;
+        _isDirty = false;
         RefreshPermissions();
+    }
+
+    private void ClearOrderFields(string idDisplay = "")
+    {
+        _suppressEvents = true;
+        try
+        {
+            _txtIdPedido.Text = idDisplay;
+            _dtpFecha.Value = DateTime.Today;
+            _txtProveedor.Clear();
+            _txtPedidoSap.Clear();
+            _txtDescA1.Clear(); _txtValA1.Text = "0";
+            _txtDescA2.Clear(); _txtValA2.Text = "0";
+            _txtDescA3.Clear(); _txtValA3.Text = "0";
+            _txtDescA4.Clear(); _txtValA4.Text = "0";
+            _txtTasaDkk.Text = "0"; _txtTasaEur.Text = "0"; _txtTasaClp.Text = "0";
+            _loadedEstadoPedido = EstadoPedido.Activo;
+            _lines = [];
+            RebindLines();
+            _isDirty = false;
+        }
+        finally
+        {
+            _suppressEvents = false;
+        }
     }
 
     private async Task SwitchToEditModeAsync()
@@ -471,6 +627,7 @@ public sealed class PedidosTab : TabControlBase
         {
             await RefreshExistingOrdersComboAsync();
             await LoadSelectedPedidoAsync();
+            RefreshPermissions();
         }
     }
 
@@ -480,8 +637,14 @@ public sealed class PedidosTab : TabControlBase
         try
         {
             PlantaCodigo planta = _cbPlanta.SelectedItem is PlantaCodigo p ? p : PlantaCodigo.PE;
-            IReadOnlyList<PedidoImportacion> pedidos = await _app.GetPedidosAsync(planta, incluirAnulados: false);
-            var list = pedidos.Select(p => new { p.IdPedido, Display = $"{p.IdPedido} — {p.AsuntoProveedor} ({p.FechaPedido:dd-MM-yyyy})" }).ToList();
+            IReadOnlyList<PedidoImportacion> pedidos = await _app.GetPedidosAsync(planta, incluirAnulados: true);
+            var list = pedidos.Select(p => new
+            {
+                p.IdPedido,
+                Display = p.EstadoPedido == EstadoPedido.Anulado
+                    ? $"[ANULADO] {p.IdPedido} — {p.AsuntoProveedor} ({p.FechaPedido:dd-MM-yyyy})"
+                    : $"{p.IdPedido} — {p.AsuntoProveedor} ({p.FechaPedido:dd-MM-yyyy})"
+            }).ToList();
             _cbPedidosExistentes.DataSource = list;
             _cbPedidosExistentes.DisplayMember = "Display";
             _cbPedidosExistentes.ValueMember = "IdPedido";
@@ -494,13 +657,25 @@ public sealed class PedidosTab : TabControlBase
 
     private async Task LoadSelectedPedidoAsync()
     {
-        if (_cbPedidosExistentes.SelectedValue is not string id || string.IsNullOrWhiteSpace(id)) return;
+        if (_cbPedidosExistentes.SelectedValue is not string id || string.IsNullOrWhiteSpace(id))
+        {
+            ClearOrderFields();
+            RefreshPermissions();
+            return;
+        }
+
         PedidoImportacion? ped = await _app.GetPedidoCompletoAsync(id);
-        if (ped is null) return;
+        if (ped is null)
+        {
+            ClearOrderFields();
+            RefreshPermissions();
+            return;
+        }
 
         _suppressEvents = true;
         try
         {
+            _loadedEstadoPedido = ped.EstadoPedido;
             _txtIdPedido.Text = ped.IdPedido;
             _dtpFecha.Value = ped.FechaPedido.ToDateTime(TimeOnly.MinValue);
             _cbTramite.SelectedItem = ped.Tramite;
@@ -525,6 +700,8 @@ public sealed class PedidosTab : TabControlBase
         }
 
         RebindLines();
+        _isDirty = false;
+        RefreshPermissions();
     }
 
     private void ApplyMonedaToLines()
@@ -540,7 +717,7 @@ public sealed class PedidosTab : TabControlBase
 
     private void AddFromPicker()
     {
-        using ItemPickerDialog dlg = new(_app);
+        using ItemPickerDialog dlg = new(_app, _session);
         if (dlg.ShowDialog(this) != DialogResult.OK) return;
         MonedaCodigo mon = _cbMoneda.SelectedItem is MonedaCodigo m ? m : MonedaCodigo.EURO;
         foreach (RepuestoItem it in dlg.SelectedItems)
@@ -558,6 +735,7 @@ public sealed class PedidosTab : TabControlBase
         }
 
         RebindLines();
+        _isDirty = true;
     }
 
     private void AddNewManualItem()
@@ -577,16 +755,18 @@ public sealed class PedidosTab : TabControlBase
             Moneda = mon
         });
         RebindLines();
+        _isDirty = true;
     }
 
     private Task AssignDestinoModalAsync()
     {
         if (_grid.CurrentRow?.DataBoundItem is not DetallePedido det) return Task.CompletedTask;
-        using ItemDestinosDialog dlg = new(_app, det.IdItem, det.CodSap, det.Descripcion);
+        using ItemDestinosDialog dlg = new(_app, det.IdItem, det.CodSap, det.Descripcion, _session);
         if (dlg.ShowDialog(this) == DialogResult.OK && !string.IsNullOrWhiteSpace(dlg.SelectedDestino))
         {
             det.Destino = dlg.SelectedDestino;
             _grid.Refresh();
+            _isDirty = true;
         }
 
         return Task.CompletedTask;
@@ -596,7 +776,7 @@ public sealed class PedidosTab : TabControlBase
     {
         if (_grid.CurrentRow?.DataBoundItem is not DetallePedido det) return Task.CompletedTask;
         MonedaCodigo mon = _cbMoneda.SelectedItem is MonedaCodigo m ? m : det.Moneda;
-        using ItemCostosDialog dlg = new(_app, det.IdItem, det.CodSap, det.Descripcion, mon);
+        using ItemCostosDialog dlg = new(_app, det.IdItem, det.CodSap, det.Descripcion, mon, _session);
         if (dlg.ShowDialog(this) == DialogResult.OK)
         {
             det.CostoUnitario = dlg.SelectedCosto;
@@ -607,6 +787,7 @@ public sealed class PedidosTab : TabControlBase
             ApplyMonedaToLines();
             RecalculateTotals();
             _grid.Refresh();
+            _isDirty = true;
         }
 
         return Task.CompletedTask;
@@ -665,6 +846,7 @@ public sealed class PedidosTab : TabControlBase
         }
 
         RebindLines();
+        if (sel.Count > 0) _isDirty = true;
     }
 
     private void RebindLines()
@@ -697,54 +879,88 @@ public sealed class PedidosTab : TabControlBase
         _lblTotalPesos.Text = $"$ {calc.TotalPesos.ToString("N0", esCl)}";
     }
 
-    private async Task SavePedidoAsync()
+    private async Task<PedidoImportacion?> SavePedidoAsync(bool showConfirmation = true)
     {
         _grid.EndEdit();
+        if (string.IsNullOrWhiteSpace(_txtProveedor.Text))
+        {
+            throw new ArgumentException("Debe ingresar el Proveedor o Asunto de la solicitud.");
+        }
+
+        if (!AppTheme.TryParseDecimalInput(_txtValA1.Text, out decimal valA1) ||
+            !AppTheme.TryParseDecimalInput(_txtValA2.Text, out decimal valA2) ||
+            !AppTheme.TryParseDecimalInput(_txtValA3.Text, out decimal valA3) ||
+            !AppTheme.TryParseDecimalInput(_txtValA4.Text, out decimal valA4))
+        {
+            throw new ArgumentException("Uno de los valores en 'Costos Adicionales' no es numérico válido.");
+        }
+
+        if (!AppTheme.TryParseDecimalInput(_txtTasaDkk.Text, out decimal tasaDkk) || tasaDkk < 0m ||
+            !AppTheme.TryParseDecimalInput(_txtTasaEur.Text, out decimal tasaEur) || tasaEur < 0m ||
+            !AppTheme.TryParseDecimalInput(_txtTasaClp.Text, out decimal tasaClp) || tasaClp < 0m)
+        {
+            throw new ArgumentException("Las tasas de conversión FX / CLP deben ser números válidos mayores o iguales a cero.");
+        }
+
         PlantaCodigo planta = _cbPlanta.SelectedItem is PlantaCodigo p ? p : PlantaCodigo.PE;
         TipoTramite tramite = _cbTramite.SelectedItem is TipoTramite t ? t : TipoTramite.Repuesto;
         MonedaCodigo moneda = _cbMoneda.SelectedItem is MonedaCodigo m ? m : MonedaCodigo.EURO;
+        bool esNuevo = _rbNuevo.Checked;
 
         PedidoImportacion pedido = new()
         {
-            IdPedido = _txtIdPedido.Text.Trim(),
+            // En alta nueva se delega la generación atómica al repositorio para evitar colisiones concurrentes
+            IdPedido = esNuevo ? string.Empty : _txtIdPedido.Text.Trim(),
             Planta = planta,
             FechaPedido = DateOnly.FromDateTime(_dtpFecha.Value),
-            EstadoPedido = EstadoPedido.Activo,
+            EstadoPedido = esNuevo ? EstadoPedido.Activo : _loadedEstadoPedido,
             Tramite = tramite,
             AsuntoProveedor = _txtProveedor.Text.Trim(),
             MonedaPrincipal = moneda,
             DescCostoA1 = _txtDescA1.Text.Trim(),
-            ValorCostoA1 = DomainNormalizer.ParseFlexibleDecimal(_txtValA1.Text),
+            ValorCostoA1 = valA1,
             DescCostoA2 = _txtDescA2.Text.Trim(),
-            ValorCostoA2 = DomainNormalizer.ParseFlexibleDecimal(_txtValA2.Text),
+            ValorCostoA2 = valA2,
             DescCostoA3 = _txtDescA3.Text.Trim(),
-            ValorCostoA3 = DomainNormalizer.ParseFlexibleDecimal(_txtValA3.Text),
+            ValorCostoA3 = valA3,
             DescCostoA4 = _txtDescA4.Text.Trim(),
-            ValorCostoA4 = DomainNormalizer.ParseFlexibleDecimal(_txtValA4.Text),
-            TasaDkkLibraUsd = DomainNormalizer.ParseFlexibleDecimal(_txtTasaDkk.Text),
-            TasaUsdEuro = DomainNormalizer.ParseFlexibleDecimal(_txtTasaEur.Text),
-            TasaClp = DomainNormalizer.ParseFlexibleDecimal(_txtTasaClp.Text),
+            ValorCostoA4 = valA4,
+            TasaDkkLibraUsd = tasaDkk,
+            TasaUsdEuro = tasaEur,
+            TasaClp = tasaClp,
             NumeroPedidoSap = _txtPedidoSap.Text.Trim(),
             Detalles = [.. _lines]
         };
 
-        PedidoImportacion saved = await _app.SavePedidoAsync(pedido, _rbNuevo.Checked);
+        PedidoImportacion saved = await _app.SavePedidoAsync(pedido, esNuevo);
+        _isDirty = false;
+        _loadedEstadoPedido = saved.EstadoPedido;
         _txtIdPedido.Text = saved.IdPedido;
-        MessageBox.Show(this, $"Solicitud {saved.IdPedido} guardada correctamente en SQLite WAL v3.", "Solicitud Guardada", MessageBoxButtons.OK, MessageBoxIcon.Information);
-        if (_rbNuevo.Checked)
+
+        if (showConfirmation)
         {
-            await SwitchToNewModeAsync();
+            MessageBox.Show(this, $"Solicitud {saved.IdPedido} guardada correctamente en SQLite WAL v3.", "Solicitud Guardada", MessageBoxButtons.OK, MessageBoxIcon.Information);
         }
+
+        await OpenExistingOrderAsync(saved.IdPedido);
+        return saved;
     }
 
     private bool CanWriteCurrentOrder() => _rbNuevo.Checked
         ? _session.HasPermission(PermisoSistema.CrearPedidos)
-        : _session.HasPermission(PermisoSistema.ModificarPedidos);
+        : _session.HasPermission(PermisoSistema.ModificarPedidos) && _loadedEstadoPedido != EstadoPedido.Anulado;
+
+    private bool CanAnularCurrentOrder() =>
+        _rbEditar.Checked && _loadedEstadoPedido != EstadoPedido.Anulado && !string.IsNullOrWhiteSpace(_txtIdPedido.Text) && _session.HasPermission(PermisoSistema.AnularEliminarPedidos);
+
+    private bool CanDeleteCurrentOrder() =>
+        _rbEditar.Checked && !string.IsNullOrWhiteSpace(_txtIdPedido.Text) && _session.HasPermission(PermisoSistema.AnularEliminarPedidos);
 
     private IReadOnlyList<(string Campo, string Valor)> BuildCurrentOrderSummaryFields() =>
     [
         ("N° Solicitud", _txtIdPedido.Text.Trim()),
         ("Planta", _cbPlanta.SelectedItem?.ToString() ?? "PE"),
+        ("Estado", _rbNuevo.Checked ? "Borrador Nuevo" : _loadedEstadoPedido.ToString()),
         ("Fecha", _dtpFecha.Value.ToString("dd-MM-yyyy", CultureInfo.InvariantCulture)),
         ("Trámite", _cbTramite.SelectedItem?.ToString() ?? "Repuesto"),
         ("Moneda", _cbMoneda.SelectedItem?.ToString() ?? "EURO"),
@@ -758,18 +974,31 @@ public sealed class PedidosTab : TabControlBase
 
     private Task PrintPedidoAsync() => PrintPedidoAsync(directPrint: false);
 
+    private async Task<PedidoImportacion?> EnsureCurrentOrderPersistedOrLoadAsync()
+    {
+        if (_rbNuevo.Checked)
+        {
+            if (!_session.HasPermission(PermisoSistema.CrearPedidos))
+            {
+                throw new UnauthorizedAccessException("Debe guardar o contar con permiso CrearPedidos para emitir el documento.");
+            }
+
+            return await SavePedidoAsync(showConfirmation: false);
+        }
+
+        if (_isDirty && CanWriteCurrentOrder())
+        {
+            return await SavePedidoAsync(showConfirmation: false);
+        }
+
+        string id = _txtIdPedido.Text.Trim();
+        return string.IsNullOrEmpty(id) ? null : await _app.GetPedidoCompletoAsync(id);
+    }
+
     private async Task PrintPedidoAsync(bool directPrint)
     {
-        string id = _txtIdPedido.Text.Trim();
-        if (string.IsNullOrEmpty(id)) return;
-        PedidoImportacion? ped = await _app.GetPedidoCompletoAsync(id);
-        if (ped is null)
-        {
-            await SavePedidoAsync();
-            id = _txtIdPedido.Text.Trim();
-            ped = await _app.GetPedidoCompletoAsync(id);
-            if (ped is null) return;
-        }
+        PedidoImportacion? ped = await EnsureCurrentOrderPersistedOrLoadAsync();
+        if (ped is null) return;
 
         IReadOnlyList<PlantaConfiguracion> plantas = await _app.GetPlantasConfigAsync();
         PlantaConfiguracion cfg = plantas.FirstOrDefault(p => p.Planta == ped.Planta) ?? new PlantaConfiguracion { Planta = ped.Planta };
@@ -785,23 +1014,16 @@ public sealed class PedidosTab : TabControlBase
 
     private async Task ExportPedidoAsync(bool asPdf)
     {
-        string id = _txtIdPedido.Text.Trim();
-        if (string.IsNullOrEmpty(id)) return;
-        if (await _app.GetPedidoCompletoAsync(id) is null)
-        {
-            await SavePedidoAsync();
-        }
+        PedidoImportacion? ped = await EnsureCurrentOrderPersistedOrLoadAsync();
+        if (ped is null) return;
 
-        using SaveFileDialog sfd = new()
-        {
-            Title = asPdf ? "Exportar Solicitud (PDF)" : "Exportar Solicitud (Excel)",
-            Filter = asPdf ? "PDF (*.pdf)|*.pdf" : "Excel (*.xlsx)|*.xlsx",
-            FileName = $"{id}_{_txtProveedor.Text.Trim()}.{(asPdf ? "pdf" : "xlsx")}"
-        };
-        if (sfd.ShowDialog(this) != DialogResult.OK) return;
-
-        string path = await _app.ExportPedidoAsync(id, sfd.FileName, asPdf);
-        MessageBox.Show(this, $"Documento generado en:\n{path}", "Exportación Exitosa", MessageBoxButtons.OK, MessageBoxIcon.Information);
+        await RunExportDialogAsync(
+            asPdf ? "PDF (*.pdf)|*.pdf" : "Excel (*.xlsx)|*.xlsx",
+            asPdf ? "pdf" : "xlsx",
+            $"{ped.IdPedido}_{ped.AsuntoProveedor}",
+            _settings,
+            _settingsStore,
+            async filePath => await Task.Run(() => _app.ExportPedidoAsync(ped.IdPedido, filePath, asPdf)));
     }
 
     private async Task AnularPedidoAsync()
@@ -810,6 +1032,7 @@ public sealed class PedidosTab : TabControlBase
         string id = _txtIdPedido.Text.Trim();
         if (MessageBox.Show(this, $"¿Está seguro de ANULAR la solicitud {id}?", "Confirmar Anulación", MessageBoxButtons.YesNo, MessageBoxIcon.Warning) != DialogResult.Yes) return;
         await _app.AnularPedidoAsync(id);
+        _isDirty = false;
         await SwitchToEditModeAsync();
     }
 
@@ -819,6 +1042,17 @@ public sealed class PedidosTab : TabControlBase
         string id = _txtIdPedido.Text.Trim();
         if (MessageBox.Show(this, $"¿Eliminar permanentemente la solicitud {id}?\n(Bloqueado automáticamente si existen ingresos en bodega)", "Confirmar Eliminación", MessageBoxButtons.YesNo, MessageBoxIcon.Warning) != DialogResult.Yes) return;
         await _app.DeletePedidoControladoAsync(id);
+        _isDirty = false;
         await SwitchToEditModeAsync();
+    }
+
+    protected override void Dispose(bool disposing)
+    {
+        if (disposing)
+        {
+            _totalPesosFont.Dispose();
+        }
+
+        base.Dispose(disposing);
     }
 }

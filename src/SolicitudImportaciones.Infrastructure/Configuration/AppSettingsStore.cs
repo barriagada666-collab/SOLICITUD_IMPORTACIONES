@@ -1,5 +1,6 @@
 using System.Text.Json;
 using SolicitudImportaciones.Application.Interfaces;
+using SolicitudImportaciones.Infrastructure.Diagnostics;
 
 namespace SolicitudImportaciones.Infrastructure.Configuration;
 
@@ -67,9 +68,9 @@ public sealed class AppSettingsStore : IAppSettingsStore
                 }
             }
         }
-        catch
+        catch (Exception ex)
         {
-            // Fallback seguro a valores predeterminados
+            AppLogger.Warn("Config", "Load", $"Archivo de configuración ilegible en '{SettingsFilePath}'; usando valores predeterminados ({ex.Message}).");
         }
 
         return new AppSettings { DatabasePath = DefaultDatabasePath };

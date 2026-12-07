@@ -36,6 +36,7 @@ public sealed class EntityPreviewDialog : Form
         _customPrintDocFactory = customPrintDocFactory;
 
         Text = $"Visualizar — {titulo}";
+        AutoScaleMode = AutoScaleMode.Dpi;
         FormBorderStyle = FormBorderStyle.Sizable;
         MaximizeBox = true;
         MinimizeBox = false;
@@ -142,8 +143,10 @@ public sealed class EntityPreviewDialog : Form
             sb.AppendLine(CultureInfo.InvariantCulture, $"{campo}: {valor}");
         }
 
-        Clipboard.SetText(sb.ToString());
-        MessageBox.Show(this, "Ficha copiada al portapapeles.", "Copiar", MessageBoxButtons.OK, MessageBoxIcon.Information);
+        if (AppTheme.CopyTextToClipboard(sb.ToString(), this))
+        {
+            MessageBox.Show(this, "Ficha copiada al portapapeles.", "Copiar", MessageBoxButtons.OK, MessageBoxIcon.Information);
+        }
     }
 
     protected override void Dispose(bool disposing)

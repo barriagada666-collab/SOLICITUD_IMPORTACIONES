@@ -65,15 +65,7 @@ public sealed class ConsultaSapTab : TabControlBase
         _settingsStore = settingsStore;
         _sapConnector = sapConnector;
         _nav = nav;
-        _searchDebounce = new System.Windows.Forms.Timer { Interval = 220 };
-        _searchDebounce.Tick += (_, _) =>
-        {
-            _searchDebounce.Stop();
-            if (!_suppressReload)
-            {
-                RunSafe(LoadGridAsync);
-            }
-        };
+        _searchDebounce = CreateDebounceTimer(220, () => { if (!_suppressReload) RunSafe(LoadGridAsync); });
 
         TableLayoutPanel root = new()
         {
@@ -111,6 +103,7 @@ public sealed class ConsultaSapTab : TabControlBase
         f1.Controls.Add(_cbCampo);
 
         _txtBuscar = AppTheme.CreateTextBox(85, "Buscar...");
+        _cbCampo.SelectedIndexChanged += (_, _) => { if (!_suppressReload && !string.IsNullOrWhiteSpace(_txtBuscar.Text)) RunSafe(LoadGridAsync); };
         _txtBuscar.TextChanged += (_, _) =>
         {
             if (!_suppressReload)
@@ -136,8 +129,8 @@ public sealed class ConsultaSapTab : TabControlBase
         _chkSoloPendientes.CheckedChanged += (_, _) => { if (!_suppressReload) RunSafe(LoadGridAsync); };
         f1.Controls.AddRange([_chkSoloCriticos, _chkSoloPendientes]);
 
-        _btnBuscar = AppTheme.CreateButton("Buscar", IconKind.Search, ButtonVariant.Primary, (_, _) => RunSafe(LoadGridAsync), "Ejecutar búsqueda filtrada", ToolTipControl, height: 32);
-        _btnMostrarTodo = AppTheme.CreateButton("Ver Todo", IconKind.Refresh, ButtonVariant.Secondary, (_, _) => RunSafe(ResetFiltersAsync), "Limpiar todos los filtros", ToolTipControl, height: 32);
+        _btnBuscar = AppTheme.CreateButton("Buscar", IconKind.Search, ButtonVariant.Primary, (_, _) => RunSafe(LoadGridAsync, _btnBuscar), "Ejecutar búsqueda filtrada", ToolTipControl, height: 32);
+        _btnMostrarTodo = AppTheme.CreateButton("Ver Todo", IconKind.Refresh, ButtonVariant.Secondary, (_, _) => RunSafe(ResetFiltersAsync, _btnMostrarTodo), "Limpiar todos los filtros", ToolTipControl, height: 32);
         _btnImportarSap = AppTheme.CreateButton("Imp. P020", IconKind.Import, ButtonVariant.Gold, (_, _) => RunSafe(ImportSapFileAsync, _btnImportarSap), "Cargar archivo SAP P020 (.xls/.xlsx/.csv)", ToolTipControl, height: 32);
         _btnSapPrd = AppTheme.CreateButton("SAP PRD", IconKind.Link, ButtonVariant.Secondary, (_, _) => OpenSapDialog(), "Configurar, probar conexión y abrir SAP Producción (192.168.3.87 PRD)", ToolTipControl, height: 32);
         f1.Controls.AddRange([_btnBuscar, _btnMostrarTodo, _btnImportarSap, _btnSapPrd]);
@@ -154,14 +147,14 @@ public sealed class ConsultaSapTab : TabControlBase
         };
         _btnSelTodos = AppTheme.CreateButton("Todos", IconKind.Check, ButtonVariant.Secondary, (_, _) => ToggleAllMarks(true), "Marcar todos los ítems visibles", ToolTipControl, height: 32);
         _btnSelNinguno = AppTheme.CreateButton("Ninguno", IconKind.Close, ButtonVariant.Secondary, (_, _) => ToggleAllMarks(false), "Desmarcar todos", ToolTipControl, height: 32);
-        _btnAgrupar = AppTheme.CreateButton("Agrupar", IconKind.Group, ButtonVariant.Secondary, (_, _) => RunSafe(GroupMarkedAsync), "Asociar ítems marcados a un grupo", ToolTipControl, height: 32);
+        _btnAgrupar = AppTheme.CreateButton("Agrupar", IconKind.Group, ButtonVariant.Secondary, (_, _) => RunSafe(GroupMarkedAsync, _btnAgrupar), "Asociar ítems marcados a un grupo", ToolTipControl, height: 32);
         _btnNuevoItem = AppTheme.CreateButton("Nuevo", IconKind.Plus, ButtonVariant.Success, (_, _) => CreateItem(), "Crear repuesto en catálogo ITEM", ToolTipControl, height: 32);
         _btnEditarItem = AppTheme.CreateButton("Editar", IconKind.Edit, ButtonVariant.Primary, (_, _) => EditSelectedItem(), "Editar datos maestros del repuesto", ToolTipControl, height: 32);
         _btnDestinos = AppTheme.CreateButton("Destinos", IconKind.Tag, ButtonVariant.Secondary, (_, _) => OpenDestinos(), "Ver/editar máquinas destino del ítem", ToolTipControl, height: 32);
         _btnCostos = AppTheme.CreateButton("Costos", IconKind.Dollar, ButtonVariant.Secondary, (_, _) => OpenCostos(), "Ver/editar historial de precios", ToolTipControl, height: 32);
         _btnPendientesItem = AppTheme.CreateButton("Pend. Ítem", IconKind.Package, ButtonVariant.Warning, (_, _) => OpenPendientes(), "Ver pedidos pendientes del ítem", ToolTipControl, height: 32);
-        _btnExpPendExcel = AppTheme.CreateButton("Excel", IconKind.Excel, ButtonVariant.Success, (_, _) => RunSafe(() => ExportPendientesAsync(false)), "Exportar informe de pendientes a .xlsx", ToolTipControl, height: 32);
-        _btnExpPendPdf = AppTheme.CreateButton("PDF", IconKind.Pdf, ButtonVariant.Danger, (_, _) => RunSafe(() => ExportPendientesAsync(true)), "Exportar informe de pendientes a PDF", ToolTipControl, height: 32);
+        _btnExpPendExcel = AppTheme.CreateButton("Excel", IconKind.Excel, ButtonVariant.Success, (_, _) => RunSafe(() => ExportPendientesAsync(false), _btnExpPendExcel), "Exportar informe de pendientes a .xlsx", ToolTipControl, height: 32);
+        _btnExpPendPdf = AppTheme.CreateButton("PDF", IconKind.Pdf, ButtonVariant.Danger, (_, _) => RunSafe(() => ExportPendientesAsync(true), _btnExpPendPdf), "Exportar informe de pendientes a PDF", ToolTipControl, height: 32);
 
         foreach (Button b in new[] { _btnSelTodos, _btnSelNinguno, _btnAgrupar, _btnNuevoItem, _btnEditarItem, _btnDestinos, _btnCostos, _btnPendientesItem, _btnExpPendExcel, _btnExpPendPdf })
         {
@@ -180,6 +173,7 @@ public sealed class ConsultaSapTab : TabControlBase
         _grid.CellFormatting += OnGridCellFormatting;
         _grid.CellContentClick += OnGridCellContentClick;
         _grid.CellDoubleClick += (_, _) => EditSelectedItem();
+        _grid.SelectionChanged += (_, _) => UpdateSelectionButtonStates();
         gridCard.Controls.Add(_grid);
 
         // Fila 4: Barra inferior de flujo hacia Cotización / Pedido
@@ -221,17 +215,17 @@ public sealed class ConsultaSapTab : TabControlBase
             [
                 new ContextMenuEntry("Nuevo Repuesto Maestro...", IconKind.Plus, CreateItem, () => _session.HasPermission(PermisoSistema.EditarMaestroItems)),
                 new ContextMenuEntry("Editar Repuesto Seleccionado...", IconKind.Edit, EditSelectedItem, () => _session.HasPermission(PermisoSistema.EditarMaestroItems) && _grid.CurrentRow?.DataBoundItem is ItemConsultaStock it && it.IdItem > 0),
-                new ContextMenuEntry("Ver / Editar Destinos...", IconKind.Tag, OpenDestinos, () => _grid.CurrentRow?.DataBoundItem is ItemConsultaStock d && d.IdItem > 0),
-                new ContextMenuEntry("Ver / Editar Costos...", IconKind.Dollar, OpenCostos, () => _grid.CurrentRow?.DataBoundItem is ItemConsultaStock c && c.IdItem > 0),
-                new ContextMenuEntry("Ver Pedidos Pendientes...", IconKind.Package, OpenPendientes, () => _grid.CurrentRow?.DataBoundItem is ItemConsultaStock p && p.IdItem > 0),
-                new ContextMenuEntry("Agrupar Ítems Marcados...", IconKind.Group, () => RunSafe(GroupMarkedAsync), () => _session.HasPermission(PermisoSistema.EditarMaestroItems)),
+                new ContextMenuEntry("Ver / Editar Destinos...", IconKind.Tag, OpenDestinos, () => _session.HasPermission(PermisoSistema.EditarMaestroItems) && HasSelectedMaestroItem()),
+                new ContextMenuEntry("Ver / Editar Costos...", IconKind.Dollar, OpenCostos, () => _session.HasPermission(PermisoSistema.EditarMaestroItems) && HasSelectedMaestroItem()),
+                new ContextMenuEntry("Ver Pedidos Pendientes...", IconKind.Package, OpenPendientes, () => HasSelectedMaestroItem()),
+                new ContextMenuEntry("Agrupar Ítems Marcados...", IconKind.Group, () => RunSafe(GroupMarkedAsync, _btnAgrupar), () => _session.HasPermission(PermisoSistema.EditarMaestroItems)),
                 new ContextMenuEntry("Enviar a Cotización", IconKind.Quote, () => SendMarkedTo(0), () => _session.HasPermission(PermisoSistema.GestionarCotizaciones), SeparatorBefore: true),
                 new ContextMenuEntry("Enviar a Nueva Solicitud PE/TE", IconKind.Order, () => SendMarkedTo(1), () => _session.HasPermission(PermisoSistema.CrearPedidos)),
                 new ContextMenuEntry("Agregar a Solicitud en Edición", IconKind.Move, () => SendMarkedTo(2), () => _session.HasPermission(PermisoSistema.ModificarPedidos)),
-                new ContextMenuEntry("Importar Planilla P020...", IconKind.Import, () => RunSafe(ImportSapFileAsync), () => _session.HasPermission(PermisoSistema.ImportarConsultaSap), SeparatorBefore: true),
-                new ContextMenuEntry("Conexión SAP PRD...", IconKind.Link, OpenSapDialog),
-                new ContextMenuEntry("Exportar Pendientes Excel", IconKind.Excel, () => RunSafe(() => ExportPendientesAsync(false))),
-                new ContextMenuEntry("Exportar Pendientes PDF", IconKind.Pdf, () => RunSafe(() => ExportPendientesAsync(true)))
+                new ContextMenuEntry("Importar Planilla P020...", IconKind.Import, () => RunSafe(ImportSapFileAsync, _btnImportarSap), () => _session.HasPermission(PermisoSistema.ImportarConsultaSap), SeparatorBefore: true),
+                new ContextMenuEntry("Conexión SAP PRD...", IconKind.Link, OpenSapDialog, () => CanOpenSapDialog()),
+                new ContextMenuEntry("Exportar Pendientes Excel", IconKind.Excel, () => RunSafe(() => ExportPendientesAsync(false), _btnExpPendExcel)),
+                new ContextMenuEntry("Exportar Pendientes PDF", IconKind.Pdf, () => RunSafe(() => ExportPendientesAsync(true), _btnExpPendPdf))
             ]);
     }
 
@@ -257,10 +251,27 @@ public sealed class ConsultaSapTab : TabControlBase
     public override void RefreshPermissions()
     {
         EnsureAdminOrWarn(_session, PermisoSistema.ImportarConsultaSap, _btnImportarSap);
-        EnsureAdminOrWarn(_session, PermisoSistema.EditarMaestroItems, _btnNuevoItem, _btnEditarItem, _btnAgrupar);
+        EnsureAdminOrWarn(_session, PermisoSistema.EditarMaestroItems, _btnNuevoItem, _btnAgrupar);
         EnsureAdminOrWarn(_session, PermisoSistema.GestionarCotizaciones, _btnACotizacion);
         EnsureAdminOrWarn(_session, PermisoSistema.CrearPedidos, _btnANuevoPedido);
         EnsureAdminOrWarn(_session, PermisoSistema.ModificarPedidos, _btnAModPedido);
+        _btnSapPrd.Enabled = CanOpenSapDialog();
+        UpdateSelectionButtonStates();
+    }
+
+    private bool HasSelectedMaestroItem() => _grid.CurrentRow?.DataBoundItem is ItemConsultaStock it && it.IdItem > 0;
+
+    private bool CanOpenSapDialog() =>
+        _session.HasPermission(PermisoSistema.ConfigurarSistema) || _session.HasPermission(PermisoSistema.ImportarConsultaSap);
+
+    private void UpdateSelectionButtonStates()
+    {
+        bool hasItem = HasSelectedMaestroItem();
+        bool canEditItem = _session.HasPermission(PermisoSistema.EditarMaestroItems);
+        _btnEditarItem.Enabled = canEditItem && hasItem;
+        _btnDestinos.Enabled = canEditItem && hasItem;
+        _btnCostos.Enabled = canEditItem && hasItem;
+        _btnPendientesItem.Enabled = hasItem;
     }
 
     public override async Task ActivateAsync()
@@ -324,6 +335,7 @@ public sealed class ConsultaSapTab : TabControlBase
 
         _grid.DataSource = _currentRows;
         SyncSelectionCheckboxes();
+        UpdateSelectionButtonStates();
         int criticos = _currentRows.Count(x => x.EsCritico);
         _lblInfo.Text = $"{_currentRows.Count:N0} ítems mostrados | {criticos:N0} bajo stock mínimo | {_markedKeys.Count} marcados";
         SetStatus($"Consulta SAP #{idConsulta}: {_currentRows.Count:N0} registros.");
@@ -351,15 +363,27 @@ public sealed class ConsultaSapTab : TabControlBase
 
     private async Task ImportSapFileAsync()
     {
+        string? initialDir = await ResolveSafeInitialDirectoryAsync(_settings.UltimaCarpetaSap);
         using OpenFileDialog ofd = new()
         {
             Title = "Importar Planilla de Stock SAP (P020)",
-            Filter = "Planillas SAP (*.xls;*.xlsx;*.csv)|*.xls;*.xlsx;*.csv|Todos (*.*)|*.*",
-            InitialDirectory = Directory.Exists(_settings.UltimaCarpetaSap) ? _settings.UltimaCarpetaSap : Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments)
+            Filter = "Planillas SAP (*.xls;*.xlsx;*.csv)|*.xls;*.xlsx;*.csv|Todos (*.*)|*.*"
         };
+        if (!string.IsNullOrWhiteSpace(initialDir))
+        {
+            ofd.InitialDirectory = initialDir;
+        }
+
         if (ofd.ShowDialog(this) != DialogResult.OK) return;
 
-        int newId = await _app.ImportSapFileAsync(ofd.FileName);
+        string? dir = Path.GetDirectoryName(ofd.FileName);
+        if (!string.IsNullOrWhiteSpace(dir))
+        {
+            _settings.UltimaCarpetaSap = dir;
+            await Task.Run(() => _settingsStore.Save(_settings));
+        }
+
+        int newId = await Task.Run(() => _app.ImportSapFileAsync(ofd.FileName));
         MessageBox.Show(this, $"Consulta SAP #{newId} importada correctamente en SQLite WAL v3.", "Importación SAP P020", MessageBoxButtons.OK, MessageBoxIcon.Information);
         await ActivateAsync();
     }
@@ -438,13 +462,20 @@ public sealed class ConsultaSapTab : TabControlBase
             return;
         }
 
-        string name = Microsoft.VisualBasic.Interaction.InputBox("Ingrese nombre del grupo (nuevo o existente):", "Agrupar Repuestos");
+        IReadOnlyList<GrupoItem> grupos = await _app.GetGruposAsync();
+        bool canCreateGroup = _session.HasPermission(PermisoSistema.AdministrarCatalogos);
+        string? name = PromptGroupSelection(grupos, canCreateGroup);
         if (string.IsNullOrWhiteSpace(name)) return;
 
-        IReadOnlyList<GrupoItem> grupos = await _app.GetGruposAsync();
         GrupoItem? target = grupos.FirstOrDefault(g => g.Nombre.Equals(name.Trim(), StringComparison.OrdinalIgnoreCase));
         if (target is null)
         {
+            if (!canCreateGroup)
+            {
+                MessageBox.Show(this, "Su perfil puede asignar a grupos existentes, pero crear nuevos grupos requiere permiso AdministrarCatalogos.", "Acceso Restringido", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                return;
+            }
+
             target = await _app.SaveGrupoAsync(new GrupoItem { Nombre = name.Trim() });
         }
 
@@ -453,8 +484,62 @@ public sealed class ConsultaSapTab : TabControlBase
         await ActivateAsync();
     }
 
+    private string? PromptGroupSelection(IReadOnlyList<GrupoItem> grupos, bool canCreateNew)
+    {
+        using Form dlg = new()
+        {
+            Text = "Agrupar Repuestos",
+            AutoScaleMode = AutoScaleMode.Dpi,
+            FormBorderStyle = FormBorderStyle.FixedDialog,
+            MaximizeBox = false,
+            MinimizeBox = false,
+            StartPosition = FormStartPosition.CenterParent,
+            Size = new Size(420, 175),
+            BackColor = AppTheme.CanvasLight,
+            Icon = AppTheme.LoadAppIcon()
+        };
+
+        Label lbl = new()
+        {
+            Text = canCreateNew ? "Seleccione un grupo o escriba un nombre nuevo:" : "Seleccione el grupo existente:",
+            Font = AppTheme.FontSmallBold,
+            Location = new Point(16, 16),
+            Size = new Size(372, 22)
+        };
+        ComboBox cb = new()
+        {
+            Location = new Point(16, 44),
+            Width = 372,
+            Font = AppTheme.FontBody,
+            DropDownStyle = canCreateNew ? ComboBoxStyle.DropDown : ComboBoxStyle.DropDownList
+        };
+        foreach (GrupoItem g in grupos)
+        {
+            cb.Items.Add(g.Nombre);
+        }
+
+        if (cb.Items.Count > 0 && !canCreateNew) cb.SelectedIndex = 0;
+
+        using ToolTip tip = new();
+        Button btnOk = AppTheme.CreateButton("Aceptar", IconKind.Check, ButtonVariant.Success, (_, _) => { dlg.DialogResult = DialogResult.OK; dlg.Close(); }, "Confirmar agrupación", tip);
+        Button btnCancel = AppTheme.CreateButton("Cancelar", IconKind.Close, ButtonVariant.Secondary, (_, _) => { dlg.DialogResult = DialogResult.Cancel; dlg.Close(); }, "Cancelar", tip);
+        FlowLayoutPanel bar = new() { Location = new Point(16, 84), Size = new Size(372, 42), FlowDirection = FlowDirection.RightToLeft, WrapContents = false };
+        bar.Controls.AddRange([btnOk, btnCancel]);
+
+        dlg.Controls.AddRange([lbl, cb, bar]);
+        dlg.AcceptButton = btnOk;
+        dlg.CancelButton = btnCancel;
+        return dlg.ShowDialog(this) == DialogResult.OK ? cb.Text.Trim() : null;
+    }
+
     private void CreateItem()
     {
+        if (!_session.HasPermission(PermisoSistema.EditarMaestroItems))
+        {
+            MessageBox.Show(this, "Su perfil no permite crear repuestos en el catálogo maestro.", "Acceso Restringido", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+            return;
+        }
+
         using ItemEditorDialog dlg = new(_app);
         if (dlg.ShowDialog(this) == DialogResult.OK)
         {
@@ -464,6 +549,12 @@ public sealed class ConsultaSapTab : TabControlBase
 
     private void EditSelectedItem()
     {
+        if (!_session.HasPermission(PermisoSistema.EditarMaestroItems))
+        {
+            MessageBox.Show(this, "Su perfil no permite modificar repuestos del catálogo maestro.", "Acceso Restringido", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+            return;
+        }
+
         if (_grid.CurrentRow?.DataBoundItem is not ItemConsultaStock sel || sel.IdItem <= 0) return;
         RepuestoItem model = new()
         {
@@ -484,15 +575,27 @@ public sealed class ConsultaSapTab : TabControlBase
 
     private void OpenDestinos()
     {
+        if (!_session.HasPermission(PermisoSistema.EditarMaestroItems))
+        {
+            MessageBox.Show(this, "Su perfil no permite editar destinos del maestro de repuestos.", "Acceso Restringido", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+            return;
+        }
+
         if (_grid.CurrentRow?.DataBoundItem is not ItemConsultaStock sel || sel.IdItem <= 0) return;
-        using ItemDestinosDialog dlg = new(_app, sel.IdItem, sel.CodSap, sel.Descripcion);
+        using ItemDestinosDialog dlg = new(_app, sel.IdItem, sel.CodSap, sel.Descripcion, _session);
         dlg.ShowDialog(this);
     }
 
     private void OpenCostos()
     {
+        if (!_session.HasPermission(PermisoSistema.EditarMaestroItems))
+        {
+            MessageBox.Show(this, "Su perfil no permite editar precios del maestro de repuestos.", "Acceso Restringido", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+            return;
+        }
+
         if (_grid.CurrentRow?.DataBoundItem is not ItemConsultaStock sel || sel.IdItem <= 0) return;
-        using ItemCostosDialog dlg = new(_app, sel.IdItem, sel.CodSap, sel.Descripcion, MonedaCodigo.EURO);
+        using ItemCostosDialog dlg = new(_app, sel.IdItem, sel.CodSap, sel.Descripcion, MonedaCodigo.EURO, _session);
         dlg.ShowDialog(this);
     }
 
@@ -505,25 +608,33 @@ public sealed class ConsultaSapTab : TabControlBase
 
     private async Task ExportPendientesAsync(bool asPdf)
     {
-        int idConsulta = _cbConsultas.SelectedValue is int idc ? idc : 1;
+        if (_cbConsultas.SelectedValue is not int idConsulta || idConsulta <= 0)
+        {
+            MessageBox.Show(this, "No hay una consulta SAP P020 seleccionada para generar el informe de pendientes.", "Exportar Pendientes", MessageBoxButtons.OK, MessageBoxIcon.Information);
+            return;
+        }
+
         int? idGrupo = _cbGrupos.SelectedValue is int idg && idg > 0 ? idg : null;
         string grupoNom = _cbGrupos.Text;
 
-        using SaveFileDialog sfd = new()
-        {
-            Title = asPdf ? "Exportar Informe de Pendientes (PDF)" : "Exportar Informe de Pendientes (Excel)",
-            Filter = asPdf ? "PDF (*.pdf)|*.pdf" : "Excel (*.xlsx)|*.xlsx",
-            FileName = $"Pendientes_C{idConsulta}_{DateTime.Now:yyyyMMdd}.{(asPdf ? "pdf" : "xlsx")}"
-        };
-        if (sfd.ShowDialog(this) != DialogResult.OK) return;
-
-        string path = await _app.ExportPendientesAsync(idConsulta, idGrupo, grupoNom, sfd.FileName, asPdf);
-        MessageBox.Show(this, $"Informe generado en:\n{path}", "Exportación Exitosa", MessageBoxButtons.OK, MessageBoxIcon.Information);
+        await RunExportDialogAsync(
+            asPdf ? "PDF (*.pdf)|*.pdf" : "Excel (*.xlsx)|*.xlsx",
+            asPdf ? "pdf" : "xlsx",
+            $"Pendientes_C{idConsulta}_{DateTime.Now:yyyyMMdd}",
+            _settings,
+            _settingsStore,
+            filePath => Task.Run(() => _app.ExportPendientesAsync(idConsulta, idGrupo, grupoNom, filePath, asPdf)));
     }
 
     private void OpenSapDialog()
     {
-        using SapConexionDialog dlg = new(_settingsStore, _settings, _sapConnector);
+        if (!CanOpenSapDialog())
+        {
+            MessageBox.Show(this, "Su perfil no tiene acceso a la configuración SAP PRD.", "Acceso Restringido", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+            return;
+        }
+
+        using SapConexionDialog dlg = new(_settingsStore, _settings, _sapConnector, _session.HasPermission(PermisoSistema.ConfigurarSistema));
         dlg.ShowDialog(this);
     }
 
@@ -543,11 +654,6 @@ public sealed class ConsultaSapTab : TabControlBase
 
     protected override void Dispose(bool disposing)
     {
-        if (disposing)
-        {
-            _searchDebounce.Dispose();
-        }
-
         base.Dispose(disposing);
     }
 }

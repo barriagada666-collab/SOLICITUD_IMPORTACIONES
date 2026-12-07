@@ -9,6 +9,7 @@ using SolicitudImportaciones.Application.Interfaces;
 using SolicitudImportaciones.Domain.Entities;
 using SolicitudImportaciones.Domain.Enums;
 using SolicitudImportaciones.Domain.Services;
+using SolicitudImportaciones.Infrastructure.Diagnostics;
 
 namespace SolicitudImportaciones.Infrastructure.Migration;
 
@@ -45,6 +46,7 @@ public sealed class MdbMigrationService(IImportacionesRepository repository) : I
             throw new FileNotFoundException("No se encontró el archivo Microsoft Access especificado.", mdbPath);
         }
 
+        Stopwatch sw = Stopwatch.StartNew();
         List<string> warnings = [];
         (Dictionary<string, List<Dictionary<string, object?>>> data, string providerUsed) =
             await ExtractTablesAsync(mdbPath, warnings, ct).ConfigureAwait(false);
@@ -72,7 +74,7 @@ public sealed class MdbMigrationService(IImportacionesRepository repository) : I
                 }
 
                 string sap = GetStr(r, "n_pedido_sap");
-                if (sap is "0:00:00" or "00:00:00")
+                if (!string.IsNullOrEmpty(sap) && string.IsNullOrEmpty(DomainNormalizer.CleanLegacySapOrder(sap)))
                 {
                     report.PedidosConSapHoraCero++;
                 }
@@ -126,7 +128,7 @@ public sealed class MdbMigrationService(IImportacionesRepository repository) : I
 
         if (report.DetallePedidosHuerfanos > 0)
         {
-            report.Hallazgos.Add($"Se detectaron {report.DetallePedidosHuerfanos} líneas en DETALLE_PEDIDO sin cabecera en PEDIDOS (se omiten limpiamente o se preservan con trazabilidad).");
+            report.Hallazgos.Add($"Se detectaron {report.DetallePedidosHuerfanos} líneas en DETALLE_PEDIDO sin cabecera en PEDIDOS (se omiten limpiamente preservando integridad FK).");
         }
 
         if (report.ItemsSinCodSap > 0)
@@ -146,7 +148,7 @@ public sealed class MdbMigrationService(IImportacionesRepository repository) : I
 
         if (report.PedidosConSapHoraCero > 0)
         {
-            report.Hallazgos.Add($"Se detectaron {report.PedidosConSapHoraCero} pedidos con n_pedido_sap='0:00:00' (se limpian a vacío).");
+            report.Hallazgos.Add($"Se detectaron {report.PedidosConSapHoraCero} pedidos con n_pedido_sap nulo/hora cero (se limpian a vacío).");
         }
 
         foreach (string w in warnings)
@@ -154,6 +156,8 @@ public sealed class MdbMigrationService(IImportacionesRepository repository) : I
             report.Hallazgos.Add(w);
         }
 
+        sw.Stop();
+        AppLogger.Metric("MdbMigration", "AuditMdb", sw.ElapsedMilliseconds, $"archivo={Path.GetFileName(mdbPath)}");
         return report;
     }
 
@@ -164,11 +168,13 @@ public sealed class MdbMigrationService(IImportacionesRepository repository) : I
             throw new FileNotFoundException("No se encontró el archivo Microsoft Access especificado.", mdbPath);
         }
 
+        Stopwatch sw = Stopwatch.StartNew();
         List<string> warnings = [];
         (Dictionary<string, List<Dictionary<string, object?>>> data, _) =
             await ExtractTablesAsync(mdbPath, warnings, ct).ConfigureAwait(false);
 
         int anomalias = 0;
+        string mdbFileName = Path.GetFileName(mdbPath);
 
         // 1. ITEM
         Dictionary<int, RepuestoItem> itemsById = [];
@@ -310,7 +316,7 @@ public sealed class MdbMigrationService(IImportacionesRepository repository) : I
                     FechaConsulta = fecha,
                     HoraConsulta = hora,
                     Estado = string.IsNullOrWhiteSpace(GetStr(r, "estado_consulta")) ? "activa" : GetStr(r, "estado_consulta"),
-                    ArchivoOrigen = "BDPañol.mdb"
+                    ArchivoOrigen = mdbFileName
                 });
             }
         }
@@ -381,7 +387,7 @@ public sealed class MdbMigrationService(IImportacionesRepository repository) : I
             }
         }
 
-        // 7. PEDIDOS & DETALLE_PEDIDO
+        // 7. PEDIDOS & DETALLE_PEDIDO & PEDIDO_PROFORMA
         Dictionary<string, PedidoImportacion> pedidosById = new(StringComparer.OrdinalIgnoreCase);
         if (data.TryGetValue("PEDIDOS", out List<Dictionary<string, object?>>? rawPed))
         {
@@ -435,7 +441,7 @@ public sealed class MdbMigrationService(IImportacionesRepository repository) : I
                     TotalPesos = totPesos,
                     IdConsulta = Math.Max(1, GetInt(r, "id_consulta")),
                     NumeroPedidoSap = cleanSap,
-                    CreadoPor = "BDPañol.mdb"
+                    CreadoPor = mdbFileName
                 };
             }
         }
@@ -448,13 +454,12 @@ public sealed class MdbMigrationService(IImportacionesRepository repository) : I
             {
                 string idp = GetStr(r, "id_pedido", "Id_Pedido");
                 int idi = GetInt(r, "ID_ITEM", "id_item");
-                if (!pedidosById.TryGetValue(idp, out PedidoImportacion? pedido))
+                if (!pedidosById.TryGetValue(idp, out PedidoImportacion? pedido) || idi <= 0 || !itemsById.TryGetValue(idi, out RepuestoItem? itemInfo))
                 {
                     orphanDet++;
                     continue;
                 }
 
-                if (idi <= 0) continue;
                 if (!seenKeys.TryGetValue(idp, out HashSet<(int IdItem, int Pos)>? keySet))
                 {
                     keySet = [];
@@ -464,11 +469,13 @@ public sealed class MdbMigrationService(IImportacionesRepository repository) : I
                 int pos = GetInt(r, "POSICION", "posicion");
                 if (pos <= 0 || !keySet.Add((idi, pos)))
                 {
-                    pos = pedido.Detalles.Count + 1;
-                    keySet.Add((idi, pos));
+                    pos = Math.Max(1, pedido.Detalles.Count + 1);
+                    while (!keySet.Add((idi, pos)))
+                    {
+                        pos++;
+                    }
                 }
 
-                itemsById.TryGetValue(idi, out RepuestoItem? itemInfo);
                 MonedaCodigo moneda = DomainNormalizer.ParseMoneda(GetStr(r, "MONEDA", "moneda"));
                 string rawFechaRec = GetStr(r, "FECHA_RECEPCION", "fecha_recepcion");
                 DateOnly? fechaRec = string.IsNullOrWhiteSpace(rawFechaRec) ? null : DomainNormalizer.ParseLegacyDate(rawFechaRec);
@@ -478,9 +485,9 @@ public sealed class MdbMigrationService(IImportacionesRepository repository) : I
                     IdPedido = idp,
                     IdItem = idi,
                     Posicion = pos,
-                    CodSap = itemInfo?.CodSap ?? string.Empty,
-                    CodProveedor = itemInfo?.CodProveedor ?? string.Empty,
-                    Descripcion = itemInfo?.Descripcion ?? string.Empty,
+                    CodSap = itemInfo.CodSap,
+                    CodProveedor = itemInfo.CodProveedor,
+                    Descripcion = itemInfo.Descripcion,
                     Destino = GetStr(r, "DESTINO_ITEM", "destino_item"),
                     Proforma = GetStr(r, "PROFORMA", "proforma"),
                     PathProforma = GetStr(r, "PATH_PROFORMA", "path_proforma"),
@@ -498,10 +505,25 @@ public sealed class MdbMigrationService(IImportacionesRepository repository) : I
             }
         }
 
+        if (data.TryGetValue("PEDIDO_PROFORMA", out List<Dictionary<string, object?>>? rawProf))
+        {
+            foreach (Dictionary<string, object?> r in rawProf)
+            {
+                string idp = GetStr(r, "id_pedido", "Id_Pedido");
+                if (!pedidosById.TryGetValue(idp, out PedidoImportacion? pedido)) continue;
+                string prof = GetStr(r, "proforma", "PROFORMA", "n_proforma");
+                string path = GetStr(r, "path_proforma", "PATH_PROFORMA", "ruta", "archivo");
+                if (!string.IsNullOrWhiteSpace(prof) || !string.IsNullOrWhiteSpace(path))
+                {
+                    pedido.ProformasAdicionales.Add((prof, path));
+                }
+            }
+        }
+
         if (orphanDet > 0)
         {
             anomalias += orphanDet;
-            warnings.Add($"Se omitieron {orphanDet} líneas huérfanas en DETALLE_PEDIDO sin pedido padre válido.");
+            warnings.Add($"Se omitieron {orphanDet} líneas huérfanas en DETALLE_PEDIDO sin pedido o repuesto padre válido.");
         }
 
         // 8. ITEM_RECIBIDOS
@@ -520,12 +542,14 @@ public sealed class MdbMigrationService(IImportacionesRepository repository) : I
                     IdItem = idi,
                     NumeroIngreso = ning,
                     FechaIngreso = DomainNormalizer.ParseLegacyDate(GetObj(r, "FECHA_INGRESO", "fecha_ingreso")),
-                    Cantidad = DomainNormalizer.ParseFlexibleDecimal(GetObj(r, "CANTIDAD", "cantidad"))
+                    Cantidad = DomainNormalizer.ParseFlexibleDecimal(GetObj(r, "CANTIDAD", "cantidad")),
+                    Observacion = GetStr(r, "OBSERVACION", "observacion", "obs"),
+                    Usuario = GetStr(r, "USUARIO", "usuario")
                 });
             }
         }
 
-        return await _repository.ApplyMdbBatchAsync(
+        MdbMigrationSummary summary = await _repository.ApplyMdbBatchAsync(
             [.. itemsById.Values],
             grupos,
             gruposItem,
@@ -542,6 +566,10 @@ public sealed class MdbMigrationService(IImportacionesRepository repository) : I
             mdbPath,
             usuario,
             ct).ConfigureAwait(false);
+
+        sw.Stop();
+        AppLogger.Metric("MdbMigration", "ImportFromMdb", sw.ElapsedMilliseconds, $"archivo={mdbFileName}, pedidos={summary.PedidosImportados}");
+        return summary;
     }
 
     private static async Task<(Dictionary<string, List<Dictionary<string, object?>>> Data, string Provider)> ExtractTablesAsync(
@@ -581,7 +609,14 @@ public sealed class MdbMigrationService(IImportacionesRepository repository) : I
 
         foreach (string prov in providers)
         {
-            OleDbConnection candidate = new($"Provider={prov};Data Source={mdbPath};Mode=Read;");
+            OleDbConnectionStringBuilder csb = new()
+            {
+                Provider = prov,
+                DataSource = mdbPath
+            };
+            csb["Mode"] = "Read";
+
+            OleDbConnection candidate = new(csb.ConnectionString);
             try
             {
                 await candidate.OpenAsync(ct).ConfigureAwait(false);
@@ -663,7 +698,11 @@ public sealed class MdbMigrationService(IImportacionesRepository repository) : I
             foreach ($p in $providers) {
                 $cand = $null
                 try {
-                    $cand = New-Object System.Data.OleDb.OleDbConnection("Provider=$p;Data Source=$mdbPath;Mode=Read;")
+                    $b = New-Object System.Data.OleDb.OleDbConnectionStringBuilder
+                    $b.Provider = $p
+                    $b.DataSource = $mdbPath
+                    $b['Mode'] = 'Read'
+                    $cand = New-Object System.Data.OleDb.OleDbConnection($b.ConnectionString)
                     $cand.Open()
                     $conn = $cand; $used = $p; break
                 } catch {
@@ -681,25 +720,32 @@ public sealed class MdbMigrationService(IImportacionesRepository repository) : I
                 foreach ($t in $tables) {
                     if (-not $existing.Contains($t)) { continue }
                     $cmd = $conn.CreateCommand()
-                    $cmd.CommandText = "SELECT * FROM [$t]"
-                    $rdr = $cmd.ExecuteReader()
-                    $rows = New-Object System.Collections.Generic.List[object]
-                    while ($rdr.Read()) {
-                        $obj = [ordered]@{}
-                        for ($i = 0; $i -lt $rdr.FieldCount; $i++) {
-                            $val = $rdr.GetValue($i)
-                            if ($val -is [DBNull]) { $obj[$rdr.GetName($i)] = $null }
-                            elseif ($val -is [DateTime]) { $obj[$rdr.GetName($i)] = $val.ToString('yyyy-MM-dd HH:mm:ss', [System.Globalization.CultureInfo]::InvariantCulture) }
-                            else { $obj[$rdr.GetName($i)] = $val }
+                    try {
+                        $cmd.CommandText = "SELECT * FROM [$t]"
+                        $rdr = $cmd.ExecuteReader()
+                        try {
+                            $rows = New-Object System.Collections.Generic.List[object]
+                            while ($rdr.Read()) {
+                                $obj = [ordered]@{}
+                                for ($i = 0; $i -lt $rdr.FieldCount; $i++) {
+                                    $val = $rdr.GetValue($i)
+                                    if ($val -is [DBNull]) { $obj[$rdr.GetName($i)] = $null }
+                                    elseif ($val -is [DateTime]) { $obj[$rdr.GetName($i)] = $val.ToString('yyyy-MM-dd HH:mm:ss', [System.Globalization.CultureInfo]::InvariantCulture) }
+                                    else { $obj[$rdr.GetName($i)] = $val }
+                                }
+                                $rows.Add($obj)
+                            }
+                            $data[$t] = $rows
+                        } finally {
+                            $rdr.Dispose()
                         }
-                        $rows.Add($obj)
+                    } finally {
+                        $cmd.Dispose()
                     }
-                    $rdr.Close()
-                    $data[$t] = $rows
                 }
                 @{ Provider = $used; Data = $data } | ConvertTo-Json -Depth 6 -Compress | Set-Content -Path $outJson -Encoding UTF8
             } finally {
-                $conn.Close()
+                $conn.Dispose()
             }
             """;
 
@@ -719,9 +765,32 @@ public sealed class MdbMigrationService(IImportacionesRepository repository) : I
         try
         {
             using Process proc = Process.Start(psi) ?? throw new InvalidOperationException("No se pudo iniciar extractor SysWOW64.");
-            string err = await proc.StandardError.ReadToEndAsync(ct).ConfigureAwait(false);
-            await proc.WaitForExitAsync(ct).ConfigureAwait(false);
+            Task<string> stdOutTask = proc.StandardOutput.ReadToEndAsync(ct);
+            Task<string> stdErrTask = proc.StandardError.ReadToEndAsync(ct);
 
+            try
+            {
+                await Task.WhenAll(stdOutTask, stdErrTask).ConfigureAwait(false);
+                await proc.WaitForExitAsync(ct).ConfigureAwait(false);
+            }
+            catch (OperationCanceledException)
+            {
+                try
+                {
+                    if (!proc.HasExited)
+                    {
+                        proc.Kill(entireProcessTree: true);
+                    }
+                }
+                catch (Exception kex)
+                {
+                    AppLogger.Warn("MdbMigration", "KillProcess", $"No se pudo terminar extractor 32-bit tras cancelación: {kex.Message}");
+                }
+
+                throw;
+            }
+
+            string err = await stdErrTask.ConfigureAwait(false);
             if (proc.ExitCode != 0 || !File.Exists(tempJson))
             {
                 throw new InvalidOperationException($"Error en extracción Access x86: {err}");
@@ -772,7 +841,14 @@ public sealed class MdbMigrationService(IImportacionesRepository repository) : I
         {
             if (File.Exists(tempJson))
             {
-                try { File.Delete(tempJson); } catch { }
+                try
+                {
+                    File.Delete(tempJson);
+                }
+                catch (Exception dex)
+                {
+                    AppLogger.Warn("MdbMigration", "TempCleanup", $"No se pudo eliminar archivo temporal '{tempJson}': {dex.Message}");
+                }
             }
         }
     }
@@ -801,9 +877,13 @@ public sealed class MdbMigrationService(IImportacionesRepository repository) : I
         object? o = GetObj(row, keys);
         if (o is null) return 0;
         if (o is int i) return i;
-        if (o is long l) return (int)l;
-        return decimal.TryParse(o.ToString(), NumberStyles.Any, CultureInfo.InvariantCulture, out decimal d)
-            ? (int)Math.Round(d)
-            : 0;
+        if (o is long l) return (int)Math.Clamp(l, int.MinValue, int.MaxValue);
+        if (decimal.TryParse(o.ToString(), NumberStyles.Any, CultureInfo.InvariantCulture, out decimal d))
+        {
+            decimal rounded = Math.Round(d, MidpointRounding.AwayFromZero);
+            return (int)Math.Clamp(rounded, int.MinValue, int.MaxValue);
+        }
+
+        return 0;
     }
 }

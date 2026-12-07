@@ -20,11 +20,12 @@ public sealed class ItemPendientesDialog : Form
         _idItem = idItem;
 
         Text = $"Pedidos Pendientes — {codSap}";
+        AutoScaleMode = AutoScaleMode.Dpi;
         FormBorderStyle = FormBorderStyle.FixedDialog;
         MaximizeBox = false;
         MinimizeBox = false;
         StartPosition = FormStartPosition.CenterParent;
-        Size = new Size(760, 420);
+        Size = new Size(760, 425);
         BackColor = AppTheme.CanvasLight;
         Icon = AppTheme.LoadAppIcon();
 
@@ -50,20 +51,23 @@ public sealed class ItemPendientesDialog : Form
         btnClose.Location = new Point(628, 332);
 
         Controls.AddRange([lblHead, _grid, btnClose]);
-        Load += (_, _) => _ = LoadRowsAsync();
+        Load += (_, _) => _ = AppTheme.RunDialogSafeAsync(this, nameof(ItemPendientesDialog), LoadRowsAsync);
 
         ContextMenuHelper.AttachGridMenu(
             _grid,
             this,
             () => $"Pedidos Pendientes — {codSap}",
             () => $"{codSap} — {descripcion}",
-            onRefresh: () => _ = LoadRowsAsync());
+            onRefresh: () => _ = AppTheme.RunDialogSafeAsync(this, nameof(ItemPendientesDialog), LoadRowsAsync));
     }
 
     private async Task LoadRowsAsync()
     {
         IReadOnlyList<ItemPendienteDetalle> rows = await _app.GetPedidosPendientesPorItemAsync(_idItem);
-        _grid.DataSource = rows.ToList();
+        if (!IsDisposed)
+        {
+            _grid.DataSource = rows.ToList();
+        }
     }
 
     protected override void Dispose(bool disposing)

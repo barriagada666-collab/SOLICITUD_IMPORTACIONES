@@ -30,6 +30,12 @@ public sealed class ImportacionesAppService(
     public Task BackupDatabaseAsync(string destinationPath, CancellationToken ct = default)
     {
         _session.DemandPermission(PermisoSistema.ConfigurarSistema);
+        DatabaseProbeResult probe = SettingsDiagnosticsService.ValidateSqliteTargetPath(destinationPath);
+        if (!probe.Ok)
+        {
+            throw new ArgumentException(string.Join(" ", probe.Errors));
+        }
+
         return _repo.BackupDatabaseAsync(destinationPath, ct);
     }
 
@@ -281,8 +287,17 @@ public sealed class ImportacionesAppService(
             throw new ArgumentException("Debe agregar al menos un repuesto al detalle del pedido.");
         }
 
+        if (pedido.TasaDkkLibraUsd < 0m || pedido.TasaUsdEuro < 0m || pedido.TasaClp < 0m)
+        {
+            throw new ArgumentException("Las tasas de conversión no pueden ser negativas.");
+        }
+
         ImportacionCalculator.AplicarCalculo(pedido);
-        pedido.CreadoPor = _session.CurrentUsername;
+        if (esNuevo)
+        {
+            pedido.CreadoPor = _session.CurrentUsername;
+        }
+
         return _repo.SavePedidoAsync(pedido, esNuevo, _session.CurrentUsername, ct);
     }
 
@@ -299,10 +314,10 @@ public sealed class ImportacionesAppService(
             ?? throw new InvalidOperationException($"No existe la solicitud '{sourceIdPedido}'.");
 
         PlantaCodigo planta = targetPlanta ?? orig.Planta;
-        string nextId = await _repo.GetNextPedidoIdAsync(planta, ct).ConfigureAwait(false);
+        // Se delega asignación atómica de IdPedido a la transacción de SavePedidoAsync
         PedidoImportacion clone = new()
         {
-            IdPedido = nextId,
+            IdPedido = string.Empty,
             Planta = planta,
             FechaPedido = DateOnly.FromDateTime(DateTime.Today),
             EstadoPedido = EstadoPedido.Activo,
@@ -326,7 +341,7 @@ public sealed class ImportacionesAppService(
             [
                 .. orig.Detalles.Select((d, idx) => new DetallePedido
                 {
-                    IdPedido = nextId,
+                    IdPedido = string.Empty,
                     IdItem = d.IdItem,
                     Posicion = idx + 1,
                     CodSap = d.CodSap,
@@ -475,7 +490,9 @@ public sealed class ImportacionesAppService(
     {
         _session.DemandPermission(PermisoSistema.AdministrarSeguridad);
         IReadOnlyList<AuditEntry> rows = await _authRepo.GetAuditLogsAsync(desdeUtc, hastaUtc, filtro, 2000, ct).ConfigureAwait(false);
-        return _exporter.ExportAuditoriaExcel(filePath, rows);
+        string outPath = _exporter.ExportAuditoriaExcel(filePath, rows);
+        await _authRepo.AddAuditAsync(_session.CurrentUsername, "EXPORT_XLSX", "Auditoria", $"N={rows.Count}", outPath, ct).ConfigureAwait(false);
+        return outPath;
     }
 
     public async Task<string> ExportInformePedidosAsync(

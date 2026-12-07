@@ -11,6 +11,7 @@ namespace SolicitudImportaciones.Desktop.Forms;
 public sealed class ItemPickerDialog : Form
 {
     private readonly ImportacionesAppService _app;
+    private readonly bool _canCreateItem;
     private readonly ToolTip _tip = new();
     private readonly System.Windows.Forms.Timer _searchDebounce;
     private readonly ComboBox _cbCampo;
@@ -23,29 +24,31 @@ public sealed class ItemPickerDialog : Form
 
     public IReadOnlyList<RepuestoItem> SelectedItems { get; private set; } = [];
 
-    public ItemPickerDialog(ImportacionesAppService app)
+    public ItemPickerDialog(ImportacionesAppService app, AuthSessionService? session = null)
     {
         _app = app;
+        _canCreateItem = session is null || session.HasPermission(PermisoSistema.EditarMaestroItems);
         _searchDebounce = new System.Windows.Forms.Timer { Interval = 220 };
         _searchDebounce.Tick += (_, _) =>
         {
             _searchDebounce.Stop();
-            _ = SearchAsync();
+            RunSafePicker(SearchAsync);
         };
 
         Text = "Seleccionar Repuestos del Catálogo";
+        AutoScaleMode = AutoScaleMode.Dpi;
         FormBorderStyle = FormBorderStyle.FixedDialog;
         MaximizeBox = false;
         MinimizeBox = false;
         StartPosition = FormStartPosition.CenterParent;
-        Size = new Size(860, 520);
+        Size = new Size(880, 535);
         BackColor = AppTheme.CanvasLight;
         Icon = AppTheme.LoadAppIcon();
 
         _cbCampo = AppTheme.CreateComboBox(140);
         _cbCampo.Location = new Point(16, 16);
         _cbCampo.DataSource = Enum.GetValues<CampoBusquedaItem>();
-        _cbCampo.SelectedIndexChanged += (_, _) => { _searchDebounce.Stop(); _ = SearchAsync(); };
+        _cbCampo.SelectedIndexChanged += (_, _) => { _searchDebounce.Stop(); RunSafePicker(SearchAsync); };
 
         _txtBuscar = AppTheme.CreateTextBox(360, "Buscar por código SAP, proveedor o descripción...");
         _txtBuscar.Location = new Point(166, 16);
@@ -60,17 +63,18 @@ public sealed class ItemPickerDialog : Form
             {
                 e.SuppressKeyPress = true;
                 _searchDebounce.Stop();
-                _ = SearchAsync();
+                RunSafePicker(SearchAsync);
             }
         };
 
-        _btnBuscar = AppTheme.CreateButton("Buscar", IconKind.Search, ButtonVariant.Primary, (_, _) => { _searchDebounce.Stop(); _ = SearchAsync(); }, "Buscar en catálogo ITEM", _tip, height: 30);
+        _btnBuscar = AppTheme.CreateButton("Buscar", IconKind.Search, ButtonVariant.Primary, (_, _) => { _searchDebounce.Stop(); RunSafePicker(SearchAsync, _btnBuscar); }, "Buscar en catálogo ITEM", _tip, height: 30);
         _btnBuscar.Location = new Point(536, 14);
 
         _btnNuevo = AppTheme.CreateButton("Nuevo Ítem", IconKind.Plus, ButtonVariant.Success, (_, _) => CreateNewItem(), "Crear un nuevo repuesto en maestro", _tip, height: 30);
-        _btnNuevo.Location = new Point(648, 14);
+        _btnNuevo.Location = new Point(656, 14);
+        _btnNuevo.Enabled = _canCreateItem;
 
-        _grid = new DoubleBufferedDataGridView { Location = new Point(16, 56), Size = new Size(812, 362) };
+        _grid = new DoubleBufferedDataGridView { Location = new Point(16, 56), Size = new Size(832, 370) };
         AppTheme.StyleGrid(_grid);
         _grid.MultiSelect = true;
         _grid.Columns.Add(new DataGridViewTextBoxColumn { DataPropertyName = "IdItem", HeaderText = "ID", Width = 65 });
@@ -81,8 +85,8 @@ public sealed class ItemPickerDialog : Form
 
         FlowLayoutPanel bar = new()
         {
-            Location = new Point(16, 428),
-            Size = new Size(812, 42),
+            Location = new Point(16, 438),
+            Size = new Size(832, 44),
             FlowDirection = FlowDirection.RightToLeft,
             WrapContents = false
         };
@@ -91,19 +95,24 @@ public sealed class ItemPickerDialog : Form
         bar.Controls.AddRange([_btnCerrar, _btnAgregar]);
 
         Controls.AddRange([_cbCampo, _txtBuscar, _btnBuscar, _btnNuevo, _grid, bar]);
-        Load += (_, _) => _ = SearchAsync();
+        Load += (_, _) => RunSafePicker(SearchAsync);
 
         ContextMenuHelper.AttachGridMenu(
             _grid,
             this,
             () => "Selector de Repuestos del Catálogo",
             () => $"Filtro: {_cbCampo.SelectedItem} '{_txtBuscar.Text.Trim()}'",
-            onRefresh: () => _ = SearchAsync(),
+            onRefresh: () => RunSafePicker(SearchAsync),
             crudAndExtraActions:
             [
                 new ContextMenuEntry("Agregar Seleccionado(s)", IconKind.Check, ConfirmSelection, () => _grid.SelectedRows.Count > 0 || _grid.CurrentRow is not null),
-                new ContextMenuEntry("Crear Nuevo Repuesto...", IconKind.Plus, CreateNewItem)
+                new ContextMenuEntry("Crear Nuevo Repuesto...", IconKind.Plus, CreateNewItem, () => _canCreateItem)
             ]);
+    }
+
+    private void RunSafePicker(Func<Task> action, params Control?[] lockedControls)
+    {
+        _ = AppTheme.RunDialogSafeAsync(this, nameof(ItemPickerDialog), action, lockedControls);
     }
 
     private async Task SearchAsync()
@@ -118,6 +127,12 @@ public sealed class ItemPickerDialog : Form
 
     private void CreateNewItem()
     {
+        if (!_canCreateItem)
+        {
+            MessageBox.Show(this, "Su perfil no permite crear nuevos repuestos en el catálogo.", "Acceso Restringido", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+            return;
+        }
+
         using ItemEditorDialog dlg = new(_app);
         if (dlg.ShowDialog(this) == DialogResult.OK)
         {
