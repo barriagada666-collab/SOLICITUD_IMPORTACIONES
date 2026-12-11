@@ -2,6 +2,17 @@
 
 Todas las modificaciones relevantes de **Solicitud de Importaciones** se documentan en este archivo siguiendo [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) y [Versionado Semántico](https://semver.org/lang/es/).
 
+## [1.3.6] - 11-12-2026
+
+### Mejorado
+- La grilla de Solicitudes PE/TE permite abrir la edición completa de cualquier línea con doble clic o desde **Editar Línea Completa...** en el menú contextual.
+- Se pueden modificar posición, códigos SAP/proveedor, denominación, destino, proforma, cantidad, valor y moneda; cambiar la posición reordena las líneas y actualiza sus totales.
+- **Actualizar Lista** pide confirmar antes de descartar cambios pendientes.
+
+### Pruebas
+- Prueba de interfaz para edición desde el menú contextual, reordenamiento, persistencia SQLite y apertura del editor con doble clic.
+- Suite completa: 52/52 pruebas aprobadas en Debug y 52/52 en Release.
+
 ## [1.3.5] - 11-12-2026
 
 ### Reparado

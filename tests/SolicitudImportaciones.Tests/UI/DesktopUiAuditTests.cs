@@ -1,6 +1,7 @@
 using System.ComponentModel;
 using System.Drawing.Printing;
 using System.Reflection;
+using System.Windows.Forms;
 using SolicitudImportaciones.Application.Services;
 using SolicitudImportaciones.Desktop.Controls;
 using SolicitudImportaciones.Desktop.Forms;
@@ -561,6 +562,160 @@ public sealed class DesktopUiAuditTests
     }
 
     [Fact]
+    public async Task DetallePedidoSeEditaDesdeMenuContextualYGuardaTodosLosCampos()
+    {
+        using TestAppContext ctx = await TestAppContext.CreateAsync();
+        RepuestoItem firstItem = await ctx.App.SaveItemAsync(new RepuestoItem
+        {
+            CodSap = "10099001",
+            CodProveedor = "UI-EDIT-01",
+            Descripcion = "REPUESTO EDITABLE 1",
+            DiasStockUnidad = 1m,
+            DiasEntrega = 10m,
+            Prioridad = 1
+        });
+        RepuestoItem secondItem = await ctx.App.SaveItemAsync(new RepuestoItem
+        {
+            CodSap = "10099002",
+            CodProveedor = "UI-EDIT-02",
+            Descripcion = "REPUESTO EDITABLE 2",
+            DiasStockUnidad = 1m,
+            DiasEntrega = 10m,
+            Prioridad = 1
+        });
+        await ctx.App.SavePedidoAsync(new PedidoImportacion
+        {
+            IdPedido = "PE-EDIT-1",
+            Planta = PlantaCodigo.PE,
+            FechaPedido = DateOnly.FromDateTime(DateTime.Today),
+            AsuntoProveedor = "PROVEEDOR UI",
+            TasaClp = 1000m,
+            Detalles =
+            [
+                new DetallePedido { IdItem = firstItem.IdItem, Posicion = 1, CodSap = firstItem.CodSap, CodProveedor = firstItem.CodProveedor, Descripcion = firstItem.Descripcion, Cantidad = 2m, CostoUnitario = 15m, Moneda = MonedaCodigo.EURO },
+                new DetallePedido { IdItem = secondItem.IdItem, Posicion = 2, CodSap = secondItem.CodSap, CodProveedor = secondItem.CodProveedor, Descripcion = secondItem.Descripcion, Cantidad = 1m, CostoUnitario = 10m, Moneda = MonedaCodigo.EURO }
+            ]
+        }, esNuevo: true);
+
+        await TestAppContext.RunOnStaAsync(async () =>
+        {
+            using MainForm main = new(ctx.App, ctx.Session, ctx.SettingsStore, ctx.Settings, "wal", _ => Task.CompletedTask)
+            {
+                ShowInTaskbar = false,
+                Opacity = 0
+            };
+            main.Show();
+            System.Windows.Forms.Application.DoEvents();
+            Assert.True(await main.SelectModuleAsync(1));
+
+            PedidosTab tab = Assert.IsType<PedidosTab>(main.Modules[1]);
+            await tab.OpenExistingOrderAsync("PE-EDIT-1");
+            DataGridView grid = Assert.Single(CollectGrids(tab));
+            Assert.NotNull(grid.ContextMenuStrip);
+            grid.CurrentCell = grid.Rows[0].Cells[0];
+
+            ToolStripMenuItem editItem = Assert.Single(
+                grid.ContextMenuStrip.Items.OfType<ToolStripMenuItem>(),
+                item => item.Text == "Editar Línea Completa...");
+            grid.ContextMenuStrip.Show(grid, new Point(8, 8));
+            System.Windows.Forms.Application.DoEvents();
+            Assert.True(editItem.Enabled);
+
+            Exception? dialogError = null;
+            using System.Windows.Forms.Timer dialogAutomation = new() { Interval = 30 };
+            dialogAutomation.Tick += (_, _) =>
+            {
+                DetallePedidoDialog? dialog = System.Windows.Forms.Application.OpenForms
+                    .OfType<DetallePedidoDialog>()
+                    .FirstOrDefault();
+                if (dialog is null) return;
+
+                dialogAutomation.Stop();
+                try
+                {
+                    GetField<NumericUpDown>(dialog, "_nudPosicion").Value = 2;
+                    GetField<TextBox>(dialog, "_txtCodSap").Text = "10099009";
+                    GetField<TextBox>(dialog, "_txtCodProv").Text = "UI-EDIT-09";
+                    GetField<TextBox>(dialog, "_txtDescripcion").Text = "REPUESTO EDITADO EN PRUEBA";
+                    GetField<ComboBox>(dialog, "_cbDestino").Text = "DESTINO PRUEBA";
+                    GetField<TextBox>(dialog, "_txtProforma").Text = "PROFORMA-TEST-9";
+                    GetField<TextBox>(dialog, "_txtCantidad").Text = "3,5";
+                    GetField<TextBox>(dialog, "_txtValor").Text = "20,125";
+                    GetField<ComboBox>(dialog, "_cbMoneda").SelectedItem = MonedaCodigo.USD;
+                    Assert.Single(CollectTyped<Button>(dialog), button => button.Text.Trim() == "Aplicar Cambios").PerformClick();
+                }
+                catch (Exception ex)
+                {
+                    dialogError = ex;
+                    dialog.Close();
+                }
+            };
+            dialogAutomation.Start();
+            editItem.PerformClick();
+            Assert.Null(dialogError);
+
+            DetallePedido edited = Assert.IsType<DetallePedido>(grid.Rows[1].DataBoundItem);
+            Assert.Equal(2, edited.Posicion);
+            Assert.Equal("10099002", Assert.IsType<DetallePedido>(grid.Rows[0].DataBoundItem).CodSap);
+            Assert.Equal("10099009", edited.CodSap);
+            Assert.Equal("UI-EDIT-09", edited.CodProveedor);
+            Assert.Equal("REPUESTO EDITADO EN PRUEBA", edited.Descripcion);
+            Assert.Equal("DESTINO PRUEBA", edited.Destino);
+            Assert.Equal("PROFORMA-TEST-9", edited.Proforma);
+            Assert.Equal(3.5m, edited.Cantidad);
+            Assert.Equal(20.125m, edited.CostoUnitario);
+            Assert.Equal(MonedaCodigo.USD, edited.Moneda);
+
+            PedidoImportacion persisted = Assert.IsType<PedidoImportacion>(await ctx.App.GetPedidoCompletoAsync("PE-EDIT-1"));
+            persisted.Detalles = grid.Rows.Cast<DataGridViewRow>()
+                .Select(row => Assert.IsType<DetallePedido>(row.DataBoundItem))
+                .ToList();
+            await ctx.App.SavePedidoAsync(persisted, esNuevo: false);
+            PedidoImportacion saved = Assert.IsType<PedidoImportacion>(await ctx.App.GetPedidoCompletoAsync("PE-EDIT-1"));
+            DetallePedido savedLine = Assert.Single(saved.Detalles, line => line.CodSap == "10099009");
+            Assert.Equal(2, savedLine.Posicion);
+            Assert.Equal("UI-EDIT-09", savedLine.CodProveedor);
+            Assert.Equal("REPUESTO EDITADO EN PRUEBA", savedLine.Descripcion);
+            Assert.Equal("DESTINO PRUEBA", savedLine.Destino);
+            Assert.Equal("PROFORMA-TEST-9", savedLine.Proforma);
+            Assert.Equal(3.5m, savedLine.Cantidad);
+            Assert.Equal(20.125m, savedLine.CostoUnitario);
+            Assert.Equal(MonedaCodigo.USD, savedLine.Moneda);
+
+            bool doubleClickEditorOpened = false;
+            Exception? doubleClickError = null;
+            using System.Windows.Forms.Timer doubleClickAutomation = new() { Interval = 30 };
+            doubleClickAutomation.Tick += (_, _) =>
+            {
+                DetallePedidoDialog? dialog = System.Windows.Forms.Application.OpenForms
+                    .OfType<DetallePedidoDialog>()
+                    .FirstOrDefault();
+                if (dialog is null) return;
+
+                doubleClickAutomation.Stop();
+                doubleClickEditorOpened = true;
+                try
+                {
+                    Assert.Single(CollectTyped<Button>(dialog), button => button.Text.Trim() == "Cancelar").PerformClick();
+                }
+                catch (Exception ex)
+                {
+                    doubleClickError = ex;
+                    dialog.Close();
+                }
+            };
+            doubleClickAutomation.Start();
+            MethodInfo onCellDoubleClick = typeof(DataGridView).GetMethod("OnCellDoubleClick", BindingFlags.Instance | BindingFlags.NonPublic)
+                ?? throw new InvalidOperationException("No se encontró el evento de doble clic de DataGridView.");
+            onCellDoubleClick.Invoke(grid, [new DataGridViewCellEventArgs(0, 0)]);
+            Assert.True(doubleClickEditorOpened);
+            Assert.Null(doubleClickError);
+
+            main.Close();
+        });
+    }
+
+    [Fact]
     public async Task InformesYModeracionFiltroFechasPorDefectoYLimpiarEsPrimerDiaMesHastaHoy()
     {
         using TestAppContext ctx = await TestAppContext.CreateAsync();
@@ -622,6 +777,14 @@ public sealed class DesktopUiAuditTests
         }
 
         return list;
+    }
+
+    private static T GetField<T>(object instance, string name) where T : class
+    {
+        FieldInfo field = instance.GetType().GetField(name, BindingFlags.Instance | BindingFlags.NonPublic)
+            ?? throw new InvalidOperationException($"No se encontró el campo UI '{name}'.");
+        return field.GetValue(instance) as T
+            ?? throw new InvalidOperationException($"El campo UI '{name}' no es del tipo esperado.");
     }
 
     private static List<TextBox> CollectTextBoxes(Control parent)

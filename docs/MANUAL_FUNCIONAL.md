@@ -1,4 +1,4 @@
-# Manual Funcional de Usuario — Solicitud de Importaciones v1.3.1
+# Manual Funcional de Usuario — Solicitud de Importaciones v1.3.6
 
 ## 1. Inicio de Sesión y Menús Contextuales
 
@@ -26,6 +26,8 @@ Presenta en tiempo real los **5 indicadores clave**: **Maestro de Repuestos**, *
 ![Solicitudes PE / TE](screenshots/pedidos.png)
 
 - Permite crear **Nuevo** pedido (`PE-xxxxxx` o `TE-xxxxxx` según planta seleccionada, evitando el error lexicográfico histórico) o cambiar a **Modificar Exist.** para editar proformas, costos o cantidades.
+- **Editar una línea:** haga doble clic en cualquier celda de la línea o clic derecho y elija **Editar Línea Completa...**. El diálogo permite modificar N°/posición, códigos SAP y proveedor, denominación, destino, proforma, cantidad, valor y moneda. Cambiar la posición reordena las líneas; pulse **Guardar Solicitud** para persistir los cambios.
+- En la grilla también se pueden editar directamente Destino, Proforma, Cantidad y Valor. **Actualizar Lista** solicita confirmación si existen cambios pendientes.
 - **Panel derecho financiero:** Recalcula automáticamente **Sub-Total Detalle**, **4 costos anexos** (flete, empaque, seguro, otros), cadenas multimoneda (`LIBRAS -> USD -> EURO -> CLP`, `DKK -> USD -> CLP`, directo `USD`/`EURO` -> `CLP`) y **TOTAL EN PESOS**.
 - **Impresión y Control Documental:** Permite vista previa e **impresión directa GDI+ (Imprimir)** y exportación oficial **Excel** o **PDF** con firmantes configurados.
 - **Anular vs Eliminar:** **Anular Pedido** conserva la trazabilidad histórica; **Eliminar Pedido** está bloqueado automáticamente si la solicitud ya tiene recepciones registradas en bodega.
