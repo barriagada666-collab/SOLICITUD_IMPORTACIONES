@@ -14,6 +14,22 @@ Validación ejecutada con .NET SDK `11.0.100`; Node.js `v26.15.0` se usó como h
 
 Las pruebas nuevas verifican archivos de error por fecha/categoría con credenciales redactadas, fuente Access inválida y error sintético de proveedor registrados como `FALLIDA`, conteos de filas omitidas y rollback completo de una transacción SQLite cuando falla un pedido.
 
+## Publicación v1.3.4
+
+La Release se publicó desde `main` tras la integración de las PR #3 y #4. Workflow: https://github.com/barriagada666-collab/SOLICITUD_IMPORTACIONES/actions/runs/48837708866
+
+Commit publicado: `13956897c3b061d3b1e15bbf08ccac4e8ee100af`<br>
+Release: https://github.com/barriagada666-collab/SOLICITUD_IMPORTACIONES/releases/tag/v1.3.4
+
+| Artefacto | Tamaño | SHA-256 |
+| --- | ---: | --- |
+| `SolicitudImportaciones_Setup_v1.3.4_x64_SelfContained.exe` | 50.910.023 bytes | `487a26b966f10b74ae6bbe19dcf182b02dfc09702124f02fa89c55e934c82e2f` |
+| `SolicitudImportaciones_Portable_v1.3.4_win-x64.zip` | 71.046.955 bytes | `ec6fd174da92c489ef264a8662edd5de0fc6746c4e8184a9fd150876b3cda21d` |
+
+El paquete portable descargado contiene 307 entradas, incluye `portable.flag` y no contiene `.mdb`, `.accdb`, `.udl` ni archivos `legacy`. Los dos assets fueron descargados y sus digests coinciden con el manifiesto publicado por GitHub. No se abrió un MDB real ni se ejecutó el instalador en una máquina de usuario.
+
+La versión auxiliar disponible de Node.js fue `v26.14.0`; no estuvo disponible `v26.15.0` en esta máquina. Node no se incorporó como runtime de la aplicación.
+
 No se abrió un MDB real: ACE/Jet OLE DB no se validó en una máquina con el proveedor instalado. Se encontró `ISCC.exe` 7.1.1 en la instalación local del usuario. En una carpeta temporal se generaron y verificaron un instalador y un ZIP portable; el instalador compiló, y el ZIP contenía 308 entradas, `portable.flag` y no incluía MDB/ACCDB, UDL ni entradas heredadas. Tamaños: instalador 50.786.758 bytes y ZIP 95.654.717 bytes. Los artefactos temporales se eliminaron tras verificarlos; no se conservaron sus hashes y no son una publicación. No se ejecutó el instalador. La validación no incluyó la extracción real desde Access.
 
 ## Resultados de la Release publicada v1.3.3
