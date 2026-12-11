@@ -2,7 +2,7 @@
 ; Zero Dependencias (.NET 11 WinForms x64 Self-Contained + SQLite WAL v3)
 
 #ifndef AppVersion
-  #define AppVersion "1.3.0"
+  #define AppVersion "1.3.1"
 #endif
 
 #ifndef PublishDir
@@ -27,7 +27,10 @@ AppPublisher={#AppPublisher}
 AppPublisherURL={#AppURL}
 AppSupportURL={#AppURL}/issues
 AppUpdatesURL={#AppURL}/releases
-DefaultDirName={localappdata}\Cambiaso\SolicitudImportaciones
+DefaultDirName=C:\Temp\SolicitudImportaciones
+DisableDirPage=no
+UsePreviousAppDir=no
+AlwaysShowDirOnReadyPage=yes
 DefaultGroupName=Cambiaso\Solicitud de Importaciones
 AllowNoIcons=yes
 LicenseFile=..\LICENSE

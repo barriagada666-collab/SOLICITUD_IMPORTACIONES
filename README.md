@@ -1,4 +1,4 @@
-# Solicitud de Importaciones v1.3.0 — Cambiaso Hnos. S.A.C.
+# Solicitud de Importaciones v1.3.1 — Cambiaso Hnos. S.A.C.
 
 <div align="center">
 
@@ -10,7 +10,7 @@
 ![SQLite WAL v3](https://img.shields.io/badge/Database-SQLite%20WAL%20v3-0891B2?style=for-the-badge)
 ![Inno Setup 7](https://img.shields.io/badge/Installer-Inno%20Setup%207%20Zero--Dep-059669?style=for-the-badge)
 ![Tests](https://img.shields.io/badge/Automated%20Tests-41%2F41%20Passed-059669?style=for-the-badge)
-![Version](https://img.shields.io/badge/Release-v1.3.0-C9A46E?style=for-the-badge)
+![Version](https://img.shields.io/badge/Release-v1.3.1-C9A46E?style=for-the-badge)
 
 </div>
 
@@ -18,9 +18,9 @@
 
 ## Descripción General
 
-**Solicitud de Importaciones v1.3.0** moderniza y reemplaza íntegramente la plataforma legacy basada en Excel VBA (`Generacion de pedidos Repuestos P020.xls`, `Recepcion De Importaciones P020.xls`) y Microsoft Access (`BDPañol.mdb`), consolidando toda la lógica operativa en **.NET 11 (`net11.0-windows` WinForms x64)** con persistencia transaccional **SQLite WAL v3**, **cero dependencias externas en el cliente**, **reportes Excel/PDF/Impresión GDI+ corporativos de alta precisión** y **menús contextuales de clic derecho completos en todos los formularios**.
+**Solicitud de Importaciones v1.3.1** moderniza y reemplaza íntegramente la plataforma legacy basada en Excel VBA (`Generacion de pedidos Repuestos P020.xls`, `Recepcion De Importaciones P020.xls`) y Microsoft Access (`BDPañol.mdb`), consolidando toda la lógica operativa en **.NET 11 (`net11.0-windows` WinForms x64)** con persistencia transaccional **SQLite WAL v3**, **cero dependencias externas en el cliente**, **reportes Excel/PDF/Impresión GDI+ corporativos de alta precisión** y **menús contextuales de clic derecho completos en todos los formularios**.
 
-### Mejoras Clave (`v1.3.0`)
+### Mejoras Clave (`v1.3.1`)
 
 - **Limpieza Integral de Proyecto y Eliminación de Consulta SAP:**
   - Se removieron completamente el módulo **Consulta SAP**, diálogo y conector **SAP PRD**, lector Excel/CSV P020 y la dependencia `ExcelDataReader` (sin afectar los códigos de negocio registrados en ítems y órdenes).
@@ -34,11 +34,11 @@
   - Clic derecho sobre **cualquier grilla o formulario** abre acciones contextuales RBAC: **Visualizar Ficha / Detalle** (`EntityPreviewDialog`), **Previsualizar Impresión**, **Imprimir Directo** (`PrintDialog`), acciones **CRUD completas** según módulo y copia rápida al portapapeles.
 - **Rendimiento, Estabilidad High-DPI y Migración `BDPañol.mdb`:**
   - SQLite WAL v3 (`SqliteCacheMode.Private`, `cache_size = 32 MB`, `temp_store = MEMORY`, índices `COLLATE NOCASE`), sondas UNC asíncronas sin bloqueo UI, `AutoScaleMode.Dpi` en los **13** formularios y validación automatizada **41/41** en `Debug` y `Release` (`0 errores, 0 advertencias`).
-- **Empaquetado Dual Zero-Dependencias:** Instalador Windows x64 **Inno Setup 7** (`SolicitudImportaciones_Setup_v1.3.0_x64_SelfContained.exe`) + Paquete **Portable ZIP** (`portable.flag`).
+- **Empaquetado Dual Zero-Dependencias:** Instalador Windows x64 **Inno Setup 7** (`SolicitudImportaciones_Setup_v1.3.1_x64_SelfContained.exe`, consulta siempre ruta de instalación con valor por defecto `C:\Temp\SolicitudImportaciones\`) + Paquete **Portable ZIP** (`portable.flag`).
 
 ---
 
-## Vistas del Sistema (Capturas Reales v1.3.0)
+## Vistas del Sistema (Capturas Reales v1.3.1)
 
 ### Inicio de Sesión y Visualizador de Fichas
 | Autenticación RBAC | Visualizador Corporativo (`EntityPreviewDialog`) |
@@ -65,14 +65,14 @@
 ## Instalación y Uso Rápido (Usuario Final)
 
 ### Opción A — Instalador Corporativo Zero Dependencias (Recomendado)
-1. Descargue **`SolicitudImportaciones_Setup_v1.3.0_x64_SelfContained.exe`** desde la sección [Releases](https://github.com/barriagada666-collab/SOLICITUD_IMPORTACIONES/releases) (ver detalles y SHA-256 en [Instalador/README.md](Instalador/README.md)).
-2. Ejecute el asistente (no requiere permisos de administrador elevados; instala en `%LocalAppData%\Cambiaso\SolicitudImportaciones`).
+1. Descargue **`SolicitudImportaciones_Setup_v1.3.1_x64_SelfContained.exe`** desde la sección [Releases](https://github.com/barriagada666-collab/SOLICITUD_IMPORTACIONES/releases) (ver detalles y SHA-256 en [Instalador/README.md](Instalador/README.md)).
+2. Ejecute el asistente: preguntará siempre la carpeta de destino (por defecto **`C:\Temp\SolicitudImportaciones\`**) sin requerir permisos de administrador elevados.
 3. Al iniciar por primera vez:
    - Administrador preconfigurado: **`barriagada`** / clave inicial **`Cambias0`** (cámbiela o adminístrela en **Clave** o **Seguridad y Auditoría (`Ctrl+8`)**).
    - Para importar la historia productiva desde Microsoft Access, vaya a **Migración Access (`Ctrl+7`)**, seleccione **`BDPañol.mdb`**, pulse **Auditar BD** y luego **Migrar SQLite WAL**.
 
 ### Opción B — Paquete Portable (`portable.flag`)
-1. Descargue y descomprima **`SolicitudImportaciones_Portable_v1.3.0_win-x64.zip`** en cualquier carpeta o unidad de red/USB con permisos de escritura.
+1. Descargue y descomprima **`SolicitudImportaciones_Portable_v1.3.1_win-x64.zip`** en cualquier carpeta o unidad de red/USB con permisos de escritura.
 2. Ejecute **`SolicitudImportaciones.exe`**. Al detectar **`portable.flag`**, el sistema guardará automáticamente `Config\appsettings.json`, `Data\solicitud_importaciones.db` (SQLite WAL v3) y `Logs\` junto al ejecutable.
 
 ---
@@ -82,8 +82,8 @@
 ```text
 SOLICITUD_IMPORTACIONES/
 ├── .github/workflows/           # Pipelines CI (.NET 11) y Release (Inno Setup 7)
-├── docs/                        # Auditoría integral, manuales, arquitectura y capturas v1.3.0
-├── installer/                   # Script Inno Setup 7, AssetBuilder GDI+ y assets v1.3.0
+├── docs/                        # Auditoría integral, manuales, arquitectura y capturas v1.3.1
+├── installer/                   # Script Inno Setup 7, AssetBuilder GDI+ y assets v1.3.1
 ├── Instalador/                  # Artefactos finales Release, paquete portable y SHA-256
 ├── legacy/                      # Referencia histórica (conexion.udl y plantillas/macros .xls)
 ├── scripts/Build-Release.ps1    # Automatización integral Build + Test + Publish + Inno Setup 7
@@ -116,7 +116,7 @@ dotnet test SolicitudImportaciones.sln -c Release --no-build --blame-hang-timeou
 
 ## Documentación Técnica Detallada
 
-- [Auditoría Integral de Ingeniería, Seguridad y Calidad (`v1.3.0`)](docs/AUDITORIA_INTEGRAL.md)
+- [Auditoría Integral de Ingeniería, Seguridad y Calidad (`v1.3.1`)](docs/AUDITORIA_INTEGRAL.md)
 - [Auditoría de BDPañol.mdb y Macros Legacy VBA](docs/AUDITORIA_BD_Y_LEGACY.md)
 - [Arquitectura Limpia, Esquema SQLite WAL v3 y Seguridad RBAC](docs/ARQUITECTURA.md)
 - [Manual Funcional de Usuario](docs/MANUAL_FUNCIONAL.md)

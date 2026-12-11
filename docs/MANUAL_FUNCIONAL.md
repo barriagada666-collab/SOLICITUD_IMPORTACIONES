@@ -1,4 +1,4 @@
-# Manual Funcional de Usuario — Solicitud de Importaciones v1.3.0
+# Manual Funcional de Usuario — Solicitud de Importaciones v1.3.1
 
 ## 1. Inicio de Sesión y Menús Contextuales
 

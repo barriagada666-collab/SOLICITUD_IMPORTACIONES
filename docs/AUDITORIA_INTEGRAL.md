@@ -1,8 +1,8 @@
-# Auditoría Integral de Ingeniería, Seguridad, Rendimiento y Calidad — `v1.3.0`
+# Auditoría Integral de Ingeniería, Seguridad, Rendimiento y Calidad — `v1.3.1`
 
 **Fecha:** `11-12-2026`  
-**Versión entregada:** `v1.3.0` (evolución sobre `v1.2.2` / `v1.2.1 @ ab5112e`)  
-**Alcance:** Solución completa `SolicitudImportaciones.sln` (`.NET 11`, WinForms `PerMonitorV2`, SQLite WAL `v3` con esquema interno `v5`, migración OLE DB 32-bit `BDPañol.mdb`, exportadores Excel/PDF/Impresión GDI+, empaquetado Inno Setup 7 + Portable).
+**Versión entregada:** `v1.3.1` (evolución sobre `v1.3.0 @ 69b033e` / `v1.2.1 @ ab5112e`)  
+**Alcance:** Solución completa `SolicitudImportaciones.sln` (`.NET 11`, WinForms `PerMonitorV2`, SQLite WAL `v3` con esquema interno `v5`, migración OLE DB 32-bit `BDPañol.mdb`, exportadores Excel/PDF/Impresión GDI+, empaquetado Inno Setup 7 con ruta configurable `C:\Temp\SolicitudImportaciones\` + Portable).
 
 ---
 
@@ -51,11 +51,11 @@
 
 ## 3. Verificación Automatizada, Higiene Estática y Empaquetado (`11-12-2026`)
 
-### 3.1 Resumen de Ejecución de Pruebas (`v1.3.0`)
+### 3.1 Resumen de Ejecución de Pruebas (`v1.3.1`)
 - **Compilación `Debug` (`dotnet build -c Debug`):** `0` advertencias, `0` errores.
 - **Compilación `Release` (`dotnet build -c Release`):** `0` advertencias, `0` errores (`TreatWarningsAsErrors=true`, `WarningLevel=9999`).
-- **Suite xUnit `Debug`:** **41 / 41 pruebas aprobadas** (`0` fallos, `0` omitidas, duración: `31 s`).
-- **Suite xUnit `Release` (`Build-Release.ps1`):** **41 / 41 pruebas aprobadas** (`0` fallos, `0` omitidas, duración: `26 s`).
+- **Suite xUnit `Debug`:** **41 / 41 pruebas aprobadas** (`0` fallos, `0` omitidas, duración: `25 s`).
+- **Suite xUnit `Release` (`Build-Release.ps1`):** **41 / 41 pruebas aprobadas** (`0` fallos, `0` omitidas, duración: `25 s`).
   - Unitarias (`DomainAndSecurityTests.cs` [10] + `AuditRegressionDomainTests.cs` [10]): **20/20**
   - Integración (`SqliteAndExportsTests.cs` [5] + `AuditRegressionRepositoryAndImportTests.cs` [4]): **9/9**
   - Funcionales, Concurrencia y Benchmark (`WorkflowAndStressTests.cs` [3] + `AuditRegressionSecurityWorkflowTests.cs` [2]): **5/5**

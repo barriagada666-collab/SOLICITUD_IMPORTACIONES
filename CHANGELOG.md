@@ -2,6 +2,13 @@
 
 Todas las modificaciones relevantes de **Solicitud de Importaciones** se documentan en este archivo siguiendo [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) y [Versionado Semántico](https://semver.org/lang/es/).
 
+## [1.3.1] - 11-12-2026
+
+### Reparado
+- **Instalador Inno Setup 7 (`SolicitudImportaciones.iss`):**
+  - Configurado `DefaultDirName=C:\Temp\SolicitudImportaciones`, `DisableDirPage=no`, `UsePreviousAppDir=no` y `AlwaysShowDirOnReadyPage=yes` para que el asistente pregunte siempre la carpeta de destino (incluso en reinstalaciones o actualizaciones) proponiendo `C:\Temp\SolicitudImportaciones\` como ruta predeterminada.
+  - Actualización de versión, banners `AssetBuilder`, `InfoSoftware.rtf` y capturas a **v1.3.1**.
+
 ## [1.3.0] - 11-12-2026
 
 ### Eliminado y Limpiado

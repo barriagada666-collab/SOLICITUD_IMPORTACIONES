@@ -1,4 +1,4 @@
-# Reporte de Pruebas y Auditoría de Calidad — v1.3.0
+# Reporte de Pruebas y Auditoría de Calidad — v1.3.1
 
 ## 1. Cobertura de Pruebas Automatizadas (xUnit `.NET 11`)
 
@@ -13,9 +13,9 @@ La solución ejecuta **41 pruebas automatizadas** (`Debug` y `Release`, `0` adve
 
 ---
 
-## 2. Verificaciones en Vivo del Binario `v1.3.0` (`SolicitudImportaciones.exe` win-x64)
+## 2. Verificaciones en Vivo del Binario `v1.3.1` (`SolicitudImportaciones.exe` win-x64)
 
-1. **`--verify-portable` (Modo Instalado y Portable):** Confirmado `PortableMode=False` en `publish\win-x64` (`%LocalAppData%\Cambiaso\SolicitudImportaciones`) y `PortableMode=True` en `publish\portable_stage` con `portable.flag` (`Config\`, `Data\`, `Logs\` locales).
+1. **`--verify-portable` (Modo Instalado y Portable):** Confirmado `PortableMode=False` en `publish\win-x64` (`%LocalAppData%\Cambiaso\SolicitudImportaciones` para datos) y `PortableMode=True` en `publish\portable_stage` con `portable.flag` (`Config\`, `Data\`, `Logs\` locales).
 2. **`--probe-db` (SQLite WAL v3):** Verificada creación de esquema, respuesta `Ruta SQLite verificada. JournalMode=wal; QuickCheck=ok`.
 3. **`--capture-screenshots` (Renderizado UI en Vivo):** Capturadas 10 vistas actualizadas en [docs/screenshots](screenshots/) (`login`, `entity_preview`, `dashboard`, `pedidos`, `gestion_pedidos`, `cotizaciones`, `recepciones`, `catalogos`, `migracion_mdb`, `seguridad`), validando eliminación total de Consulta SAP y filtro de fechas `1° día del mes .. hoy` activo en `Informes y Moderación`.
 4. **Línea Base Histórica `BDPañol.mdb` (`--audit-mdb` / `--import-mdb`):** Referencia de auditoría sobre las 14 tablas originales (`8.982 ITEM`, `1.315 PEDIDOS`, `7.938 DETALLE_PEDIDO` con `32` líneas huérfanas y `9.355` anomalías históricas saneadas) documentada en [Auditoría de BD y Legacy](AUDITORIA_BD_Y_LEGACY.md).

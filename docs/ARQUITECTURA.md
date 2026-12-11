@@ -1,4 +1,4 @@
-# Arquitectura de Software y Diseño Técnico — v1.3.0
+# Arquitectura de Software y Diseño Técnico — v1.3.1
 
 ## 1. Visión General (Clean Architecture / Capas)
 
@@ -47,7 +47,7 @@ flowchart TB
 - **Respaldo en línea sin cierre:** `SqliteConnection.BackupDatabase(...)` disponible en el diálogo **Configuración de Base de Datos**.
 - **Detección automática de entorno (`AppSettingsStore`):**
   - Si existe `portable.flag` junto a `SolicitudImportaciones.exe`, almacena configuración (`Config\appsettings.json`), base (`Data\solicitud_importaciones.db`) y bitácoras (`Logs\`) de forma autónoma junto al ejecutable.
-  - En instalación estándar (Inno Setup 7), almacena datos locales en `%LocalAppData%\Cambiaso\SolicitudImportaciones\` permitiendo apuntar hacia rutas compartidas UNC si la operación lo requiere.
+  - En instalación estándar (`C:\Temp\SolicitudImportaciones\` por defecto o carpeta elegida en Inno Setup 7), almacena configuración y datos operativos locales en `%LocalAppData%\Cambiaso\SolicitudImportaciones\` permitiendo apuntar hacia rutas compartidas UNC si la operación lo requiere.
 
 ---
 
