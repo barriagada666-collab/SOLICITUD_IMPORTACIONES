@@ -181,11 +181,52 @@ public sealed class AuditRegressionRepositoryAndImportTests
         Assert.Equal(1, result.FilasLeidasOrigen);
         Assert.Equal(0, result.FilasImportadas);
         Assert.Equal(1, result.FilasOmitidas);
+        Assert.Contains(
+            result.Advertencias,
+            warning => warning.Contains("1 líneas huérfanas en DETALLE_PEDIDO", StringComparison.Ordinal));
         ImportHistoryEntry successful = Assert.Single(await ctx.Repository.GetImportHistoryAsync());
         Assert.Equal("COMPLETADA", successful.Estado);
         Assert.Equal(1, successful.LeidosOrigen);
         Assert.Equal(0, successful.ImportadosNuevos);
         Assert.Equal(1, successful.Omitidos);
+    }
+
+    [Fact]
+    public async Task ImportFromMdbAsyncReportsReadOnlySnapshotRowsAsOmitted()
+    {
+        using TestAppContext ctx = await TestAppContext.CreateAsync();
+        string mdbPath = Path.Combine(ctx.TempDirectory, "synthetic-snapshots.mdb");
+        await File.WriteAllBytesAsync(mdbPath, []);
+        Dictionary<string, List<Dictionary<string, object?>>> tables = new(StringComparer.OrdinalIgnoreCase)
+        {
+            ["ITEM"] = [],
+            ["PEDIDOS"] = [],
+            ["DETALLE_PEDIDO"] = [],
+            ["CONSULTAS_STOCK_ITEM"] =
+            [
+                new() { ["ID_CONSULTA"] = 1 }
+            ],
+            ["ITEMS_CONSULTA"] =
+            [
+                new() { ["ID_ITEM"] = 7 }
+            ]
+        };
+        MdbMigrationService migration = new(
+            ctx.Repository,
+            (_, _, _) => Task.FromResult((tables, "synthetic-fixture")));
+
+        MdbMigrationSummary result = await migration.ImportFromMdbAsync(mdbPath, "test");
+
+        Assert.Equal(2, result.FilasLeidasOrigen);
+        Assert.Equal(0, result.FilasImportadas);
+        Assert.Equal(2, result.FilasOmitidas);
+        Assert.Contains(
+            result.Advertencias,
+            warning => warning.Contains("2 filas de CONSULTAS_STOCK_ITEM/ITEMS_CONSULTA", StringComparison.Ordinal));
+        ImportHistoryEntry successful = Assert.Single(await ctx.Repository.GetImportHistoryAsync());
+        Assert.Equal("COMPLETADA", successful.Estado);
+        Assert.Equal(2, successful.LeidosOrigen);
+        Assert.Equal(2, successful.Omitidos);
     }
 
     [Fact]

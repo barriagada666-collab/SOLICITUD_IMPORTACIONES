@@ -1,4 +1,18 @@
-# Reporte de pruebas — preparación de Release `1.3.4`
+# Reporte de pruebas — preparación de Release `1.3.5`
+
+## Validación del importador Access/SQLite (v1.3.5)
+
+Entorno: Windows x64, .NET SDK `11.0.101`/runtime `11.0.1`, Node.js `v26.15.0` como herramienta auxiliar (sin dependencias Node en el proyecto), ACE 16 OLE DB x86 e Inno Setup `7.1.1`.
+
+| Comando / configuración | Resultado |
+| --- | --- |
+| `dotnet restore SolicitudImportaciones.sln` | Correcto; paquetes de la solución restaurados |
+| Suite completa Debug | 51 aprobadas, 0 fallidas, 0 omitidas |
+| Suite completa Release | 51 aprobadas, 0 fallidas, 0 omitidas |
+| Importación MDB real → SQLite temporal aislada | Correcta; conteos conciliados, historial `COMPLETADA`, `quick_check=ok`, cero violaciones FK y origen sin cambios |
+| Publicación self-contained x64 + compilación Inno Setup 7 | Correctas en rutas temporales; ZIP portable con `portable.flag` y sin archivos MDB/ACCDB/UDL/SQLite |
+
+Las omisiones se desglosan en los avisos por snapshots de consulta no migrables, filas de tablas migrables que no se pudieron mapear y relaciones padre inválidas. El MDB, las filas de negocio y las métricas por tabla no se incluyeron en el repositorio ni en los artefactos. No se instaló ni ejecutó la aplicación sobre la base productiva.
 
 ## Reparaciones Access/SQLite y captura de errores (v1.3.4)
 
@@ -36,9 +50,9 @@ No se abrió un MDB real: ACE/Jet OLE DB no se validó en una máquina con el pr
 
 La suite de la Release v1.3.3 cubría lógica de dominio y seguridad, persistencia SQLite, importación/exportación, flujos funcionales/concurrencia y controles de interfaz.
 
-## Límites de la validación Access
+## Límite de la validación Access en v1.3.4 (resuelto en v1.3.5)
 
-Las pruebas inyectan tablas y filas sintéticas después de la extracción. No ejecutan ACE/OLE DB ni abren un archivo `.mdb`; la extracción real no se ha validado en este entorno. Se necesita un MDB sintético y una máquina con el proveedor Access Database Engine correctamente instalado y registrado para comprobar esa capa. No se usaron ni publicaron datos productivos.
+En la versión 1.3.4 las pruebas inyectaban tablas y filas sintéticas después de la extracción, sin abrir un archivo `.mdb`. Esa limitación se resolvió en la validación 1.3.5 descrita al inicio de este reporte, usando ACE/OLE DB x86 sobre un origen en solo lectura y persistencia exclusivamente en SQLite temporal aislada.
 
 ## Artefactos de distribución
 

@@ -78,6 +78,8 @@ Incluye 4 pestañas con carga diferida bajo demanda y búsqueda optimizada:
 
 - **Auditar BD:** Inspecciona las 14 tablas originales de `BDPañol.mdb` sin modificar SQLite, mostrando conteos por tabla y anomalías detectadas.
 - **Migrar SQLite WAL:** Ejecuta la importación transaccional hacia SQLite WAL v3 corrigiendo automáticamente las anomalías históricas y dejando traza cuantitativa en **Historial de Importaciones (`import_history`)**.
+- Los snapshots de consulta (`CONSULTAS_STOCK_ITEM` e `ITEMS_CONSULTA`) se leen para el conteo, pero no se migran al modelo SQLite; también se informan las filas no mapeables y las relaciones padre inválidas dentro de **Omitidas**.
+- El historial muestra `COMPLETADA` solo después del commit y de verificar la integridad SQLite (`quick_check`) y sus relaciones (`foreign_key_check`); ante un fallo, el lote se revierte y queda `FALLIDA`.
 
 ---
 

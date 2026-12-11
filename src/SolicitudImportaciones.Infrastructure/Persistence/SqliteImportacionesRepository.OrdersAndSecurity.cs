@@ -1239,6 +1239,54 @@ public sealed partial class SqliteImportacionesRepository
         await tx.CommitAsync(ct).ConfigureAwait(false);
     }
 
+    private static async Task VerifyMdbBatchIntegrityAsync(
+        SqliteConnection conn,
+        SqliteTransaction tx,
+        CancellationToken ct)
+    {
+        await using (SqliteCommand check = conn.CreateCommand())
+        {
+            check.Transaction = tx;
+            check.CommandText = "PRAGMA quick_check;";
+            await using SqliteDataReader reader = await check.ExecuteReaderAsync(ct).ConfigureAwait(false);
+            int errors = 0;
+            bool confirmedOk = false;
+            while (await reader.ReadAsync(ct).ConfigureAwait(false))
+            {
+                if (string.Equals(reader.GetString(0), "ok", StringComparison.OrdinalIgnoreCase))
+                {
+                    confirmedOk = true;
+                }
+                else
+                {
+                    errors++;
+                }
+            }
+
+            if (!confirmedOk || errors > 0)
+            {
+                throw new InvalidDataException($"La verificación SQLite quick_check no confirmó 'ok' y detectó {errors} errores.");
+            }
+        }
+
+        await using (SqliteCommand check = conn.CreateCommand())
+        {
+            check.Transaction = tx;
+            check.CommandText = "PRAGMA foreign_key_check;";
+            await using SqliteDataReader reader = await check.ExecuteReaderAsync(ct).ConfigureAwait(false);
+            int violations = 0;
+            while (await reader.ReadAsync(ct).ConfigureAwait(false))
+            {
+                violations++;
+            }
+
+            if (violations > 0)
+            {
+                throw new InvalidDataException($"La verificación SQLite foreign_key_check detectó {violations} relaciones inválidas.");
+            }
+        }
+    }
+
     public async Task<MdbMigrationSummary> ApplyMdbBatchAsync(
         IReadOnlyList<RepuestoItem> items,
         IReadOnlyList<GrupoItem> grupos,
@@ -1816,6 +1864,11 @@ public sealed partial class SqliteImportacionesRepository
             allWarnings.Add($"Se omitieron {orphanRec} recepciones huérfanas sin pedido o ítem válido en destino.");
         }
 
+        if (filasOmitidasPorRelaciones > 0)
+        {
+            allWarnings.Add($"Se omitieron filas por relaciones padre faltantes o inválidas: {filasOmitidasPorRelaciones}.");
+        }
+
         int rowsRead = filasLeidasOrigen >= 0
             ? filasLeidasOrigen
             : items.Count + grupos.Count + gruposItem.Count + destinos.Count + destinosItem.Count +
@@ -1823,8 +1876,20 @@ public sealed partial class SqliteImportacionesRepository
               pedidos.Count + pedidos.Sum(p => p.Detalles.Count) + recepciones.Count +
               pedidos.Sum(p => p.ProformasAdicionales.Count);
         int mappedRows = filasMapeadasImportables >= 0 ? filasMapeadasImportables : rowsRead;
-        int rowsImported = Math.Clamp(mappedRows - filasOmitidasPorRelaciones, 0, rowsRead);
+        if (rowsRead < 0 || mappedRows < 0 || mappedRows > rowsRead ||
+            filasOmitidasPorRelaciones < 0 || filasOmitidasPorRelaciones > mappedRows)
+        {
+            throw new InvalidDataException("Los conteos de filas Access mapeadas y leídas son inconsistentes; se revirtió la importación.");
+        }
+
+        int rowsImported = mappedRows - filasOmitidasPorRelaciones;
         int rowsOmitted = rowsRead - rowsImported;
+        if (rowsImported + rowsOmitted != rowsRead)
+        {
+            throw new InvalidDataException("Los conteos de filas importadas y omitidas no coinciden con las filas Access leídas; se revirtió la importación.");
+        }
+
+        await VerifyMdbBatchIntegrityAsync(conn, tx, ct).ConfigureAwait(false);
 
         await ExecuteTxAsync(
             conn,
