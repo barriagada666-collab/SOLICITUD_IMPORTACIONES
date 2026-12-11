@@ -1,0 +1,4 @@
+# Keep legacy workbooks and internal connection settings out of GitHub source archives.
+legacy/** export-ignore
+docs/AUDITORIA_BD_Y_LEGACY.md export-ignore
+Instalador/checksums_sha256.txt export-ignore

@@ -1,76 +1,38 @@
-# Informe final de auditoría
+# Informe de auditoría y validación
 
-## Estado inicial
+## Alcance
 
-- Repositorio `barriagada666-collab/SOLICITUD_IMPORTACIONES`, rama `main` sincronizada con `origin` en `52b79d5` (`v1.3.1`).
-- Árbol de trabajo con cambios locales preexistentes en 19 archivos y 2 diálogos nuevos sin seguimiento. Se conservaron.
-- Entorno sin SDK .NET 11 instalado y sin fuentes NuGet configuradas; `gh` no disponible.
-- Riesgo crítico detectado: la inicialización creaba un administrador con contraseña fija conocida.
+La revisión se realizó sobre la rama de trabajo destinada a `1.3.3`. Se inspeccionó el inventario de 116 archivos rastreados y 60 archivos C# mediante búsquedas estáticas, y se leyeron directamente componentes de seguridad, importación/persistencia, UI de migración, proyectos, empaquetado, workflows y documentación. No se afirma una inspección manual línea por línea de cada archivo.
 
-## Archivos revisados
+## Reparación prioritaria: importación Access
 
-Se inspeccionaron la solución completa, los 5 `.csproj`, `Directory.Build.props`, `global.json`, `NuGet` local, workflows CI/release, `scripts/Build-Release.ps1`, instalador Inno Setup, README, CHANGELOG, documentación de arquitectura/auditoría y 60 archivos `.cs` fuente en busca de duplicados, código muerto y patrones de riesgo.
+El importador podía avanzar con colecciones vacías si faltaban tablas esenciales tras extraer el archivo, creando el riesgo de reportar como completada una migración sin datos centrales. Ahora exige `ITEM`, `PEDIDOS` y `DETALLE_PEDIDO` antes de mapear y persistir; las tablas migrables opcionales que falten producen advertencias. Se añadieron pruebas con fixture sintético para fuente incompleta y para el mapeo/persistencia de un lote válido.
 
-## Errores encontrados y reparados
+La extracción de un `.mdb` real no se validó: este entorno no tiene ACE/OLE DB funcional ni un MDB de prueba. Los fixtures comprueban la frontera de datos posterior a la extracción, no el proveedor ni la lectura del archivo. No se usaron bases productivas.
 
-1. **Contraseña administrativa fija en bases nuevas** → eliminada; alta inicial segura y transaccional.
-2. **Clave heredada sin rotación obligatoria** → migración v7 marca cambio obligatorio.
-3. **Credenciales incrustadas en CLI** → variables de entorno requeridas.
-4. **Sincronización de catálogo sin permiso `EditarMaestroItems`** → control por permiso y prueba de regresión.
-5. **`HashPassword` sin política de complejidad ni límite** → validación aplicada.
-6. **Expectativa de test de formato desactualizada** → corregida a 3 decimales.
-7. **CA1068 por parámetro tras `CancellationToken`** → sobrecargas con el token al final.
+## Otros cambios
 
-## Optimizaciones aplicadas
+- `VerifyPassword` limita la contraseña a 256 caracteres y valida tamaños de salt/hash antes de PBKDF2; se añadieron aserciones de regresión.
+- El workflow de Release fija Inno Setup 7.1.1 con SHA-256, valida ref y versión, y limita el dispatch manual a `main`.
+- `Build-Release.ps1` regenera los recursos del instalador para la versión elegida y conserva paquetes anteriores.
+- `.gitattributes` evita incluir contenido legado específico y checksums generados en los archivos fuente de Release; los archivos permanecen en el repositorio y en su historial.
+- La documentación y metadatos de la rama se actualizaron a `1.3.3`.
 
-- Sin dependencias eliminadas: todas las declaradas son usadas por los módulos existentes.
-- Sin duplicados exactos de código fuente.
-- Sin supresión de analizadores ni de advertencias.
-- Se evitó repetir restore/build/tests idénticos: tras cada corrección se reejecutó la validación completa.
-
-## Dependencias conservadas
-
-`ClosedXML 0.105.1`, `iTextSharp.LGPLv2.Core 3.8.8`, `Microsoft.Data.Sqlite 11.0.0`, `System.Data.OleDb 11.0.0`; en pruebas, `Microsoft.NET.Test.Sdk 17.13.0`, `xunit 2.9.3`, `xunit.runner.visualstudio 3.1.0` y `coverlet.collector 6.0.4`.
-
-## Formularios y módulos verificados
-
-La suite UI en STA instancia los formularios/diálogos, incluido el nuevo `FirstAdminSetupDialog`, y recorre los 8 módulos de `MainForm` verificando botones con icono/texto/evento, menús contextuales, ausencia de solapamientos, navegación cruzada, impresión GDI+, DPI y RBAC (Visor, Planificador, Bodega). La suite funcional cubre CRUD, moderación, importación/exportación y concurrencia.
-
-## Resultados de compilación y pruebas
+## Resultados locales
 
 | Comprobación | Resultado |
 | --- | --- |
-| Build Debug | **0 advertencias, 0 errores** |
-| Build Release | **0 advertencias, 0 errores** |
-| Tests Debug | **43/43 aprobados** |
-| Tests Release | **43/43 aprobados** |
-| Vulnerabilidades NuGet | Ninguna reportada |
-| Checksums de artefactos v1.3.1 | Verificados, coinciden |
+| Build Debug | Correcto, 0 advertencias, 0 errores |
+| Build Release | Correcto, 0 advertencias, 0 errores |
+| Tests Debug | 45/45 aprobados |
+| Tests Release | 45/45 aprobados |
 
-## Advertencias restantes
+Estos resultados corresponden al código actual del worktree. El empaquetador produjo un Setup Inno Setup 7.1.1 de 50.892.006 bytes y un ZIP portable de 71.039.189 bytes (307 entradas). Se comprobó que el ZIP contiene la aplicación, dependencias administradas y `portable.flag`, no contiene MDB/ACCDB/UDL ni material `legacy`, y que su modo portable apunta a `Config`, `Data` y `Logs` locales. El ejecutable de distribución pasó un sondeo SQLite sintético (`JournalMode=wal; QuickCheck=ok`).
 
-Ninguna advertencia de compilación. Limitaciones no cubiertas: validación visual manual en múltiples resoluciones/DPI, perfilado de recursos y migración sobre una copia de datos productivos reales.
+SHA-256: Setup `cc92c4aefd843dc3832124e8b8e61c6f8538057d59bd5487815a6296aafd5497`; ZIP `c0de40151f1e583c32f1fdb7798ef29d2beb4fe36bf7893cf28b6aa50e05a1dd`. La extracción contra MDB real sigue sin validarse. La ejecución del instalador no se probó. Este informe no confirma publicación de la Release.
 
-## Consumo de recursos medido
+## Límites de auditoría
 
-No se capturaron métricas de RAM/CPU ni tiempos de inicio con un perfilador. No se declaran cifras no medidas. La suite completa tarda ~8 s en este entorno.
-
-## Versión final
-
-- **Versión:** `v1.3.2`, publicada el 11-12-2026.
-- **Commit y tag:** `926bb73` / tag anotado `v1.3.2`, fusionado en `main` (fast-forward) y verificado en el remoto.
-- **Repositorio:** https://github.com/barriagada666-collab/SOLICITUD_IMPORTACIONES
-- **GitHub Release:** https://github.com/barriagada666-collab/SOLICITUD_IMPORTACIONES/releases/tag/v1.3.2
-- **Workflow de release (exitoso):** https://github.com/barriagada666-collab/SOLICITUD_IMPORTACIONES/actions/runs/48804025343
-- **CI en `main` (exitoso):** https://github.com/barriagada666-collab/SOLICITUD_IMPORTACIONES/actions/runs/48803688716
-
-## Archivos publicados (verificados)
-
-| Artefacto | SHA-256 |
-| --- | --- |
-| `SolicitudImportaciones_Setup_v1.3.2_x64_SelfContained.exe` (50.901.198 bytes) | `4f9ae061ed1f663be07288c60d9d497834bd86908ea40376160d8290a92a6d7d` |
-| `SolicitudImportaciones_Portable_v1.3.2_win-x64.zip` (71.038.167 bytes) | `7ec006f439504b99991e107e504d399551465b8132f260f5625856cc2764ff0f` |
-| `checksums_sha256.txt` | `8102b0af01fc6f30145f0985aa2b2a4e006a7f6615c0793844db4f5c820cf194` |
-| `README-v1.3.2.md` | `6b9916845f71e21dffd181f0459bbcd49afbf6b2ba71ae5b406eac9401ded1b8` |
-
-Los dos hashes de los binarios coinciden con los digests SHA-256 informados por la API de GitHub para los assets de la release.
+- Se usó inventario, búsqueda estática y lectura directa de áreas relevantes; no hubo lectura manual línea por línea del inventario completo.
+- No se hizo revisión visual manual exhaustiva de formularios en múltiples resoluciones/DPI ni perfilado de rendimiento.
+- La compatibilidad con MDB depende de ACE/OLE DB instalado y registrado, todavía no comprobada en una importación real.

@@ -1,50 +1,30 @@
 # Revisión de seguridad y calidad
 
-**Fecha:** 11-12-2026  
-**Base:** `main` / `52b79d5` (`v1.3.1`) más cambios locales preexistentes del árbol de trabajo.  
-**Entorno validado:** Windows x64, .NET SDK `11.0.100`, NuGet.org.
-
 ## Resumen
 
-Se implementó alta inicial segura, se añadió una migración no destructiva que exige rotar la clave heredada y se corrigieron dos permisos/validaciones adicionales detectados durante la revisión. La solución compila en Debug y Release con **0 errores y 0 advertencias**; las suites pasan **43/43 en Debug y 43/43 en Release**. El análisis NuGet no encontró paquetes vulnerables. La release **`v1.3.2`** fue publicada y verificada en GitHub.
+La rama `1.3.3` incorpora validación de integridad para el importador Access, límites de entrada para verificación PBKDF2 y controles más reproducibles en el flujo de Release. La compilación y las pruebas pasan en Debug y Release; el Setup y el ZIP se generaron y verificaron localmente. La lectura real de MDB no está confirmada.
 
-## Hallazgos y acciones
+## Hallazgos de esta revisión
 
-| Prioridad | Hallazgo | Acción / estado |
+| Prioridad | Hallazgo | Acción |
 | --- | --- | --- |
-| Crítica | La base nueva sembraba una cuenta administradora con contraseña fija conocida y sin cambio obligatorio. | **Reparado.** Se eliminó el sembrado. `FirstAdminSetupDialog` crea el primer administrador elegido por la organización. `CreateInitialAdminAsync` valida complejidad, exige base sin usuarios, usa transacción serializable, PBKDF2 y auditoría. |
-| Alta | Instalaciones existentes podían conservar la clave inicial publicada. | **Mitigado.** La migración v7 marca `DebeCambiarClave` en la cuenta heredada `barriagada`; el login fuerza el cambio. No borra usuarios, hashes ni datos. Se recomienda respaldar la BD antes de actualizar. |
-| Alta | Los comandos CLI `--audit-mdb`, `--import-mdb` y `--capture-screenshots` autenticaban con credenciales incrustadas. | **Reparado.** Requieren `SOLICITUD_IMPORTACIONES_ADMIN_USER` y `SOLICITUD_IMPORTACIONES_ADMIN_PASSWORD`; si faltan o fallan, devuelven código `3`. |
-| Alta | Guardar una solicitud o cotización sincronizaba el catálogo maestro sin verificar `EditarMaestroItems`, permitiendo a un usuario sin ese permiso sobrescribir Cod. SAP, Cod. Proveedor y Denominación del ítem. | **Reparado.** La sincronización es opt-in desde `ImportacionesAppService` solo cuando la sesión posee `EditarMaestroItems`. Prueba de regresión añadida. |
-| Media | `HashPassword` aceptaba claves fuera de la política aplicada en el resto de altas y no limitaba su longitud. | **Reparado.** Aplica `ValidateComplexity`, incluido el máximo de 256 caracteres. |
-| Media | La expectativa de un test de exportación pedía 2 decimales frente a los 3 del código auditado. | **Corregido el test** a `#,##0.###`, coherente con la precisión del exportador. |
-| Media | El entorno no tenía fuentes NuGet configuradas (`NU1100`). | **Resuelto para la ejecución** con `--source https://api.nuget.org/v3/index.json`; no se modificó la configuración global del usuario. |
+| Alta | El importador podía continuar si faltaban tablas esenciales tras la extracción y tratar colecciones vacías como un lote migrable. | Rechaza la fuente si falta `ITEM`, `PEDIDOS` o `DETALLE_PEDIDO`. Las tablas opcionales ausentes se reportan como advertencias. |
+| Media | `VerifyPassword` recibía entradas de tamaño no acotado y no validaba el tamaño de salt/hash antes de PBKDF2. | Se limita la contraseña a 256 caracteres y se validan longitudes antes de derivar el hash; hay regresiones unitarias. |
+| Calidad de Release | La herramienta Inno Setup y la selección de ref/tag necesitaban verificaciones explícitas. | La acción fija Inno Setup 7.1.1 por SHA-256 y valida versión/tag; el dispatch manual se restringe a `main`. |
 
-## Componentes revisados
+Las correcciones de seguridad existentes para alta inicial de administrador, rotación de credencial heredada, credenciales de comandos CLI y permisos de catálogo se conservan en la rama; no se reabrieron ni se volvieron a verificar exhaustivamente en esta revisión.
 
-- Cinco proyectos .NET: `Domain`, `Application`, `Infrastructure`, `Desktop` y `Tests`; WinForms `net11.0-windows`, SQLite WAL y exportación XLSX/PDF.
-- Manifiestos, `Directory.Build.props`, `global.json`, workflows CI/release, README, CHANGELOG, instalador y documentación.
-- Revisados también los cambios locales preexistentes (DE/PARA/CC, precisión a 3 decimales, nuevos diálogos y sincronización de catálogo). Se conservaron y se validaron; no se eliminó funcionalidad.
-- 60 archivos `.cs` fuente revisados a nivel de duplicados por hash: sin duplicados exactos.
+## Cobertura y pruebas
 
-## Validación final observada
+- Alcance: inventario de 116 archivos rastreados y 60 archivos C#; búsquedas estáticas y lectura directa de seguridad, importación, persistencia, UI relevante, proyectos, empaquetado, workflows y documentación. No fue una lectura línea por línea de todo el repositorio.
+- Build Debug y Release: 0 advertencias, 0 errores.
+- Tests Debug y Release: 45/45 aprobados en cada configuración.
+- Setup Inno Setup 7.1.1: 50.892.006 bytes; SHA-256 `cc92c4aefd843dc3832124e8b8e61c6f8538057d59bd5487815a6296aafd5497`.
+- ZIP portable: 71.039.189 bytes; SHA-256 `c0de40151f1e583c32f1fdb7798ef29d2beb4fe36bf7893cf28b6aa50e05a1dd`; 307 entradas, sin datos Access/legacy y con ensamblados coincidentes con el staging.
+- Sondeo del binario portable: `PortableMode=True`; base sintética temporal verificada en WAL con `QuickCheck=ok`.
+- Pruebas de importación: fixture sintético para fuente incompleta y fixture válido que cubre mapeo/persistencia.
+- No se ejecutó importación desde un MDB real: ACE/OLE DB no está disponible en este entorno. No se usaron datos productivos.
 
-| Comprobación | Resultado |
-| --- | --- |
-| Build Debug | 0 advertencias, 0 errores |
-| Build Release | 0 advertencias, 0 errores |
-| Tests Debug | 43/43 aprobados |
-| Tests Release | 43/43 aprobados |
-| Paquetes vulnerables (`dotnet list package --vulnerable --include-transitive`) | Ninguno reportado en los 5 proyectos |
-| Checksums de la release v1.3.2 | SHA-256 de Setup y Portable coinciden con los digests de la API de GitHub |
-| Workflows remotos (`v1.3.2`) | Release y CI en `main`/rama: todos exitosos |
+## Limitaciones y estado de publicación
 
-## Credenciales
-
-La contraseña heredada ya no se crea en bases nuevas ni aparece en los archivos actuales. Los commits y releases históricos de GitHub no se reescriben (no se usa `push --force`): cualquier clave inicial antigua debe considerarse comprometida y rotarse. El token de GitHub compartido en la conversación también debe revocarse y reemplazarse; no se guardó en el repositorio.
-
-## Limitaciones
-
-- No se hizo validación visual manual en múltiples resoluciones/DPI ni perfilado de RAM/CPU.
-- No se probó la migración v7 sobre una copia de una base de producción real.
-- La release `v1.3.2` y sus artefactos fueron generados por GitHub Actions: https://github.com/barriagada666-collab/SOLICITUD_IMPORTACIONES/releases/tag/v1.3.2
+No se hizo validación visual manual exhaustiva ni perfilado de recursos. La ejecución del instalador no se probó. Este informe no declara commit, push ni Release de `1.3.3`.

@@ -91,6 +91,7 @@ public static class PasswordSecurity
     public static bool VerifyPassword(string password, string expectedHashBase64, string saltBase64)
     {
         if (string.IsNullOrWhiteSpace(password) ||
+            password.Length > 256 ||
             string.IsNullOrWhiteSpace(expectedHashBase64) ||
             string.IsNullOrWhiteSpace(saltBase64))
         {
@@ -101,6 +102,11 @@ public static class PasswordSecurity
         {
             byte[] salt = Convert.FromBase64String(saltBase64);
             byte[] expected = Convert.FromBase64String(expectedHashBase64);
+            if (salt.Length != SaltSize || expected.Length != HashSize)
+            {
+                return false;
+            }
+
             byte[] actual = Rfc2898DeriveBytes.Pbkdf2(password, salt, Iterations, HashAlgorithmName.SHA256, expected.Length);
             return CryptographicOperations.FixedTimeEquals(actual, expected);
         }

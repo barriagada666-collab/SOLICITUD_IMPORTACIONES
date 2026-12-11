@@ -21,4 +21,8 @@
     <PackageReference Include="System.Data.OleDb" Version="11.0.0" />
   </ItemGroup>
 
+  <ItemGroup>
+    <InternalsVisibleTo Include="SolicitudImportaciones.Tests" />
+  </ItemGroup>
+
 </Project>

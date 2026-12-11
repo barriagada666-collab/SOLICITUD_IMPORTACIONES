@@ -13,13 +13,30 @@ using SolicitudImportaciones.Infrastructure.Diagnostics;
 
 namespace SolicitudImportaciones.Infrastructure.Migration;
 
+internal delegate Task<(Dictionary<string, List<Dictionary<string, object?>>> Data, string Provider)> MdbTableExtractionDelegate(
+    string mdbPath,
+    List<string> warnings,
+    CancellationToken ct);
+
 /// <summary>
 /// Auditor y migrador completo desde Microsoft Access (BDPañol.mdb) hacia SQLite WAL v3,
 /// con respaldo automático mediante PowerShell x86 (SysWOW64) cuando solo hay drivers Jet/ACE de 32 bits.
 /// </summary>
-public sealed class MdbMigrationService(IImportacionesRepository repository) : IMdbImportService
+public sealed class MdbMigrationService : IMdbImportService
 {
-    private readonly IImportacionesRepository _repository = repository;
+    private readonly IImportacionesRepository _repository;
+    private readonly MdbTableExtractionDelegate _extractTablesAsync;
+
+    public MdbMigrationService(IImportacionesRepository repository)
+        : this(repository, ExtractTablesAsync)
+    {
+    }
+
+    internal MdbMigrationService(IImportacionesRepository repository, MdbTableExtractionDelegate extractTablesAsync)
+    {
+        _repository = repository;
+        _extractTablesAsync = extractTablesAsync;
+    }
 
     private static readonly string[] TargetTables =
     [
@@ -39,6 +56,24 @@ public sealed class MdbMigrationService(IImportacionesRepository repository) : I
         "PEDIDO_PROFORMA"
     ];
 
+    private static readonly string[] RequiredTables = ["ITEM", "PEDIDOS", "DETALLE_PEDIDO"];
+
+    private static readonly string[] ImportTables =
+    [
+        "ITEM",
+        "COSTOS_ITEM",
+        "GRUPOS",
+        "GRUPOS_ITEM",
+        "DESTINO_ITEM",
+        "DESTINOS_ITEM",
+        "COTIZACIONES",
+        "DETALLE_COTIZACION",
+        "PEDIDOS",
+        "DETALLE_PEDIDO",
+        "ITEM_RECIBIDOS",
+        "PEDIDO_PROFORMA"
+    ];
+
     public async Task<MdbAuditReport> AuditMdbAsync(string mdbPath, CancellationToken ct = default)
     {
         if (string.IsNullOrWhiteSpace(mdbPath) || !File.Exists(mdbPath))
@@ -49,7 +84,8 @@ public sealed class MdbMigrationService(IImportacionesRepository repository) : I
         Stopwatch sw = Stopwatch.StartNew();
         List<string> warnings = [];
         (Dictionary<string, List<Dictionary<string, object?>>> data, string providerUsed) =
-            await ExtractTablesAsync(mdbPath, warnings, ct).ConfigureAwait(false);
+            await _extractTablesAsync(mdbPath, warnings, ct).ConfigureAwait(false);
+        ValidateImportTables(data, warnings);
 
         MdbAuditReport report = new()
         {
@@ -171,7 +207,8 @@ public sealed class MdbMigrationService(IImportacionesRepository repository) : I
         Stopwatch sw = Stopwatch.StartNew();
         List<string> warnings = [];
         (Dictionary<string, List<Dictionary<string, object?>>> data, _) =
-            await ExtractTablesAsync(mdbPath, warnings, ct).ConfigureAwait(false);
+            await _extractTablesAsync(mdbPath, warnings, ct).ConfigureAwait(false);
+        ValidateImportTables(data, warnings);
 
         int anomalias = 0;
         string mdbFileName = Path.GetFileName(mdbPath);
@@ -515,6 +552,27 @@ public sealed class MdbMigrationService(IImportacionesRepository repository) : I
         sw.Stop();
         AppLogger.Metric("MdbMigration", "ImportFromMdb", sw.ElapsedMilliseconds, $"archivo={mdbFileName}, pedidos={summary.PedidosImportados}");
         return summary;
+    }
+
+    private static void ValidateImportTables(
+        Dictionary<string, List<Dictionary<string, object?>>> data,
+        List<string> warnings)
+    {
+        HashSet<string> available = new(data.Keys, StringComparer.OrdinalIgnoreCase);
+        string[] missingRequired = RequiredTables.Where(table => !available.Contains(table)).ToArray();
+        if (missingRequired.Length > 0)
+        {
+            throw new InvalidDataException(
+                $"El archivo Access no contiene las tablas esenciales {string.Join(", ", missingRequired)}. Compruebe que seleccionó la base BDPañol correcta.");
+        }
+
+        foreach (string table in ImportTables)
+        {
+            if (!RequiredTables.Contains(table, StringComparer.OrdinalIgnoreCase) && !available.Contains(table))
+            {
+                warnings.Add($"No se encontró la tabla {table}; sus registros no se importaron.");
+            }
+        }
     }
 
     private static async Task<(Dictionary<string, List<Dictionary<string, object?>>> Data, string Provider)> ExtractTablesAsync(

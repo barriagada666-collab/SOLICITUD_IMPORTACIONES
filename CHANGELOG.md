@@ -2,6 +2,16 @@
 
 Todas las modificaciones relevantes de **Solicitud de Importaciones** se documentan en este archivo siguiendo [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) y [Versionado Semántico](https://semver.org/lang/es/).
 
+## [1.3.3] - 11-12-2026
+
+### Seguridad y publicación
+- `PasswordSecurity.VerifyPassword` ahora rechaza hashes/salts almacenados con longitudes inválidas y contraseñas de inicio mayores al límite admitido, sin lanzar excepciones durante el login; se añadieron regresiones.
+- La importación Access exige las tablas esenciales `ITEM`, `PEDIDOS` y `DETALLE_PEDIDO` y advierte si faltan otras tablas migrables, evitando registrar importaciones vacías o parciales como exitosas.
+- Se añadieron pruebas sintéticas para fuente incompleta y mapeo/persistencia; la extracción con ACE/OLE DB real no se validó en este entorno.
+- El workflow fija Inno Setup 7.1.1 y valida su SHA-256 antes de instalarlo; además bloquea publicación manual fuera de `main` y exige que el tag coincida con `VERSION.txt`.
+- El empaquetado regenera los recursos del instalador para la versión publicada y conserva paquetes locales de versiones anteriores.
+- Los archivos `legacy/` y el checksum generado se excluyen de los archivos fuente de Release para no distribuir configuraciones de red ni hojas de cálculo históricas.
+
 ## [1.3.2] - 11-12-2026
 
 ### Agregado
