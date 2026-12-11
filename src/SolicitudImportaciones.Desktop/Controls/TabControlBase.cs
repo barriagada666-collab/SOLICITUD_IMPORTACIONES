@@ -92,23 +92,26 @@ public abstract class TabControlBase : UserControl
         }
         catch (UnauthorizedAccessException ex)
         {
-            AppLogger.Warn($"[{GetType().Name}] Acceso restringido: {ex.Message}");
+            AppLogger.Warn(GetType().Name, "RunSafe", $"Acceso restringido: {ex.Message}");
             MessageBox.Show(this, ex.Message, "Acceso Restringido", MessageBoxButtons.OK, MessageBoxIcon.Warning);
         }
         catch (ArgumentException ex)
         {
-            AppLogger.Warn($"[{GetType().Name}] Validación de datos: {ex.Message}");
+            AppLogger.Warn(GetType().Name, "RunSafe", $"Validación de datos: {ex.Message}");
             MessageBox.Show(this, ex.Message, "Validación de Datos", MessageBoxButtons.OK, MessageBoxIcon.Information);
         }
         catch (InvalidOperationException ex)
         {
-            AppLogger.Warn($"[{GetType().Name}] Operación no permitida: {ex.Message}");
+            AppLogger.Warn(GetType().Name, "RunSafe", $"Operación no permitida: {ex.Message}");
             MessageBox.Show(this, ex.Message, "Operación No Permitida", MessageBoxButtons.OK, MessageBoxIcon.Warning);
         }
         catch (Exception ex)
         {
-            AppLogger.Error($"Error en módulo {GetType().Name}", ex);
-            MessageBox.Show(this, $"Ocurrió un error inesperado:\n{ex.Message}", "Error del Sistema", MessageBoxButtons.OK, MessageBoxIcon.Error);
+            string? errorLogPath = AppLogger.Error(GetType().Name, "RunSafe", "Error no controlado en el módulo.", ex);
+            string logReference = errorLogPath is null
+                ? "No se pudo guardar un registro detallado en Logs ni en su carpeta de respaldo."
+                : $"Registro: {errorLogPath}";
+            MessageBox.Show(this, $"Ocurrió un error inesperado:\n{ex.Message}\n\n{logReference}", "Error del Sistema", MessageBoxButtons.OK, MessageBoxIcon.Error);
         }
         finally
         {

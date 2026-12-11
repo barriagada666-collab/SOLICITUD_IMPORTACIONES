@@ -2,6 +2,13 @@
 
 Todas las modificaciones relevantes de **Solicitud de Importaciones** se documentan en este archivo siguiendo [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) y [Versionado Semántico](https://semver.org/lang/es/).
 
+## [Unreleased]
+
+### Reparado
+- El importador MDB ahora diagnostica cada proveedor OLE DB x64/x86 y señala que ACE/Jet debe instalarse por separado; los fallos de extracción y validación se registran como `FALLIDA`, sin marcar un lote incompleto como completado.
+- Los contadores del historial reflejan todas las tablas leídas y las filas aplicables/omitidas; la importación mantiene el lote en una transacción SQLite atómica y registra fallos después del rollback.
+- Los errores se escriben por fecha, módulo y operación bajo `Logs\Errors`; el instalador concede escritura solo a esa carpeta y el logger redacciona credenciales conocidas y usa `%LocalAppData%` como fallback.
+
 ## [1.3.3] - 11-12-2026
 
 ### Seguridad y publicación

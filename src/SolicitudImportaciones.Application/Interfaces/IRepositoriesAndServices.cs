@@ -116,6 +116,15 @@ public interface IImportacionesRepository : IDisposable
         IReadOnlyList<string> advertencias,
         string rutaOrigen,
         string usuario,
+        int filasLeidasOrigen = -1,
+        int filasMapeadasImportables = -1,
+        CancellationToken ct = default);
+
+    Task RecordMdbImportFailureAsync(
+        string rutaOrigen,
+        string usuario,
+        int filasLeidasOrigen,
+        string observacion,
         CancellationToken ct = default);
 }
 

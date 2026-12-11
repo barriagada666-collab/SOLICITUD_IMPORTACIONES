@@ -1253,6 +1253,8 @@ public sealed partial class SqliteImportacionesRepository
         IReadOnlyList<string> advertencias,
         string rutaOrigen,
         string usuario,
+        int filasLeidasOrigen = -1,
+        int filasMapeadasImportables = -1,
         CancellationToken ct = default)
     {
         Stopwatch sw = Stopwatch.StartNew();
@@ -1260,6 +1262,7 @@ public sealed partial class SqliteImportacionesRepository
         await using SqliteTransaction tx = conn.BeginTransaction(IsolationLevel.Serializable);
 
         string nowUtc = DateTime.UtcNow.ToString("O", CultureInfo.InvariantCulture);
+        int filasOmitidasPorRelaciones = 0;
         HashSet<int> validItems = [];
         Dictionary<int, int> grupoIdMap = [];
         HashSet<int> validDestinos = [];
@@ -1394,7 +1397,11 @@ public sealed partial class SqliteImportacionesRepository
             cmd.Prepare();
             foreach ((int g, int i, string sap) in gruposItem)
             {
-                if (!grupoIdMap.TryGetValue(g, out int realGroupId) || !validItems.Contains(i)) continue;
+                if (!grupoIdMap.TryGetValue(g, out int realGroupId) || !validItems.Contains(i))
+                {
+                    filasOmitidasPorRelaciones++;
+                    continue;
+                }
                 cmd.Parameters["@g"].Value = realGroupId;
                 cmd.Parameters["@i"].Value = i;
                 cmd.Parameters["@s"].Value = sap;
@@ -1430,7 +1437,11 @@ public sealed partial class SqliteImportacionesRepository
             cmd.Prepare();
             foreach ((int i, int d) in destinosItem)
             {
-                if (!validItems.Contains(i) || !validDestinos.Contains(d)) continue;
+                if (!validItems.Contains(i) || !validDestinos.Contains(d))
+                {
+                    filasOmitidasPorRelaciones++;
+                    continue;
+                }
                 cmd.Parameters["@i"].Value = i;
                 cmd.Parameters["@d"].Value = d;
                 await cmd.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
@@ -1458,7 +1469,11 @@ public sealed partial class SqliteImportacionesRepository
             cmd.Prepare();
             foreach (CostoItem c in costos)
             {
-                if (!validItems.Contains(c.IdItem)) continue;
+                if (!validItems.Contains(c.IdItem))
+                {
+                    filasOmitidasPorRelaciones++;
+                    continue;
+                }
                 cmd.Parameters["@i"].Value = c.IdItem;
                 cmd.Parameters["@c"].Value = c.IdCosto;
                 cmd.Parameters["@s"].Value = c.CodSap;
@@ -1535,7 +1550,11 @@ public sealed partial class SqliteImportacionesRepository
                 int pos = 1;
                 foreach (DetalleCotizacion dc in cot.Detalles)
                 {
-                    if (!validItems.Contains(dc.IdItem)) continue;
+                    if (!validItems.Contains(dc.IdItem))
+                    {
+                        filasOmitidasPorRelaciones++;
+                        continue;
+                    }
                     cmdDc.Parameters["@idc"].Value = cot.IdCotizacion;
                     cmdDc.Parameters["@idi"].Value = dc.IdItem;
                     cmdDc.Parameters["@pos"].Value = pos++;
@@ -1694,6 +1713,7 @@ public sealed partial class SqliteImportacionesRepository
                     if (!validItems.Contains(d.IdItem))
                     {
                         missingItemDet++;
+                        filasOmitidasPorRelaciones++;
                         continue;
                     }
 
@@ -1769,6 +1789,7 @@ public sealed partial class SqliteImportacionesRepository
                 if (!validPedidos.Contains(r.IdPedido) || !validItems.Contains(r.IdItem))
                 {
                     orphanRec++;
+                    filasOmitidasPorRelaciones++;
                     continue;
                 }
 
@@ -1795,6 +1816,16 @@ public sealed partial class SqliteImportacionesRepository
             allWarnings.Add($"Se omitieron {orphanRec} recepciones huérfanas sin pedido o ítem válido en destino.");
         }
 
+        int rowsRead = filasLeidasOrigen >= 0
+            ? filasLeidasOrigen
+            : items.Count + grupos.Count + gruposItem.Count + destinos.Count + destinosItem.Count +
+              costos.Count + cotizaciones.Count + cotizaciones.Sum(c => c.Detalles.Count) +
+              pedidos.Count + pedidos.Sum(p => p.Detalles.Count) + recepciones.Count +
+              pedidos.Sum(p => p.ProformasAdicionales.Count);
+        int mappedRows = filasMapeadasImportables >= 0 ? filasMapeadasImportables : rowsRead;
+        int rowsImported = Math.Clamp(mappedRows - filasOmitidasPorRelaciones, 0, rowsRead);
+        int rowsOmitted = rowsRead - rowsImported;
+
         await ExecuteTxAsync(
             conn,
             tx,
@@ -1807,10 +1838,10 @@ public sealed partial class SqliteImportacionesRepository
             ("@usr", usuario),
             ("@ori", rutaOrigen),
             ("@dst", DatabasePath),
-            ("@leidos", items.Count + pedidos.Count + detImp + missingItemDet),
-            ("@imp", pedidos.Count + detImp),
-            ("@omi", missingItemDet + orphanRec),
-            ("@obs", $"Migración completa Access -> SQLite WAL v3. Anomalías saneadas: {anomaliasCorregidas}.")).ConfigureAwait(false);
+            ("@leidos", rowsRead),
+            ("@imp", rowsImported),
+            ("@omi", rowsOmitted),
+            ("@obs", $"Migración completa Access -> SQLite WAL v3. Anomalías saneadas: {anomaliasCorregidas}. Filas omitidas: {rowsOmitted}.")).ConfigureAwait(false);
 
         await AddAuditTxAsync(conn, tx, usuario, "MIGRAR_MDB", "AccessMDB", Path.GetFileName(rutaOrigen), $"Ítems={items.Count}, Pedidos={pedidos.Count}, Detalles={detImp}, Recepciones={recImp}, Anomalías={anomaliasCorregidas}", ct).ConfigureAwait(false);
         await tx.CommitAsync(ct).ConfigureAwait(false);
@@ -1819,6 +1850,9 @@ public sealed partial class SqliteImportacionesRepository
 
         return new MdbMigrationSummary
         {
+            FilasLeidasOrigen = rowsRead,
+            FilasImportadas = rowsImported,
+            FilasOmitidas = rowsOmitted,
             ItemsImportados = items.Count,
             GruposImportados = grupos.Count,
             DestinosImportados = destinos.Count,
@@ -1830,6 +1864,33 @@ public sealed partial class SqliteImportacionesRepository
             AnomaliasCorregidas = anomaliasCorregidas + missingItemDet + orphanRec,
             Advertencias = allWarnings
         };
+    }
+
+    public async Task RecordMdbImportFailureAsync(
+        string rutaOrigen,
+        string usuario,
+        int filasLeidasOrigen,
+        string observacion,
+        CancellationToken ct = default)
+    {
+        await using SqliteConnection conn = await OpenConnectionAsync(ct).ConfigureAwait(false);
+        await using SqliteTransaction tx = conn.BeginTransaction(IsolationLevel.Serializable);
+        string detail = observacion.Length <= 2000 ? observacion : observacion[..2000];
+        await ExecuteTxAsync(
+            conn,
+            tx,
+            """
+            INSERT INTO import_history(timestamp_utc, usuario, tipo_origen, origen_detalle, destino_detalle, leidos_origen, importados_nuevos, omitidos, estado, observacion)
+            VALUES(@ts, @usr, 'Access MDB', @ori, @dst, @leidos, 0, 0, 'FALLIDA', @obs);
+            """,
+            ct,
+            ("@ts", DateTime.UtcNow.ToString("O", CultureInfo.InvariantCulture)),
+            ("@usr", usuario),
+            ("@ori", rutaOrigen),
+            ("@dst", DatabasePath),
+            ("@leidos", Math.Max(0, filasLeidasOrigen)),
+            ("@obs", detail)).ConfigureAwait(false);
+        await tx.CommitAsync(ct).ConfigureAwait(false);
     }
 
     // IAuthRepository

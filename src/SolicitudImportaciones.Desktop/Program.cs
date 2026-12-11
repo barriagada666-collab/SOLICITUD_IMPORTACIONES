@@ -30,7 +30,29 @@ internal static class Program
     [STAThread]
     private static int Main(string[] args)
     {
-        ApplicationConfiguration.Initialize();
+        AppDomain.CurrentDomain.UnhandledException += (_, e) =>
+        {
+            if (e.ExceptionObject is Exception ex)
+            {
+                AppLogger.Error("Runtime", "UnhandledDomainException", $"Excepción no controlada; terminando={e.IsTerminating}.", ex);
+            }
+        };
+        TaskScheduler.UnobservedTaskException += (_, e) =>
+        {
+            AppLogger.Error("Runtime", "UnobservedTaskException", "Excepción no observada en una tarea asíncrona.", e.Exception);
+            e.SetObserved();
+        };
+
+        try
+        {
+            ApplicationConfiguration.Initialize();
+        }
+        catch (Exception ex)
+        {
+            AppLogger.Error("Runtime", "ApplicationInitialization", "No se pudo inicializar Windows Forms.", ex);
+            throw;
+        }
+
         AppSettingsStore settingsStore = new();
         AppLogger.ConfigureDirectory(settingsStore.LogsDirectory);
         AppSettings settings = settingsStore.Load();
@@ -39,20 +61,15 @@ internal static class Program
         bool isInteractiveUi = args.Length == 0;
         System.Windows.Forms.Application.ThreadException += (_, e) =>
         {
-            AppLogger.Error("Excepción de hilo UI no controlada", e.Exception);
+            string? errorLogPath = AppLogger.Error("Runtime", "UiThreadException", "Excepción no controlada en el hilo de interfaz.", e.Exception);
             if (isInteractiveUi)
             {
-                MessageBox.Show($"Error inesperado en interfaz:\n{e.Exception.Message}", "Error del Sistema", MessageBoxButtons.OK, MessageBoxIcon.Error);
+                string logReference = errorLogPath is null
+                    ? "No se pudo guardar un registro detallado en Logs ni en su carpeta de respaldo."
+                    : $"Registro: {errorLogPath}";
+                MessageBox.Show($"Error inesperado en interfaz:\n{e.Exception.Message}\n\n{logReference}", "Error del Sistema", MessageBoxButtons.OK, MessageBoxIcon.Error);
             }
         };
-        AppDomain.CurrentDomain.UnhandledException += (_, e) =>
-        {
-            if (e.ExceptionObject is Exception ex)
-            {
-                AppLogger.Error("Excepción de dominio no controlada", ex);
-            }
-        };
-
         if (args.Length > 0)
         {
             string cmd = args[0].ToLowerInvariant();
@@ -77,9 +94,12 @@ internal static class Program
             }
             catch (Exception ex)
             {
-                AppLogger.Error($"No se pudo inicializar base de datos '{settings.DatabasePath}'", ex);
+                string? errorLogPath = AppLogger.Error("Sqlite", "InitializeDatabase", "No se pudo inicializar la base de datos SQLite.", ex);
+                string logReference = errorLogPath is null
+                    ? "No se pudo guardar un registro detallado en Logs ni en su carpeta de respaldo."
+                    : $"Registro: {errorLogPath}";
                 DialogResult retry = MessageBox.Show(
-                    $"No se pudo abrir la base de datos SQLite:\n{settings.DatabasePath}\n\nDetalle: {ex.Message}\n\n¿Desea seleccionar o configurar otro archivo SQLite?",
+                    $"No se pudo abrir la base de datos SQLite:\n{settings.DatabasePath}\n\nDetalle: {ex.Message}\n{logReference}\n\n¿Desea seleccionar o configurar otro archivo SQLite?",
                     "Error de Inicialización de Base de Datos",
                     MessageBoxButtons.YesNo,
                     MessageBoxIcon.Error);

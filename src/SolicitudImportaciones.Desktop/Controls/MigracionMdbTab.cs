@@ -6,6 +6,7 @@ using SolicitudImportaciones.Desktop.Helpers;
 using SolicitudImportaciones.Desktop.Theme;
 using SolicitudImportaciones.Domain.Entities;
 using SolicitudImportaciones.Domain.Enums;
+using SolicitudImportaciones.Infrastructure.Diagnostics;
 
 namespace SolicitudImportaciones.Desktop.Controls;
 
@@ -256,9 +257,32 @@ public sealed class MigracionMdbTab : TabControlBase
         await Task.Run(() => _settingsStore.Save(_settings));
 
         SetStatus("Ejecutando migración Access -> SQLite WAL v3 en segundo plano...");
-        MdbMigrationSummary sum = await Task.Run(() => _app.ImportFromMdbAsync(path));
+        MdbMigrationSummary sum;
+        try
+        {
+            sum = await Task.Run(() => _app.ImportFromMdbAsync(path));
+        }
+        catch (Exception ex)
+        {
+            _txtLog.Text = $"MIGRACIÓN FALLIDA\n\n{ex.Message}";
+            SetStatus("Falló la migración Access; consulte el registro de errores indicado en el mensaje.");
+            try
+            {
+                await LoadHistoryAsync();
+            }
+            catch (Exception historyException)
+            {
+                AppLogger.Error("AccessImport", "RefreshFailureHistory", "No se pudo actualizar el historial tras el fallo de importación.", historyException);
+            }
+
+            throw;
+        }
+
         StringBuilder sb = new();
         sb.AppendLine("MIGRACIÓN COMPLETADA CON ÉXITO");
+        sb.AppendLine(CultureInfo.InvariantCulture, $"  Filas Access leídas       : {sum.FilasLeidasOrigen:N0}");
+        sb.AppendLine(CultureInfo.InvariantCulture, $"  Filas aplicadas a SQLite  : {sum.FilasImportadas:N0}");
+        sb.AppendLine(CultureInfo.InvariantCulture, $"  Filas omitidas            : {sum.FilasOmitidas:N0}");
         sb.AppendLine(CultureInfo.InvariantCulture, $"  ITEM importados            : {sum.ItemsImportados:N0}");
         sb.AppendLine(CultureInfo.InvariantCulture, $"  GRUPOS importados          : {sum.GruposImportados:N0}");
         sb.AppendLine(CultureInfo.InvariantCulture, $"  DESTINOS importados        : {sum.DestinosImportados:N0}");

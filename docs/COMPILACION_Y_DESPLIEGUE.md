@@ -9,6 +9,13 @@
 
 > El **equipo del usuario final NO requiere** tener instalado .NET 11, Microsoft Excel ni Access Database Engine para operar el instalador Self-Contained o el paquete Portable (salvo si el propio usuario decide ejecutar migraciones OLE DB contra archivos `.mdb` físicos heredados).
 
+### Registros locales
+
+- En instalación normal, los registros se guardan bajo `{carpeta de instalación}\Logs`; los errores se separan por fecha y categoría en `Logs\Errors\yyyy-MM-dd\<módulo>_<operación>.log`.
+- En modo portable, la carpeta es `Logs\` junto al ejecutable. Los archivos diarios se conservan 14 días; la aplicación intenta una copia de respaldo en `%LocalAppData%\Cambiaso\SolicitudImportaciones\Logs` si no puede escribir en la ruta principal.
+- Un fallo de importación Access se registra como `FALLIDA` en el historial SQLite y no se presenta como migración completada. El mensaje de error muestra la ruta del registro detallado.
+- La importación MDB requiere un proveedor ACE/Jet OLE DB de la arquitectura disponible (x64 nativo o x86 vía SysWOW64); el proveedor no se distribuye con el instalador. Si falta, el diagnóstico muestra los proveedores probados y el fallo no modifica datos del lote en SQLite.
+
 ---
 
 ## 2. Regenerar Recursos Gráficos y Compilar la Solución
@@ -37,7 +44,7 @@ Ejecute en **PowerShell 7 (`pwsh`)** desde la raíz del repositorio:
 Este script ejecuta de forma determinista:
 1. Resolución automática del SDK **.NET 11** y compilador **Inno Setup 7 (`ISCC.exe`)**.
 2. Compilación limpia en **Debug** y **Release** con `TreatWarningsAsErrors=true`.
-3. Ejecución completa de las **45 pruebas automatizadas** en `Release`.
+3. Ejecución completa de las **49 pruebas automatizadas** en `Release`.
 4. Publicación `dotnet publish -c Release -r win-x64 --self-contained true`.
 5. Compilación de **`Instalador\SolicitudImportaciones_Setup_v1.3.3_x64_SelfContained.exe`** (el asistente consulta la ruta de destino predeterminada en `C:\Temp\SolicitudImportaciones\`).
 6. Empaquetado portable con bandera **`portable.flag`** en **`Instalador\SolicitudImportaciones_Portable_v1.3.3_win-x64.zip`**.

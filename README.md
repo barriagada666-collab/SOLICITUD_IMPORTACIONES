@@ -80,6 +80,7 @@
 3. Al iniciar por primera vez:
    - En una base nueva, un asistente solicita crear la primera cuenta Administrador con usuario y clave elegidos por la organización; no hay credencial predeterminada. En bases existentes, la migración obliga a cambiar la clave de la cuenta heredada `barriagada` al iniciar sesión. Consulte [la revisión de seguridad](docs/AUDITORIA_REVISION.md) y rote cualquier clave previamente distribuida.
    - Para importar la historia productiva desde Microsoft Access, vaya a **Migración Access (`Ctrl+7`)**, seleccione **`BDPañol.mdb`**, pulse **Auditar BD** y luego **Migrar SQLite WAL**.
+   - Los registros quedan en `Logs\`; los errores se organizan por fecha y módulo en `Logs\Errors\yyyy-MM-dd\`. Si la carpeta de instalación no admite escritura, la aplicación usa `%LocalAppData%\Cambiaso\SolicitudImportaciones\Logs`.
 
 ### Opción B — Paquete Portable (`portable.flag`)
 1. Descargue y descomprima **`SolicitudImportaciones_Portable_v1.3.3_win-x64.zip`** en cualquier carpeta o unidad de red/USB con permisos de escritura.
@@ -115,7 +116,7 @@ dotnet restore SolicitudImportaciones.sln
 dotnet build SolicitudImportaciones.sln -c Debug --no-restore
 dotnet build SolicitudImportaciones.sln -c Release --no-restore
 
-# Ejecutar las 45 pruebas (Unit, Integration, Functional, Stress/Benchmark, UI + RBAC)
+# Ejecutar las 49 pruebas (Unit, Integration, Functional, Stress/Benchmark, UI + RBAC)
 dotnet test SolicitudImportaciones.sln -c Release --no-build --blame-hang-timeout 30s
 
 # Generar instalador Inno Setup 7 + paquete portable + checksums SHA-256

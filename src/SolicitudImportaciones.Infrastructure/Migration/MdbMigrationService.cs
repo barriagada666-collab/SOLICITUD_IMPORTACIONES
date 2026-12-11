@@ -24,6 +24,12 @@ internal delegate Task<(Dictionary<string, List<Dictionary<string, object?>>> Da
 /// </summary>
 public sealed class MdbMigrationService : IMdbImportService
 {
+    private sealed class MigrationAttempt
+    {
+        public int SourceRowsRead { get; set; }
+        public bool PersistenceStarted { get; set; }
+    }
+
     private readonly IImportacionesRepository _repository;
     private readonly MdbTableExtractionDelegate _extractTablesAsync;
 
@@ -75,6 +81,31 @@ public sealed class MdbMigrationService : IMdbImportService
     ];
 
     public async Task<MdbAuditReport> AuditMdbAsync(string mdbPath, CancellationToken ct = default)
+    {
+        try
+        {
+            return await AuditMdbCoreAsync(mdbPath, ct).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException)
+        {
+            throw;
+        }
+        catch (Exception ex)
+        {
+            string fileName = string.IsNullOrWhiteSpace(mdbPath) ? "(sin ruta)" : Path.GetFileName(mdbPath);
+            string? errorLogPath = AppLogger.Error(
+                "AccessAudit",
+                "AuditMdb",
+                $"Falló la auditoría de '{fileName}'.",
+                ex);
+            string errorReference = errorLogPath is null
+                ? "No se pudo guardar un registro detallado en Logs ni en su carpeta de respaldo."
+                : $"Detalle técnico guardado en: {errorLogPath}";
+            throw new InvalidOperationException($"No se pudo auditar '{fileName}'. {errorReference}", ex);
+        }
+    }
+
+    private async Task<MdbAuditReport> AuditMdbCoreAsync(string mdbPath, CancellationToken ct)
     {
         if (string.IsNullOrWhiteSpace(mdbPath) || !File.Exists(mdbPath))
         {
@@ -199,6 +230,63 @@ public sealed class MdbMigrationService : IMdbImportService
 
     public async Task<MdbMigrationSummary> ImportFromMdbAsync(string mdbPath, string usuario, CancellationToken ct = default)
     {
+        MigrationAttempt attempt = new();
+        try
+        {
+            return await ImportFromMdbCoreAsync(mdbPath, usuario, attempt, ct).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException)
+        {
+            throw;
+        }
+        catch (Exception ex)
+        {
+            string fileName = string.IsNullOrWhiteSpace(mdbPath) ? "(sin ruta)" : Path.GetFileName(mdbPath);
+            string rollbackMessage = attempt.PersistenceStarted
+                ? "No se confirmaron cambios de datos en SQLite; la transacción completa se revirtió."
+                : "La base SQLite no fue modificada.";
+            string errorModule = attempt.PersistenceStarted ? "Sqlite" : "AccessImport";
+            string errorOperation = attempt.PersistenceStarted ? "ApplyMdbBatch" : "ImportFromMdb";
+            string? errorLogPath = AppLogger.Error(
+                errorModule,
+                errorOperation,
+                $"Falló la importación de '{fileName}'. Filas leídas antes del fallo: {attempt.SourceRowsRead}.",
+                ex);
+
+            string userMessage = ex is FileNotFoundException or InvalidDataException or InvalidOperationException
+                ? ex.Message
+                : $"No se pudo completar la importación de '{fileName}'.";
+            string historyFailure = string.Empty;
+            try
+            {
+                await _repository.RecordMdbImportFailureAsync(
+                    fileName,
+                    usuario,
+                    attempt.SourceRowsRead,
+                    $"{userMessage} {rollbackMessage}",
+                    CancellationToken.None).ConfigureAwait(false);
+            }
+            catch (Exception historyException)
+            {
+                historyFailure = " No se pudo guardar el intento fallido en el historial SQLite.";
+                AppLogger.Error("Sqlite", "RecordMdbImportFailure", "No se pudo registrar el fallo de importación en SQLite.", historyException);
+            }
+
+            string errorReference = errorLogPath is null
+                ? "No se pudo guardar un registro detallado en Logs ni en su carpeta de respaldo."
+                : $"Detalle técnico guardado en: {errorLogPath}";
+            throw new InvalidOperationException(
+                $"{userMessage} {rollbackMessage}{historyFailure} {errorReference}",
+                ex);
+        }
+    }
+
+    private async Task<MdbMigrationSummary> ImportFromMdbCoreAsync(
+        string mdbPath,
+        string usuario,
+        MigrationAttempt attempt,
+        CancellationToken ct)
+    {
         if (string.IsNullOrWhiteSpace(mdbPath) || !File.Exists(mdbPath))
         {
             throw new FileNotFoundException("No se encontró el archivo Microsoft Access especificado.", mdbPath);
@@ -208,6 +296,7 @@ public sealed class MdbMigrationService : IMdbImportService
         List<string> warnings = [];
         (Dictionary<string, List<Dictionary<string, object?>>> data, _) =
             await _extractTablesAsync(mdbPath, warnings, ct).ConfigureAwait(false);
+        attempt.SourceRowsRead = data.Values.Sum(rows => rows.Count);
         ValidateImportTables(data, warnings);
 
         int anomalias = 0;
@@ -489,6 +578,7 @@ public sealed class MdbMigrationService : IMdbImportService
             }
         }
 
+        int proformasAdicionalesImportadas = 0;
         if (data.TryGetValue("PEDIDO_PROFORMA", out List<Dictionary<string, object?>>? rawProf))
         {
             foreach (Dictionary<string, object?> r in rawProf)
@@ -500,6 +590,7 @@ public sealed class MdbMigrationService : IMdbImportService
                 if (!string.IsNullOrWhiteSpace(prof) || !string.IsNullOrWhiteSpace(path))
                 {
                     pedido.ProformasAdicionales.Add((prof, path));
+                    proformasAdicionalesImportadas++;
                 }
             }
         }
@@ -533,6 +624,12 @@ public sealed class MdbMigrationService : IMdbImportService
             }
         }
 
+        int mappedRows = itemsById.Count + grupos.Count + gruposItem.Count + destinos.Count +
+                         destinosItem.Count + costos.Count + cotById.Count +
+                         cotById.Values.Sum(cot => cot.Detalles.Count) + pedidosById.Count +
+                         pedidosById.Values.Sum(pedido => pedido.Detalles.Count) + recepciones.Count +
+                         proformasAdicionalesImportadas;
+        attempt.PersistenceStarted = true;
         MdbMigrationSummary summary = await _repository.ApplyMdbBatchAsync(
             [.. itemsById.Values],
             grupos,
@@ -547,6 +644,8 @@ public sealed class MdbMigrationService : IMdbImportService
             warnings,
             mdbPath,
             usuario,
+            attempt.SourceRowsRead,
+            mappedRows,
             ct).ConfigureAwait(false);
 
         sw.Stop();
@@ -580,21 +679,32 @@ public sealed class MdbMigrationService : IMdbImportService
         List<string> warnings,
         CancellationToken ct)
     {
+        Exception? nativeFailure = null;
         if (OperatingSystem.IsWindows())
         {
             try
             {
                 return await ExtractNativeOleDbAsync(mdbPath, ct).ConfigureAwait(false);
             }
-            catch (Exception ex) when (ex is InvalidOperationException or PlatformNotSupportedException or OleDbException)
+            catch (Exception ex) when (ex is not OperationCanceledException)
             {
+                nativeFailure = ex;
                 warnings.Add($"Extractor OLEDB x64 no disponible ({ex.Message}); usando puente seguro PowerShell 32 bits (SysWOW64).");
             }
         }
 
-        Dictionary<string, List<Dictionary<string, object?>>> x86Data =
-            await ExtractViaWow64PowerShellAsync(mdbPath, warnings, ct).ConfigureAwait(false);
-        return (x86Data, "SysWOW64-OLEDB-32bit");
+        try
+        {
+            Dictionary<string, List<Dictionary<string, object?>>> x86Data =
+                await ExtractViaWow64PowerShellAsync(mdbPath, warnings, ct).ConfigureAwait(false);
+            return (x86Data, "SysWOW64-OLEDB-32bit");
+        }
+        catch (Exception x86Failure) when (x86Failure is not OperationCanceledException && nativeFailure is not null)
+        {
+            throw new InvalidOperationException(
+                $"Falló la extracción Access en ambos motores. OLE DB x64: {nativeFailure.Message} Puente OLE DB x86 (SysWOW64): {x86Failure.Message} Compruebe que el proveedor ACE/Jet compatible esté instalado y registrado para la arquitectura usada.",
+                new AggregateException(nativeFailure, x86Failure));
+        }
     }
 
     [SupportedOSPlatform("windows")]
@@ -608,7 +718,7 @@ public sealed class MdbMigrationService : IMdbImportService
 
         OleDbConnection? conn = null;
         string usedProvider = string.Empty;
-        Exception? lastError = null;
+        List<Exception> providerErrors = [];
 
         foreach (string prov in providers)
         {
@@ -618,6 +728,7 @@ public sealed class MdbMigrationService : IMdbImportService
                 DataSource = mdbPath
             };
             csb["Mode"] = "Read";
+            csb["Connect Timeout"] = 15;
 
             OleDbConnection candidate = new(csb.ConnectionString);
             try
@@ -627,16 +738,26 @@ public sealed class MdbMigrationService : IMdbImportService
                 usedProvider = prov;
                 break;
             }
-            catch (Exception ex)
+            catch (OperationCanceledException)
             {
-                lastError = ex;
+                candidate.Dispose();
+                throw;
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                providerErrors.Add(new InvalidOperationException($"{prov}: {ex.Message}", ex));
                 candidate.Dispose();
             }
         }
 
         if (conn is null)
         {
-            throw new InvalidOperationException(lastError?.Message ?? "Sin proveedor OLEDB nativo.");
+            string providerDetails = providerErrors.Count == 0
+                ? "No se pudo iniciar ningún proveedor."
+                : string.Join(" | ", providerErrors.Select(error => error.Message));
+            throw new InvalidOperationException(
+                $"No se pudo abrir Access con OLE DB de 64 bits. Proveedores probados: {providerDetails}",
+                providerErrors.Count == 0 ? null : new AggregateException(providerErrors));
         }
 
         await using (conn)
@@ -697,7 +818,8 @@ public sealed class MdbMigrationService : IMdbImportService
             $outJson = $env:SOL_IMP_OUT_JSON
             $ext = [System.IO.Path]::GetExtension($mdbPath)
             $providers = if ($ext -ieq '.accdb') { @('Microsoft.ACE.OLEDB.16.0', 'Microsoft.ACE.OLEDB.12.0') } else { @('Microsoft.Jet.OLEDB.4.0', 'Microsoft.ACE.OLEDB.12.0', 'Microsoft.ACE.OLEDB.16.0') }
-            $conn = $null; $lastErr = $null; $used = ''
+            $conn = $null; $used = ''
+            $providerErrors = New-Object System.Collections.Generic.List[string]
             foreach ($p in $providers) {
                 $cand = $null
                 try {
@@ -705,15 +827,20 @@ public sealed class MdbMigrationService : IMdbImportService
                     $b.Provider = $p
                     $b.DataSource = $mdbPath
                     $b['Mode'] = 'Read'
+                    $b['Connect Timeout'] = 15
                     $cand = New-Object System.Data.OleDb.OleDbConnection($b.ConnectionString)
                     $cand.Open()
                     $conn = $cand; $used = $p; break
                 } catch {
-                    $lastErr = $_
+                    $providerErrors.Add("$p : $($_.Exception.Message)")
                     if ($cand) { $cand.Dispose() }
                 }
             }
-            if ($null -eq $conn) { throw "No se pudo abrir MDB con OLEDB 32-bit: $($lastErr.Exception.Message)" }
+            if ($null -eq $conn) {
+                @{ Error = 'No se pudo abrir el archivo Access con OLE DB de 32 bits.'; Providers = @($providers); ProviderErrors = @($providerErrors.ToArray()) } |
+                    ConvertTo-Json -Depth 4 -Compress | Set-Content -Path $outJson -Encoding UTF8
+                exit 3
+            }
             try {
                 $tables = @('ITEM','COSTOS_ITEM','GRUPOS','GRUPOS_ITEM','DESTINO_ITEM','DESTINOS_ITEM','CONSULTAS_STOCK_ITEM','ITEMS_CONSULTA','COTIZACIONES','DETALLE_COTIZACION','PEDIDOS','DETALLE_PEDIDO','ITEM_RECIBIDOS','PEDIDO_PROFORMA')
                 $schema = $conn.GetSchema('Tables')
@@ -725,6 +852,7 @@ public sealed class MdbMigrationService : IMdbImportService
                     $cmd = $conn.CreateCommand()
                     try {
                         $cmd.CommandText = "SELECT * FROM [$t]"
+                        $cmd.CommandTimeout = 120
                         $rdr = $cmd.ExecuteReader()
                         try {
                             $rows = New-Object System.Collections.Generic.List[object]
@@ -747,6 +875,10 @@ public sealed class MdbMigrationService : IMdbImportService
                     }
                 }
                 @{ Provider = $used; Data = $data } | ConvertTo-Json -Depth 6 -Compress | Set-Content -Path $outJson -Encoding UTF8
+            } catch {
+                @{ Error = "Error durante la lectura de tablas Access: $($_.Exception.Message)"; Providers = @($providers); ProviderErrors = @($providerErrors.ToArray()) } |
+                    ConvertTo-Json -Depth 4 -Compress | Set-Content -Path $outJson -Encoding UTF8
+                exit 4
             } finally {
                 $conn.Dispose()
             }
@@ -768,13 +900,15 @@ public sealed class MdbMigrationService : IMdbImportService
         try
         {
             using Process proc = Process.Start(psi) ?? throw new InvalidOperationException("No se pudo iniciar extractor SysWOW64.");
-            Task<string> stdOutTask = proc.StandardOutput.ReadToEndAsync(ct);
-            Task<string> stdErrTask = proc.StandardError.ReadToEndAsync(ct);
+            using CancellationTokenSource timeoutCts = new(TimeSpan.FromMinutes(2));
+            using CancellationTokenSource linkedCts = CancellationTokenSource.CreateLinkedTokenSource(ct, timeoutCts.Token);
+            Task<string> stdOutTask = proc.StandardOutput.ReadToEndAsync(linkedCts.Token);
+            Task<string> stdErrTask = proc.StandardError.ReadToEndAsync(linkedCts.Token);
 
             try
             {
                 await Task.WhenAll(stdOutTask, stdErrTask).ConfigureAwait(false);
-                await proc.WaitForExitAsync(ct).ConfigureAwait(false);
+                await proc.WaitForExitAsync(linkedCts.Token).ConfigureAwait(false);
             }
             catch (OperationCanceledException)
             {
@@ -790,17 +924,42 @@ public sealed class MdbMigrationService : IMdbImportService
                     AppLogger.Warn("MdbMigration", "KillProcess", $"No se pudo terminar extractor 32-bit tras cancelación: {kex.Message}");
                 }
 
+                if (!ct.IsCancellationRequested)
+                {
+                    throw new TimeoutException("La extracción de Access excedió el límite de dos minutos.");
+                }
+
                 throw;
             }
 
             string err = await stdErrTask.ConfigureAwait(false);
-            if (proc.ExitCode != 0 || !File.Exists(tempJson))
+            if (!File.Exists(tempJson))
             {
-                throw new InvalidOperationException($"Error en extracción Access x86: {err}");
+                throw new InvalidOperationException($"El extractor Access x86 no produjo un diagnóstico estructurado. Código de salida: {proc.ExitCode}. {err}");
             }
 
             string jsonText = await File.ReadAllTextAsync(tempJson, Encoding.UTF8, ct).ConfigureAwait(false);
             using JsonDocument doc = JsonDocument.Parse(jsonText);
+            if (doc.RootElement.TryGetProperty("Error", out JsonElement errorEl))
+            {
+                string errorMessage = errorEl.GetString() ?? "Error no especificado por el extractor x86.";
+                string providerDetails = doc.RootElement.TryGetProperty("ProviderErrors", out JsonElement providerErrorsEl) &&
+                                         providerErrorsEl.ValueKind == JsonValueKind.Array
+                    ? string.Join(" | ", providerErrorsEl.EnumerateArray().Select(error => error.GetString()).Where(error => !string.IsNullOrWhiteSpace(error)))
+                    : string.Empty;
+                string providersTried = doc.RootElement.TryGetProperty("Providers", out JsonElement providersEl) &&
+                                        providersEl.ValueKind == JsonValueKind.Array
+                    ? string.Join(", ", providersEl.EnumerateArray().Select(provider => provider.GetString()).Where(provider => !string.IsNullOrWhiteSpace(provider)))
+                    : string.Empty;
+                throw new InvalidOperationException(
+                    $"{errorMessage} Proveedores x86 evaluados: {providersTried}. {providerDetails} Instale o repare Microsoft Access Database Engine compatible de 32 bits; el instalador de la aplicación no incluye el proveedor OLE DB.");
+            }
+
+            if (proc.ExitCode != 0)
+            {
+                throw new InvalidOperationException($"Error en extracción Access x86 (código {proc.ExitCode}): {err}");
+            }
+
             if (doc.RootElement.TryGetProperty("Provider", out JsonElement provEl))
             {
                 warnings.Add($"Extracción Access ejecutada con éxito vía {provEl.GetString()} (32-bit).");

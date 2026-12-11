@@ -76,6 +76,9 @@ public sealed class MdbAuditReport
 /// <summary>Resumen cuantitativo posterior a una migración completa desde BDPañol.mdb.</summary>
 public sealed class MdbMigrationSummary
 {
+    public int FilasLeidasOrigen { get; set; }
+    public int FilasImportadas { get; set; }
+    public int FilasOmitidas { get; set; }
     public int ItemsImportados { get; set; }
     public int GruposImportados { get; set; }
     public int DestinosImportados { get; set; }
