@@ -14,6 +14,7 @@
 - En instalación normal, los registros se guardan bajo `{carpeta de instalación}\Logs`; los errores se separan por fecha y categoría en `Logs\Errors\yyyy-MM-dd\<módulo>_<operación>.log`.
 - En modo portable, la carpeta es `Logs\` junto al ejecutable. Los archivos diarios se conservan 14 días; la aplicación intenta una copia de respaldo en `%LocalAppData%\Cambiaso\SolicitudImportaciones\Logs` si no puede escribir en la ruta principal.
 - Un fallo de importación Access se registra como `FALLIDA` en el historial SQLite y no se presenta como migración completada. El mensaje de error muestra la ruta del registro detallado.
+- Las acciones no controladas de la interfaz principal muestran la ruta exacta del archivo de error junto al mensaje de excepción.
 - La importación MDB requiere un proveedor ACE/Jet OLE DB de la arquitectura disponible (x64 nativo o x86 vía SysWOW64); el proveedor no se distribuye con el instalador. Si falta, el diagnóstico muestra los proveedores probados y el fallo no modifica datos del lote en SQLite.
 
 ---

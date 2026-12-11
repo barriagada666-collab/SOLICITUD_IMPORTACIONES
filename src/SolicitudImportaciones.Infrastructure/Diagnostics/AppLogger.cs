@@ -126,7 +126,17 @@ public static class AppLogger
                 _lastCleanupDay = dayStamp;
                 try
                 {
-                    CleanupOldLogsLocked(now.LocalDateTime.Date.AddDays(-RetentionDays));
+                    DateTime cutoffDate = now.LocalDateTime.Date.AddDays(-RetentionDays);
+                    CleanupOldLogsLocked(_logsDir, cutoffDate);
+                    string fallbackDirectory = Path.Combine(
+                        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+                        "Cambiaso",
+                        "SolicitudImportaciones",
+                        "Logs");
+                    if (!string.Equals(Path.GetFullPath(_logsDir), Path.GetFullPath(fallbackDirectory), StringComparison.OrdinalIgnoreCase))
+                    {
+                        CleanupOldLogsLocked(fallbackDirectory, cutoffDate);
+                    }
                 }
                 catch (Exception cleanupException)
                 {
@@ -176,9 +186,14 @@ public static class AppLogger
         return sb.ToString();
     }
 
-    private static void CleanupOldLogsLocked(DateTime cutoffDate)
+    private static void CleanupOldLogsLocked(string logsDirectory, DateTime cutoffDate)
     {
-        foreach (string path in Directory.EnumerateFiles(_logsDir, "app_*.log"))
+        if (!Directory.Exists(logsDirectory))
+        {
+            return;
+        }
+
+        foreach (string path in Directory.EnumerateFiles(logsDirectory, "app_*.log"))
         {
             if (File.GetLastWriteTime(path) < cutoffDate)
             {
@@ -186,7 +201,7 @@ public static class AppLogger
             }
         }
 
-        string errorsRoot = Path.Combine(_logsDir, "Errors");
+        string errorsRoot = Path.Combine(logsDirectory, "Errors");
         if (!Directory.Exists(errorsRoot))
         {
             return;

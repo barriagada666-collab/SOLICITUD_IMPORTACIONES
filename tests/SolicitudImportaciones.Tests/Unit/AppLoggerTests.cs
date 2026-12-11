@@ -15,14 +15,15 @@ public sealed class AppLoggerTests
 
         try
         {
-            AppLogger.Error(
+            string? errorPath = AppLogger.Error(
                 "AccessImport",
                 "ImportFromMdb",
                 "Fallo sintético de prueba; Password=visible-secret",
                 new InvalidOperationException("ACE no disponible; User ID='visible-user'; Token=\"visible-token\""));
 
-            string errorPath = AppLogger.GetErrorLogPath("AccessImport", "ImportFromMdb");
-            string contents = File.ReadAllText(errorPath);
+            string expectedPath = AppLogger.GetErrorLogPath("AccessImport", "ImportFromMdb");
+            Assert.Equal(expectedPath, errorPath);
+            string contents = File.ReadAllText(errorPath!);
             Assert.StartsWith(Path.Combine(temporaryDirectory, "Errors"), AppLogger.ErrorsDirectory, StringComparison.OrdinalIgnoreCase);
             Assert.Contains("Fallo sintético de prueba", contents, StringComparison.Ordinal);
             Assert.Contains("ACE no disponible", contents, StringComparison.Ordinal);

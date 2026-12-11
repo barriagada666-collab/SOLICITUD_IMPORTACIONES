@@ -552,9 +552,21 @@ public sealed class MainForm : Form, INavigationBridge
         }
         catch (Exception ex)
         {
-            AppLogger.Error("Error en MainForm", ex);
+            string? errorLogPath = AppLogger.Error(
+                "MainForm",
+                "RunSafeHost",
+                "Error no controlado en una acción principal de la interfaz.",
+                ex);
+            string logReference = errorLogPath is null
+                ? "No se pudo guardar un registro detallado en Logs ni en su carpeta de respaldo."
+                : $"Registro: {errorLogPath}";
             SetStatus($"Error: {ex.Message}");
-            MessageBox.Show(this, ex.Message, "Solicitud de Importaciones", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+            MessageBox.Show(
+                this,
+                $"{ex.Message}\n\n{logReference}",
+                "Solicitud de Importaciones",
+                MessageBoxButtons.OK,
+                MessageBoxIcon.Warning);
         }
     }
 
