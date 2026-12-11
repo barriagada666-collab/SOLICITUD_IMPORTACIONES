@@ -80,6 +80,34 @@ public sealed class MdbMigrationService : IMdbImportService
         "PEDIDO_PROFORMA"
     ];
 
+    [SupportedOSPlatform("windows")]
+    internal static string BuildOleDbConnectionString(string provider, string mdbPath)
+    {
+        OleDbConnectionStringBuilder builder = new()
+        {
+            Provider = provider,
+            DataSource = mdbPath
+        };
+        builder["Mode"] = "Read";
+
+        const string dataSourceKeyword = "DataSource=";
+        string connectionString = builder.ConnectionString;
+        int dataSourceIndex = connectionString.IndexOf(dataSourceKeyword, StringComparison.OrdinalIgnoreCase);
+        if (dataSourceIndex < 0)
+        {
+            if (connectionString.Contains("Data Source=", StringComparison.OrdinalIgnoreCase))
+            {
+                return connectionString;
+            }
+
+            throw new InvalidOperationException("No se pudo construir la ruta de datos OLE DB.");
+        }
+
+        return connectionString[..dataSourceIndex] +
+               "Data Source=" +
+               connectionString[(dataSourceIndex + dataSourceKeyword.Length)..];
+    }
+
     public async Task<MdbAuditReport> AuditMdbAsync(string mdbPath, CancellationToken ct = default)
     {
         try
@@ -298,6 +326,9 @@ public sealed class MdbMigrationService : IMdbImportService
             await _extractTablesAsync(mdbPath, warnings, ct).ConfigureAwait(false);
         attempt.SourceRowsRead = data.Values.Sum(rows => rows.Count);
         ValidateImportTables(data, warnings);
+        int nonMigratedSnapshotRows =
+            (data.TryGetValue("CONSULTAS_STOCK_ITEM", out List<Dictionary<string, object?>>? stockQueries) ? stockQueries.Count : 0) +
+            (data.TryGetValue("ITEMS_CONSULTA", out List<Dictionary<string, object?>>? queriedItems) ? queriedItems.Count : 0);
 
         int anomalias = 0;
         string mdbFileName = Path.GetFileName(mdbPath);
@@ -629,6 +660,30 @@ public sealed class MdbMigrationService : IMdbImportService
                          cotById.Values.Sum(cot => cot.Detalles.Count) + pedidosById.Count +
                          pedidosById.Values.Sum(pedido => pedido.Detalles.Count) + recepciones.Count +
                          proformasAdicionalesImportadas;
+        if (mappedRows < 0 || mappedRows > attempt.SourceRowsRead)
+        {
+            throw new InvalidDataException("Los conteos de filas Access mapeadas y leídas son inconsistentes; no se inició la persistencia.");
+        }
+
+        int rowsWithoutMappedEntity = attempt.SourceRowsRead - mappedRows;
+        if (nonMigratedSnapshotRows > rowsWithoutMappedEntity)
+        {
+            throw new InvalidDataException("El conteo de tablas snapshot no coincide con las filas Access sin entidad importable.");
+        }
+
+        if (nonMigratedSnapshotRows > 0)
+        {
+            warnings.Add(
+                $"Se omitieron {nonMigratedSnapshotRows} filas de CONSULTAS_STOCK_ITEM/ITEMS_CONSULTA; son snapshots y no se migran al modelo SQLite.");
+        }
+
+        int unmappedImportRows = rowsWithoutMappedEntity - nonMigratedSnapshotRows;
+        if (unmappedImportRows > 0)
+        {
+            warnings.Add(
+                $"Se omitieron {unmappedImportRows} filas de tablas migrables que no pudieron mapearse por registros no válidos o duplicados.");
+        }
+
         attempt.PersistenceStarted = true;
         MdbMigrationSummary summary = await _repository.ApplyMdbBatchAsync(
             [.. itemsById.Values],
@@ -722,15 +777,7 @@ public sealed class MdbMigrationService : IMdbImportService
 
         foreach (string prov in providers)
         {
-            OleDbConnectionStringBuilder csb = new()
-            {
-                Provider = prov,
-                DataSource = mdbPath
-            };
-            csb["Mode"] = "Read";
-            csb["Connect Timeout"] = 15;
-
-            OleDbConnection candidate = new(csb.ConnectionString);
+            OleDbConnection candidate = new(BuildOleDbConnectionString(prov, mdbPath));
             try
             {
                 await candidate.OpenAsync(ct).ConfigureAwait(false);
@@ -827,8 +874,8 @@ public sealed class MdbMigrationService : IMdbImportService
                     $b.Provider = $p
                     $b.DataSource = $mdbPath
                     $b['Mode'] = 'Read'
-                    $b['Connect Timeout'] = 15
-                    $cand = New-Object System.Data.OleDb.OleDbConnection($b.ConnectionString)
+                    $cs = [regex]::Replace($b.ConnectionString, '(?i)(^|;)\s*DataSource=', '$1Data Source=')
+                    $cand = New-Object System.Data.OleDb.OleDbConnection($cs)
                     $cand.Open()
                     $conn = $cand; $used = $p; break
                 } catch {

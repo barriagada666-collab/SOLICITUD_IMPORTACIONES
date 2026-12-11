@@ -2,6 +2,18 @@
 
 Todas las modificaciones relevantes de **Solicitud de Importaciones** se documentan en este archivo siguiendo [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) y [Versionado Semántico](https://semver.org/lang/es/).
 
+## [1.3.5] - 11-12-2026
+
+### Reparado
+- El importador ACE/Jet construye una cadena OLE DB compatible con `Data Source`, elimina `Connect Timeout` incompatible y conserva `Mode=Read` para abrir MDB sin escritura.
+- La historia registra `COMPLETADA` solo después de validar los conteos, ejecutar `quick_check` y confirmar cero violaciones de claves foráneas en la transacción SQLite.
+- El resumen explica las filas omitidas de snapshots de consulta, filas migrables no mapeables y relaciones padre inválidas, sin confundirlas con una importación completa de esos registros.
+
+### Pruebas
+- Se añadieron regresiones sintéticas para la cadena OLE DB y el conteo/aviso de tablas snapshot excluidas.
+- Se verificó una importación MDB real del usuario en una SQLite temporal aislada; no se guardaron ni publicaron el archivo, sus filas ni métricas de negocio.
+- Suite completa: 51/51 pruebas aprobadas en Debug y 51/51 en Release.
+
 ## [1.3.4] - 11-12-2026
 
 ### Reparado
