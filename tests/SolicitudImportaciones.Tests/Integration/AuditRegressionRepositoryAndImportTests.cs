@@ -1,5 +1,6 @@
 using SolicitudImportaciones.Domain.Entities;
 using SolicitudImportaciones.Domain.Enums;
+using SolicitudImportaciones.Infrastructure.Migration;
 using SolicitudImportaciones.Tests.Helpers;
 using Xunit;
 
@@ -7,6 +8,124 @@ namespace SolicitudImportaciones.Tests.Integration;
 
 public sealed class AuditRegressionRepositoryAndImportTests
 {
+    [Fact]
+    public async Task ImportFromMdbAsyncRejectsFilesWithoutCoreTablesBeforeWritingHistory()
+    {
+        using TestAppContext ctx = await TestAppContext.CreateAsync();
+        string mdbPath = Path.Combine(ctx.TempDirectory, "synthetic-invalid.mdb");
+        await File.WriteAllBytesAsync(mdbPath, []);
+
+        Dictionary<string, List<Dictionary<string, object?>>> tables = new(StringComparer.OrdinalIgnoreCase)
+        {
+            ["UNRELATED_TABLE"] = []
+        };
+        MdbMigrationService migration = new(
+            ctx.Repository,
+            (_, _, _) => Task.FromResult((tables, "synthetic-fixture")));
+
+        await Assert.ThrowsAsync<InvalidDataException>(() => migration.ImportFromMdbAsync(mdbPath, "test"));
+        Assert.Empty(await ctx.Repository.GetImportHistoryAsync());
+    }
+
+    [Fact]
+    public async Task ImportFromMdbAsyncMapsAndPersistsSyntheticAccessTables()
+    {
+        using TestAppContext ctx = await TestAppContext.CreateAsync();
+        string mdbPath = Path.Combine(ctx.TempDirectory, "synthetic-valid.mdb");
+        await File.WriteAllBytesAsync(mdbPath, []);
+        Dictionary<string, List<Dictionary<string, object?>>> tables = new(StringComparer.OrdinalIgnoreCase)
+        {
+            ["ITEM"] =
+            [
+                new() { ["ID_ITEM"] = 7, ["COD_SAP"] = "SYN-007", ["COD_PROVEEDOR"] = "V-007", ["DESC_ITEM"] = "ITEM SINTETICO", ["D_STOCK_UNIDAD"] = 2m, ["DIAS_ENTREGA"] = 3m, ["PRIORIDAD_ITEM"] = 1 }
+            ],
+            ["COSTOS_ITEM"] =
+            [
+                new() { ["ID_ITEM"] = 7, ["ID_COSTO"] = 1, ["COD_SAP"] = "SYN-007", ["FECHA"] = new DateTime(2026, 1, 2), ["MONEDA"] = "USD", ["COSTO_ITEM"] = 5m }
+            ],
+            ["GRUPOS"] =
+            [
+                new() { ["ID_GRUPO"] = 4, ["DESC_GRUPO"] = "GRUPO SINTETICO" }
+            ],
+            ["GRUPOS_ITEM"] =
+            [
+                new() { ["ID_GRUPO"] = 4, ["ID_ITEM"] = 7, ["COD_SAP"] = "SYN-007" }
+            ],
+            ["DESTINO_ITEM"] =
+            [
+                new() { ["ID_DESTINO"] = 3, ["DESC_DESTINO"] = "DESTINO SINTETICO" }
+            ],
+            ["DESTINOS_ITEM"] =
+            [
+                new() { ["ID_ITEM"] = 7, ["ID_DESTINO"] = 3 }
+            ],
+            ["COTIZACIONES"] =
+            [
+                new() { ["ID_COTIZACION"] = 2, ["FECHA_COTIZACION"] = new DateTime(2026, 1, 3), ["PROVEEDOR"] = "PROVEEDOR SINTETICO" }
+            ],
+            ["DETALLE_COTIZACION"] =
+            [
+                new() { ["ID_COTIZACION"] = 2, ["ID_ITEM"] = 7, ["COD_SAP"] = "SYN-007", ["COD_PROVEEDOR"] = "V-007", ["DESC_ITEM"] = "ITEM SINTETICO", ["CANTIDAD"] = 2m }
+            ],
+            ["PEDIDOS"] =
+            [
+                new() { ["ID_PEDIDO"] = "PE-SYNTH-1", ["PLANTA"] = "PE", ["FECHA_PEDIDO"] = new DateTime(2026, 2, 1), ["ESTADO_PEDIDO"] = "Activo", ["TRAMITE_PEDIDO"] = "Repuesto", ["ASUNTO_PEDIDO"] = "PEDIDO SINTETICO", ["SUBTOTAL"] = 10m, ["TOTAL"] = 10m, ["USD_CLP_OBSERVADO"] = 900m, ["TOTAL_PESOS"] = 9000m }
+            ],
+            ["DETALLE_PEDIDO"] =
+            [
+                new() { ["ID_PEDIDO"] = "PE-SYNTH-1", ["ID_ITEM"] = 7, ["POSICION"] = 1, ["CANTIDAD"] = 2m, ["COSTO_ITEM"] = 5m, ["MONEDA"] = "USD", ["ESTADO_RECEPCION"] = "Pendiente", ["PROFORMA"] = "PF-SYN-1", ["PATH_PROFORMA"] = "synthetic.pdf" }
+            ],
+            ["ITEM_RECIBIDOS"] =
+            [
+                new() { ["ID_PEDIDO"] = "PE-SYNTH-1", ["ID_ITEM"] = 7, ["N_INGRESO"] = 1, ["FECHA_INGRESO"] = new DateTime(2026, 2, 2), ["CANTIDAD"] = 1m, ["OBSERVACION"] = "INGRESO SINTETICO", ["USUARIO"] = "TEST" }
+            ],
+            ["PEDIDO_PROFORMA"] =
+            [
+                new() { ["ID_PEDIDO"] = "PE-SYNTH-1", ["PROFORMA"] = "PF-SYN-2", ["PATH_PROFORMA"] = "synthetic-2.pdf" }
+            ]
+        };
+        foreach (List<Dictionary<string, object?>> rows in tables.Values)
+        {
+            for (int i = 0; i < rows.Count; i++)
+            {
+                rows[i] = new Dictionary<string, object?>(rows[i], StringComparer.OrdinalIgnoreCase);
+            }
+        }
+
+        MdbMigrationService migration = new(
+            ctx.Repository,
+            (_, _, _) => Task.FromResult((tables, "synthetic-fixture")));
+
+        MdbMigrationSummary summary = await migration.ImportFromMdbAsync(mdbPath, "test");
+
+        Assert.Equal(1, summary.ItemsImportados);
+        Assert.Equal(1, summary.GruposImportados);
+        Assert.Equal(1, summary.DestinosImportados);
+        Assert.Equal(1, summary.CostosImportados);
+        Assert.Equal(1, summary.CotizacionesImportadas);
+        Assert.Equal(1, summary.PedidosImportados);
+        Assert.Equal(1, summary.DetallesPedidoImportados);
+        Assert.Equal(1, summary.RecepcionesImportadas);
+        Assert.Empty(summary.Advertencias);
+
+        RepuestoItem? item = await ctx.Repository.GetItemByIdAsync(7);
+        Assert.Equal("SYN-007", item?.CodSap);
+        Assert.Contains(await ctx.Repository.GetGruposAsync(), group => group.Nombre == "GRUPO SINTETICO");
+        Assert.Single(await ctx.Repository.GetDestinosPorItemAsync(7));
+        Assert.Single(await ctx.Repository.GetCostosPorItemAsync(7));
+
+        Cotizacion? quote = await ctx.Repository.GetCotizacionCompletaAsync(2);
+        Assert.NotNull(quote);
+        Assert.Equal("PROVEEDOR SINTETICO", quote.Proveedor);
+        Assert.Single(quote.Detalles);
+
+        PedidoImportacion? order = await ctx.Repository.GetPedidoCompletoAsync("PE-SYNTH-1");
+        Assert.NotNull(order);
+        Assert.Equal(2, order.ProformasAdicionales.Count);
+        Assert.Equal(2m, order.Detalles.Single().Cantidad);
+        Assert.Single(await ctx.Repository.GetRecepcionesItemAsync("PE-SYNTH-1", 7));
+    }
+
     [Fact]
     public async Task ApplyMdbBatchAsyncReimportacionNoEliminaHijosPorCascadeYPreservaPedidoProforma()
     {

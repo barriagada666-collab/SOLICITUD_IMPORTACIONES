@@ -1,4 +1,4 @@
-# Solicitud de Importaciones v1.3.2 — Cambiaso Hnos. S.A.C.
+# Solicitud de Importaciones v1.3.3 — Cambiaso Hnos. S.A.C.
 
 <div align="center">
 
@@ -9,8 +9,8 @@
 ![.NET 11](https://img.shields.io/badge/.NET-11.0%20WinForms%20x64-0B3C5D?style=for-the-badge)
 ![SQLite WAL v3](https://img.shields.io/badge/Database-SQLite%20WAL%20v3-0891B2?style=for-the-badge)
 ![Inno Setup 7](https://img.shields.io/badge/Installer-Inno%20Setup%207%20Zero--Dep-059669?style=for-the-badge)
-![Tests](https://img.shields.io/badge/Automated%20Tests-43%2F43%20Passed-059669?style=for-the-badge)
-![Version](https://img.shields.io/badge/Release-v1.3.2-C9A46E?style=for-the-badge)
+![Tests](https://img.shields.io/badge/Automated%20Tests-45%2F45%20Passed-059669?style=for-the-badge)
+![Version](https://img.shields.io/badge/Release-v1.3.3-C9A46E?style=for-the-badge)
 
 </div>
 
@@ -18,17 +18,17 @@
 
 ## Descripción General
 
-**Solicitud de Importaciones v1.3.2** moderniza y reemplaza íntegramente la plataforma legacy basada en Excel VBA (`Generacion de pedidos Repuestos P020.xls`, `Recepcion De Importaciones P020.xls`) y Microsoft Access (`BDPañol.mdb`), consolidando toda la lógica operativa en **.NET 11 (`net11.0-windows` WinForms x64)** con persistencia transaccional **SQLite WAL v3**, **cero dependencias externas en el cliente**, **reportes Excel/PDF/Impresión GDI+ corporativos de alta precisión** y **menús contextuales de clic derecho completos en todos los formularios**.
+**Solicitud de Importaciones v1.3.3** moderniza y reemplaza íntegramente la plataforma legacy basada en Excel VBA (`Generacion de pedidos Repuestos P020.xls`, `Recepcion De Importaciones P020.xls`) y Microsoft Access (`BDPañol.mdb`), consolidando toda la lógica operativa en **.NET 11 (`net11.0-windows` WinForms x64)** con persistencia transaccional **SQLite WAL v3**, **cero dependencias externas en el cliente**, **reportes Excel/PDF/Impresión GDI+ corporativos de alta precisión** y **menús contextuales de clic derecho completos en todos los formularios**.
 
-> **Estado:** `v1.3.2` publicada el 11-12-2026 con instalador, portable y checksums generados por GitHub Actions. Los artefactos de `v1.3.1` quedan como históricos. Véase la [Release v1.3.2](https://github.com/barriagada666-collab/SOLICITUD_IMPORTACIONES/releases/tag/v1.3.2), [CHANGELOG.md](CHANGELOG.md), [AUDITORIA.md](AUDITORIA.md) e [INFORME_FINAL.md](INFORME_FINAL.md).
+> **Versión:** `v1.3.3`. Los paquetes oficiales y sus checksums se publican en [GitHub Releases](https://github.com/barriagada666-collab/SOLICITUD_IMPORTACIONES/releases). Véanse [CHANGELOG.md](CHANGELOG.md), [AUDITORIA.md](AUDITORIA.md) e [INFORME_FINAL.md](INFORME_FINAL.md).
 
-### Mejoras Clave (`v1.3.2`)
+### Mejoras Clave (`v1.3.3`)
 
 - **Alta inicial segura:** bases nuevas arrancan sin usuarios y crean el primer administrador desde un asistente; la migración v7 fuerza la rotación de la clave heredada en instalaciones existentes.
 - **DE / PARA / CC editable por solicitud:** nuevo diálogo de remitentes/destinatarios con restauración desde la configuración de planta (esquema v6).
 - **Edición completa de líneas:** diálogo de detalle de pedido y edición/reordenamiento/duplicación de líneas en cotizaciones.
 - **Precisión de 3 decimales** y sincronización del catálogo protegida por el permiso `EditarMaestroItems`.
-- **Validación:** 43/43 pruebas en Debug y Release; compilación estricta con 0 advertencias y 0 errores.
+- **Validación:** 45/45 pruebas en Debug y Release; compilación estricta con 0 advertencias y 0 errores.
 
 ### Mejoras Clave (`v1.3.1`)
 
@@ -75,14 +75,14 @@
 ## Instalación y Uso Rápido (Usuario Final)
 
 ### Opción A — Instalador Corporativo Zero Dependencias (Recomendado)
-1. Descargue **`SolicitudImportaciones_Setup_v1.3.1_x64_SelfContained.exe`** desde la sección [Releases](https://github.com/barriagada666-collab/SOLICITUD_IMPORTACIONES/releases) (ver detalles y SHA-256 en [Instalador/README.md](Instalador/README.md)).
+1. Descargue **`SolicitudImportaciones_Setup_v1.3.3_x64_SelfContained.exe`** desde la sección [Releases](https://github.com/barriagada666-collab/SOLICITUD_IMPORTACIONES/releases) (ver detalles y SHA-256 en [Instalador/README.md](Instalador/README.md)).
 2. Ejecute el asistente: preguntará siempre la carpeta de destino (por defecto **`C:\Temp\SolicitudImportaciones\`**) sin requerir permisos de administrador elevados.
 3. Al iniciar por primera vez:
    - En una base nueva, un asistente solicita crear la primera cuenta Administrador con usuario y clave elegidos por la organización; no hay credencial predeterminada. En bases existentes, la migración obliga a cambiar la clave de la cuenta heredada `barriagada` al iniciar sesión. Consulte [la revisión de seguridad](docs/AUDITORIA_REVISION.md) y rote cualquier clave previamente distribuida.
    - Para importar la historia productiva desde Microsoft Access, vaya a **Migración Access (`Ctrl+7`)**, seleccione **`BDPañol.mdb`**, pulse **Auditar BD** y luego **Migrar SQLite WAL**.
 
 ### Opción B — Paquete Portable (`portable.flag`)
-1. Descargue y descomprima **`SolicitudImportaciones_Portable_v1.3.1_win-x64.zip`** en cualquier carpeta o unidad de red/USB con permisos de escritura.
+1. Descargue y descomprima **`SolicitudImportaciones_Portable_v1.3.3_win-x64.zip`** en cualquier carpeta o unidad de red/USB con permisos de escritura.
 2. Ejecute **`SolicitudImportaciones.exe`**. Al detectar **`portable.flag`**, el sistema guardará automáticamente `Config\appsettings.json`, `Data\solicitud_importaciones.db` (SQLite WAL v3) y `Logs\` junto al ejecutable.
 
 ---
@@ -95,7 +95,7 @@ SOLICITUD_IMPORTACIONES/
 ├── docs/                        # Auditoría integral, manuales, arquitectura y capturas v1.3.1
 ├── installer/                   # Script Inno Setup 7, AssetBuilder GDI+ y assets v1.3.1
 ├── Instalador/                  # Artefactos finales Release, paquete portable y SHA-256
-├── legacy/                      # Referencia histórica (conexion.udl y plantillas/macros .xls)
+├── legacy/                      # Referencia histórica excluida de los archivos fuente de Release
 ├── scripts/Build-Release.ps1    # Automatización integral Build + Test + Publish + Inno Setup 7
 ├── src/
 │   ├── SolicitudImportaciones.Domain/
@@ -115,7 +115,7 @@ dotnet restore SolicitudImportaciones.sln
 dotnet build SolicitudImportaciones.sln -c Debug --no-restore
 dotnet build SolicitudImportaciones.sln -c Release --no-restore
 
-# Ejecutar las 43 pruebas (Unit, Integration, Functional, Stress/Benchmark, UI + RBAC)
+# Ejecutar las 45 pruebas (Unit, Integration, Functional, Stress/Benchmark, UI + RBAC)
 dotnet test SolicitudImportaciones.sln -c Release --no-build --blame-hang-timeout 30s
 
 # Generar instalador Inno Setup 7 + paquete portable + checksums SHA-256

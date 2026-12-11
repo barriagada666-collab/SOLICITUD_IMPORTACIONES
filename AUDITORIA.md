@@ -1,56 +1,50 @@
-# Auditoría integral del repositorio
+# Auditoría del repositorio
 
-**Fecha:** 11-12-2026  
-**Rama base:** `main` @ `52b79d5` (`v1.3.1`)  
-**Estado final:** compila y pasa todas las pruebas; **`v1.3.2` publicada** con instalador, portable y checksums verificados.
+## Estado de esta revisión
 
-## 1. Plataforma y estructura
+Se revisó el árbol de trabajo de la rama de auditoría para preparar la versión `1.3.3`. La revisión combinó inventario y búsquedas estáticas sobre los 116 archivos rastreados y 60 archivos C#, con lectura directa de las áreas de seguridad, migración Access, persistencia, interfaz de migración, proyectos, empaquetado, workflows y documentación. No fue una lectura manual línea por línea de todos los archivos.
 
-- **Lenguaje/framework:** C# sobre .NET 11, WinForms (`net11.0-windows`), bibliotecas `net11.0`.
-- **SDK:** `global.json` fija `11.0.100` con `rollForward: latestFeature`. El entorno solo tenía SDK .NET 10; se instaló el SDK 11 oficial en una carpeta temporal de OpenCode para validar, sin cambiar `global.json`.
-- **Solución:** 5 proyectos (`Domain`, `Application`, `Infrastructure`, `Desktop`, `Tests`) más `installer/AssetBuilder`.
-- **Persistencia:** SQLite en WAL; esquema interno migrado hasta v7.
-- **Scripts/workflows:** `scripts/Build-Release.ps1`, CI y release de GitHub Actions; instalador Inno Setup 7.
+La corrección del importador y las validaciones descritas abajo están completadas. La Release `v1.3.3` se publicó en GitHub; la extracción contra un archivo MDB real no se probó.
 
-## 2. Hallazgos corregidos
+## Plataforma y alcance
 
-| Área | Hallazgo | Corrección |
-| --- | --- | --- |
-| Seguridad | Base nueva con administrador y contraseña fija conocida. | Se eliminó el sembrado; alta inicial desde `FirstAdminSetupDialog` con validación, transacción serializable, PBKDF2 y auditoría. |
-| Seguridad | Cuenta heredada `barriagada` podía conservar la clave publicada. | Migración v7 no destructiva que fuerza el cambio de clave. |
-| Seguridad | CLI de auditoría/importación/captura con autenticación incrustada. | Variables de entorno obligatorias y error controlado si faltan. |
-| Permisos | La sincronización del catálogo maestro se ejecutaba sin exigir `EditarMaestroItems`. | Sincronización condicionada por permiso en el servicio de aplicación y prueba de regresión. |
-| Validación | `HashPassword` no aplicaba la política de complejidad ni un máximo de longitud. | Valida complejidad y límite de 256 caracteres. |
-| Calidad | Un test esperaba 2 decimales mientras el exportador usa hasta 3. | Expectativa corregida. |
-| Diseño | Parámetro nuevo después de `CancellationToken` (CA1068). | Sobrecargas con el token siempre al final; sin suprimir analizadores. |
-| Entorno | NuGet sin fuentes configuradas (`NU1100`). | Restore con fuente explícita NuGet.org, sin tocar la configuración global. |
+- C# / .NET 11, WinForms x64, SQLite en modo WAL.
+- Cinco proyectos de solución: `Domain`, `Application`, `Infrastructure`, `Desktop` y `Tests`; más el generador de recursos del instalador.
+- Revisión de configuración .NET/NuGet, scripts PowerShell, workflows CI/release, instalador Inno Setup y documentación de usuario/desarrollo.
+- Revisión estática de duplicados exactos y patrones como `TODO`/`FIXME`, `NotImplementedException`, capturas vacías y llamadas bloqueantes.
 
-## 3. Optimizaciones y limpieza
+## Hallazgos y cambios de esta rama
 
-- No se eliminaron dependencias: `ClosedXML`, `iTextSharp.LGPLv2.Core`, `Microsoft.Data.Sqlite` y `System.Data.OleDb` son necesarias para exportación, persistencia y migración; las de pruebas son las del runner xUnit.
-- Se revisaron duplicados exactos entre los 60 archivos `.cs` fuente: ninguno.
-- Se revisaron `TODO`/`FIXME`, `NotImplementedException`, `catch {}` vacíos y llamadas bloqueantes: no se encontraron casos nuevos en el código fuente, salvo el arranque CLI deliberado (`GetAwaiter().GetResult()` en `Main`) y `DoEvents` acotado al modo `--capture-screenshots`.
-- Los cambios locales preexistentes de la rama (precisión a 3 decimales, DE/PARA/CC, nuevos diálogos, sincronización de catálogo) se conservaron y se validaron con la suite completa.
+| Área | Cambio |
+| --- | --- |
+| Importación Access | Se detectó que un archivo extraído sin `ITEM`, `PEDIDOS` o `DETALLE_PEDIDO` podía continuar con colecciones vacías y aparentar una migración completada. Ahora se valida la presencia de esas tablas núcleo antes de mapear o persistir; tablas migrables opcionales ausentes se informan como advertencias. |
+| Pruebas de importación | Se añadió un punto de inyección interno para usar fixtures sintéticos y probar tanto el rechazo de una fuente incompleta como el mapeo y persistencia de un lote de migración. |
+| Seguridad | `VerifyPassword` rechaza contraseñas mayores a 256 caracteres y salt/hash con tamaños no admitidos antes de ejecutar PBKDF2; se añadieron regresiones. |
+| Release | Se fijó Inno Setup 7.1.1 con verificación SHA-256, se validan versión/tag y la rama para ejecución manual, y el empaquetador regenera los recursos de versión sin borrar instaladores/ZIP históricos. |
+| Publicación de fuentes | `.gitattributes` excluye del archivo fuente de Release el material `legacy`, el informe de base heredada y el checksum generado. Esto no elimina dichos archivos del historial Git. |
 
-## 4. Validación
+## Validación observada
 
-```text
-dotnet build -c Debug   -> 0 advertencias, 0 errores
-dotnet build -c Release -> 0 advertencias, 0 errores
-dotnet test  -c Debug   -> 43/43 aprobadas
-dotnet test  -c Release -> 43/43 aprobadas
-dotnet list package --vulnerable --include-transitive -> sin paquetes vulnerables
-```
+| Comprobación | Resultado |
+| --- | --- |
+| Build Debug | Correcto, 0 advertencias y 0 errores |
+| Build Release | Correcto, 0 advertencias y 0 errores |
+| Tests Debug | 45/45 aprobados |
+| Tests Release | 45/45 aprobados |
+| GitHub Release | [v1.3.3](https://github.com/barriagada666-collab/SOLICITUD_IMPORTACIONES/releases/tag/v1.3.3), publicada por workflow exitoso |
+| Setup publicado | 50.884.564 bytes; SHA-256 `99bf1001fd46fae4f9e6400b04ae42a4b3c402677d94d96c1a0551f8a1bcf633` |
+| ZIP publicado | 71.039.110 bytes; SHA-256 `9acb0a2a7b4a4b6beabb40d30ac837fd30f5d2bbe73839adf15c20fd33f26ab9` |
+| Hashes | El manifiesto descargado de Release coincide con los digests de ambos assets informados por GitHub |
+| Sondeo portable/SQLite | `PortableMode=True`; SQLite WAL y `QuickCheck=ok` en una base sintética temporal |
+| Extracción desde MDB/ACE real | No probada; no se dispone de un entorno ACE funcional ni de un MDB sintético de prueba |
 
-Se usó `--blame-hang-timeout 30s` para acotar bloqueos. La release v1.3.2 se generó en GitHub Actions y sus SHA-256 se verificaron contra los digests de la API de GitHub. Los artefactos v1.3.1 anteriores quedan como históricos.
+Los tests sintéticos verifican el camino de validación, mapeo y persistencia, pero no sustituyen una prueba de extracción real a través de OLE DB. No se usaron datos productivos.
+GitHub Actions anotó una deprecación no bloqueante de Node.js 20 para `actions/checkout@v4` y `actions/setup-dotnet@v4`; todos los pasos del workflow terminaron correctamente.
 
-## 5. Alcance no cubierto
+## Límites
 
-- Validación visual manual de todos los formularios en distintas resoluciones/DPI.
-- Perfilado de RAM/CPU; no se dispone de métricas medidas.
-- Migración v7 sobre una copia de una base productiva real.
-
-## Publicación
-
-- `v1.3.2` publicada en GitHub: https://github.com/barriagada666-collab/SOLICITUD_IMPORTACIONES/releases/tag/v1.3.2
-- Workflow de release exitoso: https://github.com/barriagada666-collab/SOLICITUD_IMPORTACIONES/actions/runs/48804025343
+- No se hizo revisión manual línea por línea de los 116 archivos ni inspección visual manual de cada formulario en distintas resoluciones/DPI.
+- No se midieron CPU, memoria ni tiempos de inicio con un perfilador.
+- La ejecución del instalador no se probó; se verificó la compilación, el contenido del ZIP y el sondeo de la distribución portable.
+- Workflow de Release: https://github.com/barriagada666-collab/SOLICITUD_IMPORTACIONES/actions/runs/48818520873
+- Tag de Release: commit `ec8d2cd1cad39305d50324b82a65a74a90f19745`.

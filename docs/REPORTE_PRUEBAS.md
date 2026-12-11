@@ -1,23 +1,32 @@
-# Reporte de Pruebas y Auditoría de Calidad — v1.3.1
+# Reporte de pruebas — rama `1.3.3`
 
-> Este documento describe la baseline publicada `v1.3.1` (41 pruebas). La rama de auditoría actual ejecuta **43 pruebas** (se añadieron cobertura de alta inicial segura y de sincronización de catálogo con permiso), todas aprobadas en Debug y Release; esas cifras nuevas no forman parte de los artefactos publicados.
+## Compilación y pruebas automatizadas
 
-## 1. Cobertura de Pruebas Automatizadas (xUnit `.NET 11`)
+Validación ejecutada después de los cambios al importador:
 
-La solución ejecuta **41 pruebas automatizadas** (`Debug` y `Release`, `0` advertencias, `0` errores) distribuidas en 4 suites dentro de `tests/SolicitudImportaciones.Tests/`:
+| Comando / configuración | Resultado |
+| --- | --- |
+| `dotnet build SolicitudImportaciones.sln -c Debug --no-restore` | Correcto; 0 advertencias, 0 errores |
+| `dotnet build SolicitudImportaciones.sln -c Release --no-restore` | Correcto; 0 advertencias, 0 errores |
+| `dotnet test SolicitudImportaciones.sln -c Debug --no-build` | 45 aprobadas, 0 fallidas, 0 omitidas |
+| `dotnet test SolicitudImportaciones.sln -c Release --no-build` | 45 aprobadas, 0 fallidas, 0 omitidas |
 
-| Categoría | Archivo(s) de Pruebas | Casos Verificados | Estado |
-| :--- | :--- | :--- | :---: |
-| **Unit Testing** | `Unit/DomainAndSecurityTests.cs` (10) y `Unit/AuditRegressionDomainTests.cs` (4 Fact + 1 Theory/6 casos) | Cálculos multimoneda (`EURO`, `USD`, `DKK`, `LIBRAS`, `CLP`), descuentos negativos y clampeo en cero, correlativos anti-bug VBA y cruce sobre `1.000.000`, swap tasas 2013–2019, limpieza de horas cero Access (`1899-12-30` / `30/12/1899`), `SanitizeFileName`/`TryParseDecimalInput`, PBKDF2-SHA256, lockout, RBAC (`ConsultarInformacion`) y `portable.flag` | 20/20 |
-| **Integration Testing** | `Integration/SqliteAndExportsTests.cs` (5) y `Integration/AuditRegressionRepositoryAndImportTests.cs` (4) | Inicialización SQLite WAL `v3` (`journal_mode=wal`, `quick_check=ok`), migración automática esquema **v5** (retiro de permiso obsoleto `4` preservando roles personalizados), `ApplyMdbBatchAsync` sin `CASCADE` destructivo + preservación `pedido_proforma`, asignación FIFO multi-línea, rechazo descuento negativo / colisiones, filtro mensual `1° día del mes .. hoy` en `GetPedidosFiltradosAsync`, CRUD/Moderación e informes XLSX/PDF sin recortes | 9/9 |
-| **Functional, Concurrency & Benchmark** | `Functional/WorkflowAndStressTests.cs` (3) y `Functional/AuditRegressionSecurityWorkflowTests.cs` (2) | Flujo E2E Cotización → Pedido TE → Anulación → Eliminación → Dashboard; concurrencia 1.500 ítems WAL; benchmark 1.500 ítems + 120 pedidos + filtro mensual + XLSX/PDF; bloqueo atómico ante intentos fallidos concurrentes y protección de perfiles sistema / último `SeguridadAdmin` | 5/5 |
-| **UI, DPI, Print & Context Menus** | `UI/DesktopUiAuditTests.cs` (7) | Instanciación STA de los **13** formularios/diálogos (`AutoScaleMode.Dpi`, layouts sin solapamiento) + `MainForm` + **8** módulos; botones con icono, texto y click; `ContextMenuStrip` completo; puente cruzado (`ItemTransferenciaPedido`); reinicio `BeginPrint` en las `5` factorías GDI+ de `DirectPrintService`; bloqueo ReadOnly + RBAC Visor / Planificador / Bodega; verificación de filtro mensual por defecto (`1° del mes .. hoy`) y botón **Limpiar** en `Informes y Moderación` | 7/7 |
+La suite cubre lógica de dominio y seguridad, persistencia SQLite, importación/exportación, flujos funcionales/concurrencia y controles de interfaz. Se añadieron dos pruebas focalizadas del importador Access:
 
----
+1. Una fuente sin las tablas esenciales `ITEM`, `PEDIDOS` y `DETALLE_PEDIDO` se rechaza antes de persistir, evitando un falso estado de migración completada.
+2. Un lote sintético válido valida el mapeo y la persistencia de ítems, grupos, destinos, costos, cotización, pedido, proformas y recepciones.
 
-## 2. Verificaciones en Vivo del Binario `v1.3.1` (`SolicitudImportaciones.exe` win-x64)
+## Límites de la validación Access
 
-1. **`--verify-portable` (Modo Instalado y Portable):** Confirmado `PortableMode=False` en `publish\win-x64` (`%LocalAppData%\Cambiaso\SolicitudImportaciones` para datos) y `PortableMode=True` en `publish\portable_stage` con `portable.flag` (`Config\`, `Data\`, `Logs\` locales).
-2. **`--probe-db` (SQLite WAL v3):** Verificada creación de esquema, respuesta `Ruta SQLite verificada. JournalMode=wal; QuickCheck=ok`.
-3. **`--capture-screenshots` (Renderizado UI en Vivo):** Capturadas 10 vistas actualizadas en [docs/screenshots](screenshots/) (`login`, `entity_preview`, `dashboard`, `pedidos`, `gestion_pedidos`, `cotizaciones`, `recepciones`, `catalogos`, `migracion_mdb`, `seguridad`), validando eliminación total de Consulta SAP y filtro de fechas `1° día del mes .. hoy` activo en `Informes y Moderación`.
-4. **Línea Base Histórica `BDPañol.mdb` (`--audit-mdb` / `--import-mdb`):** Referencia de auditoría sobre las 14 tablas originales (`8.982 ITEM`, `1.315 PEDIDOS`, `7.938 DETALLE_PEDIDO` con `32` líneas huérfanas y `9.355` anomalías históricas saneadas) documentada en [Auditoría de BD y Legacy](AUDITORIA_BD_Y_LEGACY.md).
+Las pruebas inyectan tablas y filas sintéticas después de la extracción. No ejecutan ACE/OLE DB ni abren un archivo `.mdb`; la extracción real no se ha validado en este entorno. Se necesita un MDB sintético y una máquina con el proveedor Access Database Engine correctamente instalado y registrado para comprobar esa capa. No se usaron ni publicaron datos productivos.
+
+## Artefactos de distribución
+
+`scripts/Build-Release.ps1` completó restore, compilación Debug/Release, pruebas Release y generación local con Inno Setup 7.1.1. El workflow publicó la [Release v1.3.3](https://github.com/barriagada666-collab/SOLICITUD_IMPORTACIONES/releases/tag/v1.3.3):
+
+| Artefacto | Tamaño | SHA-256 |
+| --- | ---: | --- |
+| `SolicitudImportaciones_Setup_v1.3.3_x64_SelfContained.exe` | 50.884.564 bytes | `99bf1001fd46fae4f9e6400b04ae42a4b3c402677d94d96c1a0551f8a1bcf633` |
+| `SolicitudImportaciones_Portable_v1.3.3_win-x64.zip` | 71.039.110 bytes | `9acb0a2a7b4a4b6beabb40d30ac837fd30f5d2bbe73839adf15c20fd33f26ab9` |
+
+El manifiesto SHA-256 descargado de GitHub coincide con los digests reportados para ambos assets. El ZIP contiene 307 entradas, `portable.flag` y los ensamblados de la aplicación con los mismos hashes que el staging; no incluye MDB/ACCDB, UDL ni contenido `legacy`. El sondeo del staging portable confirmó `PortableMode=True`; el binario se probó con una base sintética temporal y respondió `JournalMode=wal; QuickCheck=ok`. No se ejecutó el instalador ni se probó extracción desde MDB real. Workflow exitoso: https://github.com/barriagada666-collab/SOLICITUD_IMPORTACIONES/actions/runs/48818520873. El run anotó la deprecación no bloqueante de Node.js 20 para `actions/checkout@v4` y `actions/setup-dotnet@v4`.

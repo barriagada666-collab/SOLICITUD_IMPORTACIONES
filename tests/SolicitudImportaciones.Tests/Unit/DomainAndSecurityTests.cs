@@ -111,6 +111,9 @@ public sealed class DomainAndSecurityTests
         (string hash, string salt) = PasswordSecurity.HashPassword("Cambiaso2026");
         Assert.True(PasswordSecurity.VerifyPassword("Cambiaso2026", hash, salt));
         Assert.False(PasswordSecurity.VerifyPassword("OtroPass1", hash, salt));
+        Assert.False(PasswordSecurity.VerifyPassword("Cambiaso2026", Convert.ToBase64String([1]), salt));
+        Assert.False(PasswordSecurity.VerifyPassword("Cambiaso2026", hash, Convert.ToBase64String([1])));
+        Assert.False(PasswordSecurity.VerifyPassword("A1" + new string('x', 255), hash, salt));
     }
 
     [Fact]

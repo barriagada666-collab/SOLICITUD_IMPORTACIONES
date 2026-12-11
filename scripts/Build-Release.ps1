@@ -70,15 +70,15 @@ try {
         if ($LASTEXITCODE -ne 0) { throw "Fallaron las pruebas automatizadas." }
     }
 
+    Write-Host "=== Regenerando assets corporativos para v$Version ===" -ForegroundColor Cyan
+    & dotnet run --project (Join-Path $RepoRoot "installer\AssetBuilder\AssetBuilder.csproj") -c Release -- (Join-Path $RepoRoot "installer\assets") "v$Version"
+    if ($LASTEXITCODE -ne 0) { throw "Error generando assets del instalador." }
+
     Write-Host "=== [5/6] Publicando binario x64 Self-Contained (Zero Dependencias) ===" -ForegroundColor Cyan
     if (Test-Path $publishDir) { Remove-Item $publishDir -Recurse -Force }
     if (Test-Path $portableDir) { Remove-Item $portableDir -Recurse -Force }
     New-Item -ItemType Directory -Path $publishDir -Force | Out-Null
     New-Item -ItemType Directory -Path $outDir -Force | Out-Null
-
-    # Limpia instaladores/zips previos de la carpeta de salida para reflejar exactamente el build actual
-    Get-ChildItem $outDir -Filter "SolicitudImportaciones_Setup_*.exe" | Remove-Item -Force -ErrorAction SilentlyContinue
-    Get-ChildItem $outDir -Filter "SolicitudImportaciones_Portable_*.zip" | Remove-Item -Force -ErrorAction SilentlyContinue
 
     & dotnet publish $desktopProj `
         -c Release `
