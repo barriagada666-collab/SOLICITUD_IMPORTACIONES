@@ -58,7 +58,7 @@ No se capturaron métricas de RAM/CPU ni tiempos de inicio con un perfilador. No
 ## Versión final
 
 - **Código:** cambios de auditoría sobre `v1.3.1`, aún **sin versión publicada** ni incremento de versión.
-- **Commit y tag:** pendientes de push; no se crea tag de release para código no validado/publicado.
+- **Commit y tag:** rama `audit/integral-2026-12-11` publicada en GitHub con el commit `1ea2194` (verificado contra el remoto). No se creó tag ni release.
 - **Repositorio:** https://github.com/barriagada666-collab/SOLICITUD_IMPORTACIONES
 - **GitHub Release:** ninguna nueva. La última release publicada sigue siendo `v1.3.1`.
 - **Archivos publicados:** ninguno nuevo. Los artefactos de distribución existentes son los de `v1.3.1` (`Setup` EXE, Portable ZIP y `Instalador/checksums_sha256.txt` verificados).
