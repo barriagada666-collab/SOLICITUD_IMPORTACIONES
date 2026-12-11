@@ -12,9 +12,6 @@ public sealed class AppSettings
     /// <summary>Ruta predeterminada o última usada de BDPañol.mdb para importación/auditoría.</summary>
     public string UltimoMdbPath { get; set; } = @"\\fileserverp\Comunes\Aplicaciones_PE\STOCK PAÑOL\BDPañol.mdb";
 
-    /// <summary>Carpeta predeterminada para archivos de consulta SAP (P020.xls/.xlsx).</summary>
-    public string UltimaCarpetaSap { get; set; } = @"\\fileserverp\Comunes\Aplicaciones_PE\STOCK PAÑOL";
-
     /// <summary>Carpeta predeterminada de exportación de solicitudes y cotizaciones.</summary>
     public string CarpetaExportacion { get; set; } = Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments);
 
@@ -23,9 +20,6 @@ public sealed class AppSettings
 
     /// <summary>Último usuario autenticado (recordar usuario).</summary>
     public string UltimoUsuario { get; set; } = "barriagada";
-
-    /// <summary>Configuración local de conexión SAP (contraseña almacenada solo cifrada localmente con DPAPI).</summary>
-    public SapConnectionSettings SapConfig { get; set; } = new();
 }
 
 /// <summary>Almacén de configuración local o portable (<c>portable.flag</c>).</summary>
@@ -48,15 +42,9 @@ public interface IImportacionesRepository : IDisposable
     Task<string> QuickCheckAsync(CancellationToken ct = default);
     Task BackupDatabaseAsync(string destinationPath, CancellationToken ct = default);
 
-    // Dashboard
+    // Dashboard y Pedidos Pendientes por Ítem
     Task<DashboardResumen> GetDashboardResumenAsync(CancellationToken ct = default);
-
-    // Consultas SAP y Maestro de Ítems
-    Task<IReadOnlyList<ConsultaStockSap>> GetConsultasStockAsync(CancellationToken ct = default);
-    Task<IReadOnlyList<ItemConsultaStock>> GetItemsConsultaAsync(int idConsulta, int? idGrupo = null, bool soloPendientes = false, bool soloCriticos = false, CampoBusquedaItem? campo = null, string? texto = null, CancellationToken ct = default);
     Task<IReadOnlyList<ItemPendienteDetalle>> GetPedidosPendientesPorItemAsync(int idItem, CancellationToken ct = default);
-    Task<IReadOnlyList<ItemPendienteDetalle>> GetTodosPendientesParaInformeAsync(int? idGrupo = null, CancellationToken ct = default);
-    Task<int> SaveConsultaSapAsync(ConsultaStockSap cabecera, IReadOnlyList<ItemConsultaStock> filas, string usuario, CancellationToken ct = default);
 
     // Maestro Repuestos, Destinos, Grupos y Costos
     Task<IReadOnlyList<RepuestoItem>> SearchItemsAsync(CampoBusquedaItem campo, string? texto, int maxRows = 500, CancellationToken ct = default);
@@ -119,8 +107,6 @@ public interface IImportacionesRepository : IDisposable
         IReadOnlyList<DestinoItem> destinos,
         IReadOnlyList<(int IdItem, int IdDestino)> destinosItem,
         IReadOnlyList<CostoItem> costos,
-        IReadOnlyList<ConsultaStockSap> consultas,
-        IReadOnlyList<ItemConsultaStock> itemsConsulta,
         IReadOnlyList<Cotizacion> cotizaciones,
         IReadOnlyList<PedidoImportacion> pedidos,
         IReadOnlyList<RecepcionItem> recepciones,
@@ -156,12 +142,6 @@ public interface IMdbImportService
     Task<MdbMigrationSummary> ImportFromMdbAsync(string mdbPath, string usuario, CancellationToken ct = default);
 }
 
-/// <summary>Lector zero-dependencias para archivos SAP P020 (.xls / .xlsx / .csv).</summary>
-public interface ISapImportService
-{
-    Task<SapImportPreview> ParseSapFileAsync(string filePath, CancellationToken ct = default);
-}
-
 /// <summary>Servicio de exportación nativa a Excel (.xlsx) y PDF.</summary>
 public interface IExportService
 {
@@ -169,20 +149,8 @@ public interface IExportService
     string ExportSolicitudImportacionPdf(string filePath, PedidoImportacion pedido, PlantaConfiguracion plantaConfig);
     string ExportCotizacionExcel(string filePath, Cotizacion cotizacion);
     string ExportCotizacionPdf(string filePath, Cotizacion cotizacion);
-    string ExportPendientesExcel(string filePath, int idConsulta, string grupoNombre, DateOnly fecha, IReadOnlyList<ItemPendienteDetalle> pendientes);
-    string ExportPendientesPdf(string filePath, int idConsulta, string grupoNombre, DateOnly fecha, IReadOnlyList<ItemPendienteDetalle> pendientes);
     string ExportRecepcionPedidoExcel(string filePath, PedidoImportacion pedido);
     string ExportAuditoriaExcel(string filePath, IReadOnlyList<AuditEntry> entradas);
     string ExportInformePedidosExcel(string filePath, IReadOnlyList<PedidoImportacion> pedidos, string tituloFiltro);
     string ExportInformePedidosPdf(string filePath, IReadOnlyList<PedidoImportacion> pedidos, string tituloFiltro);
-}
-
-/// <summary>Diagnóstico e integración opcional con cliente SAP GUI instalado localmente.</summary>
-public interface ISapConnectorService
-{
-    string? FindSapShortcutExecutable();
-    Task<(bool Reachable, long LatencyMs, string DiagnosticMessage)> TestConnectionAsync(SapConnectionSettings config, CancellationToken ct = default);
-    bool TryLaunchSapGuiTransaction(SapConnectionSettings config, string? plainPassword, out string message);
-    string ProtectSecret(string plainText);
-    string UnprotectSecret(string encryptedBase64);
 }

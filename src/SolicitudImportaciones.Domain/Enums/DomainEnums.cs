@@ -96,14 +96,11 @@ public enum PermisoSistema
     /// <summary>Acceso al resumen ejecutivo y KPIs.</summary>
     VerDashboard = 1,
 
-    /// <summary>Consulta de stock crítico SAP y pendientes.</summary>
-    ConsultarStockSap = 2,
+    /// <summary>Acceso de lectura a solicitudes, cotizaciones, bodega y catálogos.</summary>
+    ConsultarInformacion = 2,
 
     /// <summary>Edición de maestro de repuestos, destinos y costos.</summary>
     EditarMaestroItems = 3,
-
-    /// <summary>Importación de archivos de consulta SAP (P020).</summary>
-    ImportarConsultaSap = 4,
 
     /// <summary>Creación, edición y exportación de cotizaciones.</summary>
     GestionarCotizaciones = 5,
@@ -129,6 +126,6 @@ public enum PermisoSistema
     /// <summary>Administración de usuarios, perfiles y auditoría.</summary>
     AdministrarSeguridad = 12,
 
-    /// <summary>Configuración de ruta de BD SQLite WAL v3 y respaldos.</summary>
+    /// <summary>Configuración de ruta de BD SQLite WAL y respaldos.</summary>
     ConfigurarSistema = 13
 }

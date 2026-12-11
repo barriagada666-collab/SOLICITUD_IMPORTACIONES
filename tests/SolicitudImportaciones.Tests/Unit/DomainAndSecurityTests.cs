@@ -145,7 +145,7 @@ public sealed class DomainAndSecurityTests
         LoginResult visorLogin = await ctx.Session.LoginAsync("visor.test", "Visor1234");
         Assert.True(visorLogin.Success);
         Assert.True(ctx.Session.HasPermission(PermisoSistema.VerDashboard));
-        Assert.True(ctx.Session.HasPermission(PermisoSistema.ConsultarStockSap));
+        Assert.True(ctx.Session.HasPermission(PermisoSistema.ConsultarInformacion));
         Assert.False(ctx.Session.HasPermission(PermisoSistema.CrearPedidos));
         Assert.Throws<UnauthorizedAccessException>(() => ctx.Session.DemandPermission(PermisoSistema.CrearPedidos));
     }

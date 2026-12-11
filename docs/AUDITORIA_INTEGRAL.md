@@ -1,8 +1,8 @@
-# Auditoría Integral de Ingeniería, Seguridad, Rendimiento y Calidad — `v1.2.2`
+# Auditoría Integral de Ingeniería, Seguridad, Rendimiento y Calidad — `v1.3.0`
 
-**Fecha:** `07-12-2026`  
-**Versión auditada y entregada:** `v1.2.2` (desde base `v1.2.1 @ ab5112e`)  
-**Alcance:** Solución completa `SolicitudImportaciones.sln` (`.NET 11`, WinForms `PerMonitorV2`, SQLite WAL v4, migración OLE DB 32-bit `BDPañol.mdb`, importador SAP P020/ALV/CSV, exportadores Excel/PDF/Impresión GDI+, empaquetado Inno Setup 7 + Portable).
+**Fecha:** `11-12-2026`  
+**Versión entregada:** `v1.3.0` (evolución sobre `v1.2.2` / `v1.2.1 @ ab5112e`)  
+**Alcance:** Solución completa `SolicitudImportaciones.sln` (`.NET 11`, WinForms `PerMonitorV2`, SQLite WAL `v3` con esquema interno `v5`, migración OLE DB 32-bit `BDPañol.mdb`, exportadores Excel/PDF/Impresión GDI+, empaquetado Inno Setup 7 + Portable).
 
 ---
 
@@ -14,79 +14,62 @@
   - `Nullable=enable`, `ImplicitUsings=enable`, `Deterministic=true`
   - `TreatWarningsAsErrors=true`, `WarningLevel=9999`, `AnalysisLevel=latest-recommended`, `EnforceCodeStyleInBuild=true`, `GenerateDocumentationFile=true`
 - **Arquitectura modular (`6` proyectos compilables):**
-  1. `src/SolicitudImportaciones.Domain` (`net11.0`, sin paquetes NuGet externos): Entidades, enumeraciones, objetos de valor, `ImportacionCalculator` y `DomainNormalizer`.
-  2. `src/SolicitudImportaciones.Application` (`net11.0`): `ImportacionesAppService`, `AuthSessionService`, `PasswordSecurity`, `DefaultRoleProfiles`, `SettingsDiagnosticsService` e interfaces de repositorio, importación, SAP GUI y exportación.
-  3. `src/SolicitudImportaciones.Infrastructure` (`net11.0`): `SqliteImportacionesRepository` (`WAL v4`), `MdbMigrationService`, `SapStockExcelReader`, `SapGuiConnectorService`, `ClosedXmlExportService`, `PdfExportService`, `AppSettingsStore`, `AppLogger`.
-  4. `src/SolicitudImportaciones.Desktop` (`net11.0-windows`, `ApplicationHighDpiMode=PerMonitorV2`): `Program.cs`, `MainForm`, `TabControlBase` + 9 módulos funcionales, 14 formularios/diálogos (`AutoScaleMode.Dpi`), `DirectPrintService`, `ContextMenuHelper`, `NavigationBridge`, `AppTheme`, `IconFactory`.
+  1. `src/SolicitudImportaciones.Domain` (`net11.0`, sin paquetes NuGet externos): Entidades (`ItemTransferenciaPedido`, `RepuestoItem`, `PedidoImportacion`, `Cotizacion`, `Usuario`, `PerfilRol`), `ImportacionCalculator` y `DomainNormalizer`.
+  2. `src/SolicitudImportaciones.Application` (`net11.0`): `ImportacionesAppService`, `AuthSessionService`, `PasswordSecurity`, `DefaultRoleProfiles`, `SettingsDiagnosticsService` e interfaces de repositorio, migración y exportación.
+  3. `src/SolicitudImportaciones.Infrastructure` (`net11.0`): `SqliteImportacionesRepository` (`WAL v3` / migración `v5`), `MdbMigrationService`, `ClosedXmlExportService`, `PdfExportService`, `AppSettingsStore`, `AppLogger`.
+  4. `src/SolicitudImportaciones.Desktop` (`net11.0-windows`, `ApplicationHighDpiMode=PerMonitorV2`): `Program.cs`, `MainForm`, `TabControlBase` + **8 módulos funcionales**, **13 formularios/diálogos** (`AutoScaleMode.Dpi`), `DirectPrintService`, `ContextMenuHelper`, `NavigationBridge`, `AppTheme`, `IconFactory`.
   5. `tests/SolicitudImportaciones.Tests` (`net11.0-windows`): Suite xUnit (`2.9.3` / `xunit.runner.visualstudio 3.1.0` / `Microsoft.NET.Test.Sdk 17.13.0`).
   6. `installer/AssetBuilder` (`net11.0`): Generador GDI+ de iconos, wordmark y banners corporativos para **Inno Setup 7**.
 
 ### 1.2 Dependencias Verificadas
-- `SolicitudImportaciones.Infrastructure`: `ClosedXML 0.105.1`, `ExcelDataReader 3.9.0`, `iTextSharp.LGPLv2.Core 3.8.8`, `Microsoft.Data.Sqlite 11.0.0`, `System.Data.OleDb 11.0.0`.
+- `SolicitudImportaciones.Infrastructure`: `ClosedXML 0.105.1`, `iTextSharp.LGPLv2.Core 3.8.8`, `Microsoft.Data.Sqlite 11.0.0`, `System.Data.OleDb 11.0.0`. (`ExcelDataReader 3.9.0` fue eliminada en `v1.3.0`).
 - `SolicitudImportaciones.Tests`: `Microsoft.NET.Test.Sdk 17.13.0`, `xunit 2.9.3`, `xunit.runner.visualstudio 3.1.0`, `coverlet.collector 6.0.4`.
-- **Dependencias muertas eliminadas en `v1.2.2`:** Se eliminó `Microsoft.Extensions.DependencyInjection` y el recurso embebido duplicado `cambiaso_emblem.png` de `SolicitudImportaciones.Desktop.csproj`, además de la clase sin llamadores `DoubleBufferedPanel` en `Controls/DoubleBufferedControls.cs`.
 
-### 1.3 Esquema de Base de Datos y Puntos de Entrada
-- **SQLite WAL `v4` (17 tablas aplicativas + `schema_version`):** `app_users`, `roles`, `audit_log`, `plantas_config`, `item`, `costos_item`, `grupos`, `grupos_item`, `destino_item`, `destinos_item`, `consultas_stock_item`, `items_consulta`, `cotizaciones`, `detalle_cotizacion` (PK compuesta `(id_cotizacion, posicion)`), `pedidos`, `detalle_pedido`, `item_recibidos`, `pedido_proforma`, `import_history`.
+### 1.3 Esquema de Base de Datos (`SQLite WAL v3`) y Puntos de Entrada CLI
+- **Tablas activas:** `schema_migrations`, `role_profiles`, `usuarios`, `audit_log`, `import_history`, `plantas_config`, `item`, `costos_item`, `grupos`, `grupos_item`, `destino_item`, `destinos_item`, `cotizaciones`, `detalle_cotizacion` (PK `(id_cotizacion, posicion)`), `pedidos`, `detalle_pedido`, `item_recibidos`, `pedido_proforma` (más tablas heredadas `consultas_stock_item`/`items_consulta` conservadas en disco sin carga operativa para compatibilidad retrospectiva).
 - **Puntos de entrada CLI (`Program.cs`):** `--probe-db`, `--verify-portable`, `--audit-mdb`, `--import-mdb`, `--capture-screenshots`, más arranque GUI (`SplashForm` -> `LoginDialog` -> `MainForm`).
 
 ---
 
-## 2. Hallazgos Críticos, Altos, Medios y Bajos Corregidos
+## 2. Hallazgos Críticos, Altos y Medios Corregidos (`v1.2.2` – `v1.3.0`)
 
-| ID | Severidad | Módulo / Archivo | Hallazgo y Causa Raíz | Solución Aplicada (`v1.2.2`) |
+| ID | Severidad | Módulo / Archivo | Hallazgo y Causa Raíz | Solución Aplicada |
 | :--- | :---: | :--- | :--- | :--- |
-| **AUD-01** | Crítica | `SqliteImportacionesRepository.OrdersAndSecurity.cs` (`ApplyMdbBatchAsync`) | `INSERT OR REPLACE` en tablas padre (`item`, `grupos`, `destino_item`, `pedidos`) ejecutaba `DELETE + INSERT` interno disparando `ON DELETE CASCADE` sobre tablas hijas existentes (`grupos_item`, `destinos_item`, `detalle_pedido`, `pedido_proforma`, `item_recibidos`). | Sustitución integral por `INSERT ... ON CONFLICT DO UPDATE SET ...` preservando integridad referencial e hijos activos. |
-| **AUD-02** | Crítica | `SqliteImportacionesRepository.cs` (`EnsureSchemaAsync` v4) & `MdbMigrationService` | `detalle_cotizacion` usaba PK `(id_cotizacion, id_item)` colisionando cuando una cotización repetía el mismo ítem con distinta descripción o destino; tampoco se cargaban filas de `pedido_proforma` en `GetPedidoCompletoAsync` ni se preservaban en `SavePedidoAsync`. | Migración no destructiva a esquema **v4** con PK `(id_cotizacion, posicion)` + índice por `id_item`; carga de `pedido_proforma` en `GetPedidoCompletoAsync` y persistencia en `SavePedidoAsync`. |
-| **AUD-03** | Crítica | `SqliteImportacionesRepository.OrdersAndSecurity.cs` & `.Operations.cs` | Recepciones parciales con un mismo `IdItem` en dos posiciones distintas de una orden aplicaban `UPDATE ... WHERE id_pedido AND id_item` uniforme, marcando ambas líneas `Parcial`; además `GetPedidosPendientesPorItemAsync`, `GetTodosPendientesParaInformeAsync` y `GetItemsConsultaStockAsync` filtraban `dp.estado_recepcion IN ('pendiente','parcial')` antes de `SUM(dp.cantidad)`, restando el total recibido contra solo una porción solicitada. | Centralización en `RecalculateDetalleRecepcionEstadosTxAsync` con asignación FIFO ascendente por `posicion` (`Recibido`/`Parcial`/`Pendiente`) y transición de las 3 consultas SQL de pendientes a `GROUP BY (id_pedido, id_item)` con cláusula `HAVING MAX(CASE WHEN dp.estado_recepcion ... IN ('pendiente','parcial') ...)=1`. |
-| **AUD-04** | Alta | `ImportacionCalculator.cs` & `DomainNormalizer.cs` | `CalcularTotales` podía omitir/revertir descuentos negativos si superaban ciertos límites o dejar totales negativos sin clampeo; `BuildNextOrderId` no manejaba colisiones al cruzar `1.000.000`; `CleanLegacySapOrder` dejaba fechas cero Access (`1899-12-30`, `30/12/1899`, etc.) y `NormalizeLegacyOrderRates` presentaba falsos positivos fuera del rango histórico `2013-2019`. | Clampeo de totales en cero preservando descuentos negativos explícitos, verificación iterativa anti-colisión en `BuildNextOrderId`, limpieza completa de fechas Access cero y acotamiento de `NormalizeLegacyOrderRates`. |
-| **AUD-05** | Alta | `SqliteImportacionesRepository.cs` / `.Operations.cs` / `.OrdersAndSecurity.cs` | Caché `Shared` en cadena SQLite limitaba paralelismo; `PRAGMA synchronous = FULL` penalizaba escrituras WAL; expresiones `LOWER(...)`/`UPPER(...)` invalidaban índices; actualización no atómica del correlativo al guardar pedido paralelo; posibilidad de modificar/eliminar perfiles del sistema o retirar el último rol `SeguridadAdmin`. | Cambio a `SqliteCacheMode.Private` + `PRAGMA synchronous = NORMAL`; índices `COLLATE NOCASE` con predicados directos; generación atómica dentro de transacción `Serializable`; protección explícita de perfiles de sistema y bloqueo ante pérdida del último usuario con `SeguridadAdmin`. |
-| **AUD-06** | Alta | `SqliteImportacionesRepository.OrdersAndSecurity.cs` (`VerifyLoginAsync`) & `SapGuiConnectorService.cs` & `AppSettingsStore.cs` | Bloqueo ante fuerza bruta no atómico bajo intentos simultáneos; uso de `Process.Start` con argumentos concatenados manualmente en lugar de `ArgumentList`; copias intermedias de secretos en `AppSettingsStore` y `SapGuiConnectorService`. | Contador atómico transaccional `Serializable` para `VerifyLoginAsync`; uso estricto de `ProcessStartInfo.ArgumentList` con saneamiento de parámetros; limpieza de buffers con `Array.Clear`/`CryptographicOperations.ZeroMemory` y persistencia atómica segura. |
-| **AUD-07** | Alta | `SapStockExcelReader.cs` | Lectura `.csv` dependía de `Split(';')` sin soporte RFC-4180 para campos entrecomillados con delimitadores internos ni fallback de codificación `Windows-1252`; metadatos en celda adyacente sin `:` (`Usuario SAP` / `Fecha`) no se capturaban. | Parser CSV RFC-4180 completo (`SplitCsvLineRfc4180`), autodetección de separador (`;`, `,`, `\t`), fallback `UTF-8` estricto → `Windows-1252`, `FileShare.ReadWrite` y lectura de metadatos adyacentes con o sin `:`. |
-| **AUD-08** | Alta | `MdbMigrationService.cs` & `Program.cs` | Lectura síncrona simultánea de `StandardOutput` y `StandardError` en PowerShell 32-bit podía bloquear el proceso ante volúmenes grandes de `.mdb`; `SplashForm` ejecutaba un bucle `Application.DoEvents() + Thread.Sleep`; errores fatales al abrir DB cerraban sin recuperación. | Lectura asíncrona en paralelo (`ReadToEndAsync` + `Task.WhenAll`); inicialización asíncrona directa en `SplashForm.Shown` (cero `DoEvents`/`Sleep`); lazo interactivo de recuperación con `ConfiguracionDbDialog` y recarga segura de runtime (`ReloadRuntimeRequested`) sin disponer repositorios en vivo; rotación automática a 14 días en `AppLogger`. |
-| **AUD-09** | Media | `TabControlBase.cs` & `MainForm.cs` & 9 módulos + 14 diálogos | Llamadas síncronas `Directory.Exists(unc)` congelaban la UI cuando rutas UNC/SMB no respondían; reentrancia múltiple en botones async, pérdida de selección tras recargar grillas (`CatalogosTab`, `SeguridadAuditoriaTab`), filtros sin conectar (`_cbCampo`, `_cbCampoItem`, `_chkUsarFechas`, `_dtpDesde`/`_dtpHasta`), mutación in-place al cancelar diálogos (`ItemEditorDialog`, `SapConexionDialog`), solapamiento menor en `ChangePasswordDialog`/`ConfiguracionDbDialog` y uso de `Microsoft.VisualBasic.Interaction.InputBox`. | Sonda UNC no bloqueante (`ResolveSafeInitialDirectoryAsync` con `WaitAsync` 1200 ms); bloqueo seguro `_busyDepth` y `RunExportDialogAsync` en hilo secundario; RBAC consistente en todos los formularios, menús contextuales y `NavigationBridge`; diálogo nativo en `ConsultaSapTab`; conservación de selecciones y `AutoScaleMode = AutoScaleMode.Dpi` en los 14 `Form`. |
-| **AUD-10** | Media | `DirectPrintService.cs` & `AppTheme.cs` | Segunda pasada de impresión desde `PrintPreviewDialog` reutilizaba cursores de fila sin reiniciar en `BeginPrint`; páginas de totales mostraban cabeceras huérfanas y faltaba verificación de salto de página inferior en `CreateInformePrintDocument`; `LoadAppIcon` y `LoadEmbeddedImage` creaban handles GDI+ repetidos en cada apertura modal. | Reinicio automático de cursores en `doc.BeginPrint` para las 5 factorías `PrintDocument`; supresión de cabeceras de detalle en páginas solo de totales y salto de página inferior en informes; caché singleton/concurrente en `AppTheme.LoadAppIcon()` e imágenes embebidas; limpieza de `Font` personalizados en `Dispose`. |
+| **AUD-01** | Crítica | `SqliteImportacionesRepository.OrdersAndSecurity.cs` (`ApplyMdbBatchAsync`) | `INSERT OR REPLACE` en tablas padre disparaba `ON DELETE CASCADE` sobre tablas hijas existentes (`grupos_item`, `destinos_item`, `detalle_pedido`, `pedido_proforma`, `item_recibidos`). | Sustitución integral por `INSERT ... ON CONFLICT DO UPDATE SET ...` preservando integridad referencial e hijos activos. |
+| **AUD-02** | Crítica | `SqliteImportacionesRepository.cs` (esquema `v4`) & `MdbMigrationService` | `detalle_cotizacion` colisionaba al repetir un ítem en la misma cotización y `pedido_proforma` no persistía completo al editar. | Migración a PK `(id_cotizacion, posicion)` + carga/persistencia íntegra de `pedido_proforma` en `GetPedidoCompletoAsync` y `SavePedidoAsync`. |
+| **AUD-03** | Crítica | `SqliteImportacionesRepository.OrdersAndSecurity.cs` & `.Operations.cs` | Recepciones parciales multi-línea de un mismo `IdItem` aplicaban estado uniforme en vez de FIFO; consultas de pendientes filtraban `estado_recepcion` antes de `SUM()`. | Asignación FIFO ascendente por `posicion` en `RecalculateDetalleRecepcionEstadosTxAsync` y consultas con `HAVING MAX(...)`. |
+| **AUD-04** | Alta | `ImportacionCalculator.cs` & `DomainNormalizer.cs` | Totales negativos sin clampeo ante descuentos mayores al subtotal; colisión al cruzar `1.000.000`; fechas cero Access sin normalizar y tasas legacy fuera de rango. | Clampeo en cero preservando descuentos explícitos, verificación iterativa en `BuildNextOrderId` y limpieza completa de fechas cero Access. |
+| **AUD-05** | Alta | `SqliteImportacionesRepository.cs` & `.OrdersAndSecurity.cs` | `SqliteCacheMode.Shared` y `UPPER(...)` penalizaban consultas; correlativos sin transacción `Serializable`; riesgo de retirar perfiles del sistema o último `SeguridadAdmin`. | Cambio a `SqliteCacheMode.Private`, `PRAGMA synchronous = NORMAL`, índices `COLLATE NOCASE`, correlativos atómicos y salvaguardas RBAC. |
+| **AUD-06** | Alta | `SqliteImportacionesRepository.OrdersAndSecurity.cs` & `AppSettingsStore.cs` | Bloqueo ante fuerza bruta no atómico bajo intentos simultáneos y buffers residuales de configuración. | Transacción `Serializable` para conteo de intentos en `VerifyLoginAsync` y limpieza atómica en persistencia. |
+| **AUD-07** | Alta | `MdbMigrationService.cs` & `Program.cs` | Lectura síncrona simultánea de `StandardOutput`/`StandardError` en PowerShell 32-bit podía bloquear subproceso; loop con `DoEvents`/`Sleep` en `SplashForm` y falta de recuperación interactiva DB. | Lectura paralela (`ReadToEndAsync` + `Task.WhenAll`), arranque asíncrono en `SplashForm.Shown`, lazo interactivo con `ConfiguracionDbDialog` y rotación a 14 días en `AppLogger`. |
+| **AUD-08** | Media | `TabControlBase.cs` & `MainForm.cs` & controles/diálogos | Sonda UNC bloqueante, reentrancia múltiple en botones async, pérdida de selección al recargar grillas y falta de `AutoScaleMode.Dpi` en diálogos. | `ResolveSafeInitialDirectoryAsync` (timeout 1200 ms), bloqueo seguro `_busyDepth`, exportación en segundo plano y `AutoScaleMode.Dpi` en los `13` formularios. |
+| **AUD-09** | Media | `DirectPrintService.cs` & `AppTheme.cs` | Cursores de impresión sin reiniciar en `BeginPrint`, cabeceras huérfanas en páginas de totales y creación repetida de handles GDI+. | Reinicio automático en `doc.BeginPrint` para las 5 factorías GDI+, supresión de cabeceras huérfanas y caché singleton en `AppTheme`. |
+| **AUD-10** | Media | **Solución Completa (`v1.3.0`)** | Código muerto y superficie innecesaria ligada al módulo eliminado **Consulta SAP P020 / SAP PRD** (`ConsultaSapTab`, `SapConexionDialog`, `SapStockExcelReader`, `SapGuiConnectorService`, `ExcelDataReader` y permiso `4`). | Eliminación integral de archivos/servicios/dependencias SAP y migración automática no destructiva **v5** que depura `role_profiles` manteniendo roles personalizados e información histórica intacta (`8` módulos, `12` permisos). |
+| **AUD-11** | Alta | `PedidosGestionTab.cs` (**Informes y Moderación, `v1.3.0`**) | Al abrir `Informes y Moderación` o pulsar **Limpiar**, la casilla **Fechas** quedaba desactivada y la fecha inicial apuntaba a `-6 meses` en vez del **1° del mes en curso**, además de presentar títulos de columnas recortados (`Pla...`, `Líne...`, `Creado ...`) y anchos ajustados en selectores de fecha. | Inicialización y botón **Limpiar** fijados en `_chkFechas.Checked = true`, `_dtpDesde = new DateTime(hoy.Year, hoy.Month, 1)` y `_dtpHasta = DateTime.Today`; validación no bloqueante en edición manual; ensanchamiento de columnas (`Planta`, `Líneas`, `Creado Por`, `Fecha`) y selectores de fecha (`100 px`). |
 
 ---
 
-## 3. Verificación Automatizada, Seguridad y Rendimiento (`Antes vs Después`)
+## 3. Verificación Automatizada, Higiene Estática y Empaquetado (`11-12-2026`)
 
-### 3.1 Resumen de Ejecución de Pruebas (`07-12-2026`)
+### 3.1 Resumen de Ejecución de Pruebas (`v1.3.0`)
 - **Compilación `Debug` (`dotnet build -c Debug`):** `0` advertencias, `0` errores.
 - **Compilación `Release` (`dotnet build -c Release`):** `0` advertencias, `0` errores (`TreatWarningsAsErrors=true`, `WarningLevel=9999`).
-- **Suite xUnit `Release` (`Build-Release.ps1`):** **41 / 41 pruebas aprobadas** (`0` fallos, `0` omitidas, `--blame-hang-timeout 30s`, duración VSTest: `23 s`; corrida detallada previa: `24,72 s`).
-- **Suite xUnit `Debug`:** **41 / 41 pruebas aprobadas** (`0` fallos, `0` omitidas, `--blame-hang-timeout 30s`, tiempo total VSTest: `25,59 s`).
+- **Suite xUnit `Debug`:** **41 / 41 pruebas aprobadas** (`0` fallos, `0` omitidas, duración: `31 s`).
+- **Suite xUnit `Release` (`Build-Release.ps1`):** **41 / 41 pruebas aprobadas** (`0` fallos, `0` omitidas, duración: `26 s`).
   - Unitarias (`DomainAndSecurityTests.cs` [10] + `AuditRegressionDomainTests.cs` [10]): **20/20**
-  - Integración (`SqliteAndExportsTests.cs` [6] + `AuditRegressionRepositoryAndImportTests.cs` [4]): **10/10**
+  - Integración (`SqliteAndExportsTests.cs` [5] + `AuditRegressionRepositoryAndImportTests.cs` [4]): **9/9**
   - Funcionales, Concurrencia y Benchmark (`WorkflowAndStressTests.cs` [3] + `AuditRegressionSecurityWorkflowTests.cs` [2]): **5/5**
-  - Auditoría UI WinForms STA, DPI, RBAC, Menús Contextuales e Impresión GDI+ (`DesktopUiAuditTests.cs`): **6/6**
+  - Auditoría UI WinForms STA, DPI, RBAC, Menús Contextuales e Impresión GDI+ (`DesktopUiAuditTests.cs`): **7/7**
 
 ### 3.2 Verificaciones Estáticas de Higiene sobre `src/`
+- Archivos fuente evaluados: **`47`** archivos `.cs` en `src/` (código escrito manualmente).
+- Referencias residuales a `ConsultaStockSap` / `SapConexionDialog` / `SapStockExcelReader` / `SapGuiConnectorService` / `ExcelDataReader` / `P020`: **0**
 - Bloques `catch` vacíos: **0**
-- Llamadas bloqueantes en UI (`.Result`, `.GetAwaiter().GetResult()`, `.Wait()`, `Application.DoEvents`): **0**
-- Métodos `async void` fuera de eventos: **0**
-- Formularios (`Forms/*.cs`) con `AutoScaleMode = AutoScaleMode.Dpi`: **14 / 14**
-
-### 3.3 Comparativa de Rendimiento (`Medición Directa`)
-
-| Métrica Medida | Baseline `v1.2.1` (`22/22`) | Auditado `v1.2.2` (`41/41`) | Variación Observada |
-| :--- | :---: | :---: | :--- |
-| **Auditoría UI completa (`TodosLosFormulariosYBotones...`)** | `31 s` | `6 s` | **`-80,6 %`** (`PopulateGridFast`, caché GDI+, supresión de dobles consultas y controlador de impresión virtual local en pruebas) |
-| **Reinicio `BeginPrint` 5 factorías x2 (`DirectPrintServiceBeginPrint...`)** | `38 s` (con spooler de red predeterminado) | `8 s` | **`-78,9 %`** (evita bloqueo SMB `> 30 s` en automatización) |
-| **Benchmark SQLite WAL + 1.500 ítems + 120 pedidos + XLSX/PDF** | `~1 s` (`1 s` VSTest) | `< 1 s` (`810–967 ms`) | Consistente `< 1 s` tras `Private` cache + `synchronous=NORMAL` + índices `NOCASE` |
-| **Apertura segura de explorador con UNC offline** | Bloqueo hilo UI (`20–30 s` SMB timeout) | `<= 1.200 ms` (`WaitAsync`) | Elimina congelamientos del hilo WinForms ante carpetas de red inaccesibles |
+- Llamadas bloqueantes en UI (`.Result`, `.Wait()`, `.GetAwaiter().GetResult()`): **0** (`Application.DoEvents` acotado exclusivamente al modo CLI `--capture-screenshots` en `Program.cs`)
+- Formularios (`Forms/*.cs`) con `AutoScaleMode = AutoScaleMode.Dpi`: **13 / 13**
 
 ---
 
-## 4. Archivos Nuevos, Modificados y Eliminados
-- **Código de producción actualizado (`42` archivos en `src/`):** `Domain` (3 archivos), `Application` (1 archivo), `Infrastructure` (8 archivos), `Desktop` (30 archivos, incluye optimizaciones en 11 controles, 14 formularios, impresión, tema/gráficos, puente contextual y ciclo de vida en `Program.cs`).
-- **Código muerto eliminado:** Clase `DoubleBufferedPanel` (`DoubleBufferedControls.cs`), paquete `Microsoft.Extensions.DependencyInjection` y recurso `cambiaso_emblem.png` embebido en `SolicitudImportaciones.Desktop.csproj`.
-- **Pruebas agregadas / ampliadas (`4` archivos en `tests/`):** `AuditRegressionDomainTests.cs`, `AuditRegressionRepositoryAndImportTests.cs`, `AuditRegressionSecurityWorkflowTests.cs` y ampliación de `DesktopUiAuditTests.cs` (+19 ejecuciones xUnit nuevas).
-- **Documentación y empaquetado (`v1.2.2`):** `VERSION.txt`, `Directory.Build.props`, `installer/SolicitudImportaciones.iss`, `installer/InfoSoftware.rtf`, banners `installer/assets/*`, `CHANGELOG.md`, `README.md`, `Instalador/README.md` y documentación en `docs/`.
-
----
-
-## 5. Riesgos Residuales y Supuestos
-1. La migración en vivo desde archivos `.mdb`/`.accdb` reales mediante OLE DB depende de la disponibilidad de `Microsoft Access Database Engine` (`ACE.OLEDB.16.0` / `Jet.OLEDB.4.0` 32/64 bits) instalado en la estación que realice la importación puntual.
-2. El lanzamiento directo de transacciones SAP GUI (`sapshcut.exe`) y el cifrado DPAPI local requieren sesión de usuario Windows activa y cliente SAP GUI instalado localmente.
-3. En equipos sin impresora instalada en Windows, `ShowPreviewDialog` / `PrintWithDialog` captura limpiamente `InvalidPrinterException` informando mediante alerta y bitácora sin provocar cierres inesperados.
+## 4. Riesgos Residuales y Supuestos
+1. La migración en vivo desde archivos `.mdb`/`.accdb` reales mediante OLE DB depende de la disponibilidad de `Microsoft Access Database Engine` (`ACE.OLEDB.16.0` / `Jet.OLEDB.4.0` 32/64 bits) instalado únicamente en la estación donde se ejecute la importación puntual.
+2. En equipos sin impresora configurada en Windows, `ShowPreviewDialog` / `PrintWithDialog` captura limpiamente `InvalidPrinterException` informando mediante alerta y bitácora sin provocar cierres inesperados.

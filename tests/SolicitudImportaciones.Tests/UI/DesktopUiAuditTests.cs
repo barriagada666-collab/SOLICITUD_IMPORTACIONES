@@ -67,7 +67,6 @@ public sealed class DesktopUiAuditTests
             using (SplashForm splash = new()) AuditButtons(splash, requireButtons: false, requireContextMenus: false);
             using (LoginDialog login = new(ctx.Session, ctx.SettingsStore, ctx.Settings, _ => Task.CompletedTask)) AuditButtons(login);
             using (ConfiguracionDbDialog cfg = new(ctx.SettingsStore, ctx.Settings, ctx.App)) AuditButtons(cfg);
-            using (SapConexionDialog sapDlg = new(ctx.SettingsStore, ctx.Settings, ctx.SapConnector)) AuditButtons(sapDlg);
             using (ChangePasswordDialog chg = new(ctx.Session, forced: false)) AuditButtons(chg);
             using (AboutDialog about = new(ctx.SettingsStore, ctx.Settings, "wal")) AuditButtons(about);
             using (ItemEditorDialog ied = new(ctx.App, item)) AuditButtons(ied);
@@ -78,15 +77,15 @@ public sealed class DesktopUiAuditTests
             using (ItemPickerDialog ipick = new(ctx.App)) AuditButtons(ipick);
             using (EntityPreviewDialog previewDlg = new("Ficha de Auditoría", "Subtítulo UI", [("Campo 1", "Valor 1"), ("Campo 2", "Valor 2")])) AuditButtons(previewDlg, requireContextMenus: false);
 
-            // 2. Auditar MainForm y sus 9 módulos reordenados navegando secuencialmente
-            using MainForm main = new(ctx.App, ctx.Session, ctx.SettingsStore, ctx.Settings, ctx.SapConnector, "wal", _ => Task.CompletedTask);
+            // 2. Auditar MainForm y sus 8 módulos reordenados navegando secuencialmente
+            using MainForm main = new(ctx.App, ctx.Session, ctx.SettingsStore, ctx.Settings, "wal", _ => Task.CompletedTask);
             main.ShowInTaskbar = false;
             main.Opacity = 0;
             main.Show();
             System.Windows.Forms.Application.DoEvents();
 
             AuditButtons(main, requireContextMenus: false);
-            Assert.Equal(9, main.Modules.Count);
+            Assert.Equal(8, main.Modules.Count);
 
             for (int tab = 0; tab < main.Modules.Count; tab++)
             {
@@ -96,19 +95,19 @@ public sealed class DesktopUiAuditTests
                 AuditButtons(main.Modules[tab]);
             }
 
-            // 3. Auditar puente de navegación cruzada (prioridad PE/TE en módulo 1, Moderación en 2, Cotizaciones en 4, Recepciones en 5)
-            ItemConsultaStock sample = new()
+            // 3. Auditar puente de navegación cruzada (prioridad PE/TE en módulo 1, Moderación en 2, Cotizaciones en 3, Recepciones en 4)
+            ItemTransferenciaPedido sample = new()
             {
                 IdItem = item.IdItem,
                 CodSap = item.CodSap,
                 CodProveedor = item.CodProveedor,
                 Descripcion = item.Descripcion,
-                CantidadSolicitar = 3m
+                Cantidad = 3m
             };
             main.SendItemsToQuote([sample]);
             await Task.Delay(60);
             System.Windows.Forms.Application.DoEvents();
-            Assert.Equal(4, main.ActiveModuleIndex);
+            Assert.Equal(3, main.ActiveModuleIndex);
 
             main.SendItemsToNewOrder([sample], "PROVEEDOR BRIDGE");
             await Task.Delay(60);
@@ -123,7 +122,7 @@ public sealed class DesktopUiAuditTests
             main.OpenReceptionForOrder("PE-9001");
             await Task.Delay(60);
             System.Windows.Forms.Application.DoEvents();
-            Assert.Equal(5, main.ActiveModuleIndex);
+            Assert.Equal(4, main.ActiveModuleIndex);
 
             // 4. Validar generación GDI+ de impresión directa (Pedido PE-9001 e Informe)
             PedidoImportacion? fullOrder = await ctx.App.GetPedidoCompletoAsync("PE-9001");
@@ -189,18 +188,18 @@ public sealed class DesktopUiAuditTests
 
         await TestAppContext.RunOnStaAsync(async () =>
         {
-            using MainForm main = new(ctx.App, ctx.Session, ctx.SettingsStore, ctx.Settings, ctx.SapConnector, "wal", _ => Task.CompletedTask);
+            using MainForm main = new(ctx.App, ctx.Session, ctx.SettingsStore, ctx.Settings, "wal", _ => Task.CompletedTask);
             main.ShowInTaskbar = false;
             main.Opacity = 0;
             main.Show();
             System.Windows.Forms.Application.DoEvents();
 
             await main.SelectModuleAsync(0);
-            // Módulo 7 (Migración Access) y 8 (Seguridad) bloqueados para Visor
+            // Módulo 6 (Migración Access) y 7 (Seguridad) bloqueados para Visor
+            await main.SelectModuleAsync(6);
+            Assert.NotEqual(6, main.ActiveModuleIndex);
             await main.SelectModuleAsync(7);
             Assert.NotEqual(7, main.ActiveModuleIndex);
-            await main.SelectModuleAsync(8);
-            Assert.NotEqual(8, main.ActiveModuleIndex);
 
             // En PedidosGestionTab (Módulo 2) escritura/moderación deshabilitados para Visor
             await main.SelectModuleAsync(2);
@@ -209,10 +208,10 @@ public sealed class DesktopUiAuditTests
             Assert.NotNull(btnModerar);
             Assert.False(btnModerar.Enabled);
 
-            // En RecepcionesTab (Módulo 5) los botones de escritura deben estar deshabilitados
-            await main.SelectModuleAsync(5);
-            Assert.Equal(5, main.ActiveModuleIndex);
-            Button? btnGuardarSap = CollectButtons(main.Modules[5]).FirstOrDefault(b => b.Text.Contains("Guardar", StringComparison.OrdinalIgnoreCase));
+            // En RecepcionesTab (Módulo 4) los botones de escritura deben estar deshabilitados
+            await main.SelectModuleAsync(4);
+            Assert.Equal(4, main.ActiveModuleIndex);
+            Button? btnGuardarSap = CollectButtons(main.Modules[4]).FirstOrDefault(b => b.Text.Contains("Guardar", StringComparison.OrdinalIgnoreCase));
             Assert.NotNull(btnGuardarSap);
             Assert.False(btnGuardarSap.Enabled);
 
@@ -245,7 +244,7 @@ public sealed class DesktopUiAuditTests
         Assert.True((await ctx.Session.LoginAsync("planificador.ui", "PlanPass1")).Success);
         await TestAppContext.RunOnStaAsync(async () =>
         {
-            using MainForm main = new(ctx.App, ctx.Session, ctx.SettingsStore, ctx.Settings, ctx.SapConnector, "wal", _ => Task.CompletedTask);
+            using MainForm main = new(ctx.App, ctx.Session, ctx.SettingsStore, ctx.Settings, "wal", _ => Task.CompletedTask);
             main.ShowInTaskbar = false;
             main.Opacity = 0;
             main.Show();
@@ -256,8 +255,8 @@ public sealed class DesktopUiAuditTests
             Assert.NotNull(btnGuardarPedido);
             Assert.True(btnGuardarPedido.Enabled);
 
-            Assert.False(await main.SelectModuleAsync(7)); // Sin Migración Access
-            Assert.False(await main.SelectModuleAsync(8)); // Sin Seguridad
+            Assert.False(await main.SelectModuleAsync(6)); // Sin Migración Access
+            Assert.False(await main.SelectModuleAsync(7)); // Sin Seguridad
             main.Close();
         });
 
@@ -266,14 +265,14 @@ public sealed class DesktopUiAuditTests
         Assert.True((await ctx.Session.LoginAsync("bodega.ui", "BodegaPass1")).Success);
         await TestAppContext.RunOnStaAsync(async () =>
         {
-            using MainForm main = new(ctx.App, ctx.Session, ctx.SettingsStore, ctx.Settings, ctx.SapConnector, "wal", _ => Task.CompletedTask);
+            using MainForm main = new(ctx.App, ctx.Session, ctx.SettingsStore, ctx.Settings, "wal", _ => Task.CompletedTask);
             main.ShowInTaskbar = false;
             main.Opacity = 0;
             main.Show();
             System.Windows.Forms.Application.DoEvents();
 
-            Assert.True(await main.SelectModuleAsync(5));
-            Button? btnIngreso = CollectButtons(main.Modules[5]).FirstOrDefault(b => b.Text.Contains("Registrar Ingreso", StringComparison.OrdinalIgnoreCase));
+            Assert.True(await main.SelectModuleAsync(4));
+            Button? btnIngreso = CollectButtons(main.Modules[4]).FirstOrDefault(b => b.Text.Contains("Registrar Ingreso", StringComparison.OrdinalIgnoreCase));
             Assert.NotNull(btnIngreso);
             Assert.True(btnIngreso.Enabled);
 
@@ -426,7 +425,6 @@ public sealed class DesktopUiAuditTests
                 new SplashForm(),
                 new LoginDialog(ctx.Session, ctx.SettingsStore, ctx.Settings, _ => Task.CompletedTask),
                 new ConfiguracionDbDialog(ctx.SettingsStore, ctx.Settings, ctx.App),
-                new SapConexionDialog(ctx.SettingsStore, ctx.Settings, ctx.SapConnector),
                 new ChangePasswordDialog(ctx.Session, forced: false),
                 new AboutDialog(ctx.SettingsStore, ctx.Settings, "wal"),
                 new ItemEditorDialog(ctx.App, item),
@@ -533,7 +531,7 @@ public sealed class DesktopUiAuditTests
 
         await TestAppContext.RunOnStaAsync(async () =>
         {
-            using MainForm main = new(ctx.App, ctx.Session, ctx.SettingsStore, ctx.Settings, ctx.SapConnector, "wal", _ => Task.CompletedTask);
+            using MainForm main = new(ctx.App, ctx.Session, ctx.SettingsStore, ctx.Settings, "wal", _ => Task.CompletedTask);
             main.ShowInTaskbar = false;
             main.Opacity = 0;
             main.Show();
@@ -545,20 +543,84 @@ public sealed class DesktopUiAuditTests
             Assert.NotNull(provTxt);
             Assert.True(provTxt.ReadOnly);
 
-            // Módulo 4 (Cotizaciones): proveedor en ReadOnly para Visor
-            await main.SelectModuleAsync(4);
-            TextBox? cotProv = CollectTextBoxes(main.Modules[4]).FirstOrDefault(t => t.PlaceholderText.Contains("Nombre Proveedor", StringComparison.OrdinalIgnoreCase));
+            // Módulo 3 (Cotizaciones): proveedor en ReadOnly para Visor
+            await main.SelectModuleAsync(3);
+            TextBox? cotProv = CollectTextBoxes(main.Modules[3]).FirstOrDefault(t => t.PlaceholderText.Contains("Nombre Proveedor", StringComparison.OrdinalIgnoreCase));
             Assert.NotNull(cotProv);
             Assert.True(cotProv.ReadOnly);
 
-            // Módulo 3 (Consulta SAP): botones de edición de maestro deshabilitados para Visor
-            await main.SelectModuleAsync(3);
-            Button? btnDest = CollectButtons(main.Modules[3]).FirstOrDefault(b => b.Text.Trim() == "Destinos");
-            Assert.NotNull(btnDest);
-            Assert.False(btnDest.Enabled);
+            // Módulo 5 (Catálogos): botones de edición de maestro deshabilitados para Visor
+            await main.SelectModuleAsync(5);
+            Button? btnNuevoItem = CollectButtons(main.Modules[5]).FirstOrDefault(b => b.Text.Trim() == "Nuevo Repuesto");
+            Assert.NotNull(btnNuevoItem);
+            Assert.False(btnNuevoItem.Enabled);
 
             main.Close();
         });
+    }
+
+    [Fact]
+    public async Task InformesYModeracionFiltroFechasPorDefectoYLimpiarEsPrimerDiaMesHastaHoy()
+    {
+        using TestAppContext ctx = await TestAppContext.CreateAsync();
+
+        await TestAppContext.RunOnStaAsync(async () =>
+        {
+            using MainForm main = new(ctx.App, ctx.Session, ctx.SettingsStore, ctx.Settings, "wal", _ => Task.CompletedTask);
+            main.ShowInTaskbar = false;
+            main.Opacity = 0;
+            main.Show();
+            System.Windows.Forms.Application.DoEvents();
+
+            Assert.True(await main.SelectModuleAsync(2));
+            UserControl mod = main.Modules[2];
+
+            CheckBox chkFechas = CollectTyped<CheckBox>(mod).First(c => c.Text.Contains("Fechas", StringComparison.OrdinalIgnoreCase));
+            List<DateTimePicker> pickers = CollectTyped<DateTimePicker>(mod).OrderBy(p => p.Left).ToList();
+            Assert.Equal(2, pickers.Count);
+            DateTimePicker dtpDesde = pickers[0];
+            DateTimePicker dtpHasta = pickers[1];
+
+            DateTime hoy = DateTime.Today;
+            DateTime primerDiaMes = new(hoy.Year, hoy.Month, 1);
+
+            Assert.True(chkFechas.Checked);
+            Assert.True(dtpDesde.Enabled);
+            Assert.True(dtpHasta.Enabled);
+            Assert.Equal(primerDiaMes, dtpDesde.Value.Date);
+            Assert.Equal(hoy, dtpHasta.Value.Date);
+
+            // Cambiar manualmente y pulsar Limpiar -> debe restablecer checked + [1° del mes .. hoy]
+            chkFechas.Checked = false;
+            dtpDesde.Value = hoy.AddMonths(-6);
+            dtpHasta.Value = hoy.AddDays(-1);
+            System.Windows.Forms.Application.DoEvents();
+
+            Button btnLimpiar = CollectButtons(mod).First(b => b.Text.Trim().Equals("Limpiar", StringComparison.OrdinalIgnoreCase));
+            btnLimpiar.PerformClick();
+            await Task.Delay(120);
+            System.Windows.Forms.Application.DoEvents();
+
+            Assert.True(chkFechas.Checked);
+            Assert.True(dtpDesde.Enabled);
+            Assert.True(dtpHasta.Enabled);
+            Assert.Equal(primerDiaMes, dtpDesde.Value.Date);
+            Assert.Equal(hoy, dtpHasta.Value.Date);
+
+            main.Close();
+        });
+    }
+
+    private static List<T> CollectTyped<T>(Control parent) where T : Control
+    {
+        List<T> list = [];
+        foreach (Control c in parent.Controls)
+        {
+            if (c is T match) list.Add(match);
+            if (c.HasChildren) list.AddRange(CollectTyped<T>(c));
+        }
+
+        return list;
     }
 
     private static List<TextBox> CollectTextBoxes(Control parent)

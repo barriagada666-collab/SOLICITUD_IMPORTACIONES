@@ -9,17 +9,17 @@
     <EnforceCodeStyleInBuild>true</EnforceCodeStyleInBuild>
     <GenerateDocumentationFile>true</GenerateDocumentationFile>
     <Deterministic>true</Deterministic>
-    <Version>1.2.2</Version>
-    <AssemblyVersion>1.2.2.0</AssemblyVersion>
-    <FileVersion>1.2.2.0</FileVersion>
+    <Version>1.3.0</Version>
+    <AssemblyVersion>1.3.0.0</AssemblyVersion>
+    <FileVersion>1.3.0.0</FileVersion>
     <Product>Solicitud de Importaciones</Product>
     <Company>Cambiaso Hnos. S.A.C.</Company>
     <Authors>Boris Arriagada</Authors>
-    <Description>Plataforma corporativa .NET 11 para gestión de solicitudes de importación, stock crítico SAP P020, cotizaciones, recepción en bodega y migración BDPañol Access a SQLite WAL v4.</Description>
+    <Description>Plataforma corporativa .NET 11 para gestión integral de solicitudes de importación PE/TE, cotizaciones, recepción en bodega, catálogos, informes y migración Access a SQLite WAL v3.</Description>
     <Copyright>Copyright © 2026 Cambiaso Hnos. S.A.C.</Copyright>
     <NeutralLanguage>es-CL</NeutralLanguage>
   </PropertyGroup>
   <ItemGroup>
-    <AssemblyMetadata Include="ReleaseDate" Value="07-12-2026" />
+    <AssemblyMetadata Include="ReleaseDate" Value="11-12-2026" />
   </ItemGroup>
 </Project>

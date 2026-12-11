@@ -11,14 +11,12 @@ public sealed class ImportacionesAppService(
     IAuthRepository authRepository,
     AuthSessionService session,
     IMdbImportService mdbImporter,
-    ISapImportService sapImporter,
     IExportService exporter)
 {
     private readonly IImportacionesRepository _repo = repository;
     private readonly IAuthRepository _authRepo = authRepository;
     private readonly AuthSessionService _session = session;
     private readonly IMdbImportService _mdbImporter = mdbImporter;
-    private readonly ISapImportService _sapImporter = sapImporter;
     private readonly IExportService _exporter = exporter;
 
     public Task InitializeDatabaseAsync(CancellationToken ct = default) => _repo.InitializeAsync(ct);
@@ -46,64 +44,17 @@ public sealed class ImportacionesAppService(
         return _repo.GetDashboardResumenAsync(ct);
     }
 
-    // Consultas SAP P020
-    public Task<IReadOnlyList<ConsultaStockSap>> GetConsultasStockAsync(CancellationToken ct = default)
-    {
-        _session.DemandPermission(PermisoSistema.ConsultarStockSap);
-        return _repo.GetConsultasStockAsync(ct);
-    }
-
-    public Task<IReadOnlyList<ItemConsultaStock>> GetItemsConsultaAsync(
-        int idConsulta,
-        int? idGrupo = null,
-        bool soloPendientes = false,
-        bool soloCriticos = false,
-        CampoBusquedaItem? campo = null,
-        string? texto = null,
-        CancellationToken ct = default)
-    {
-        _session.DemandPermission(PermisoSistema.ConsultarStockSap);
-        return _repo.GetItemsConsultaAsync(idConsulta, idGrupo, soloPendientes, soloCriticos, campo, texto, ct);
-    }
-
+    // Consultas de Pedidos Pendientes
     public Task<IReadOnlyList<ItemPendienteDetalle>> GetPedidosPendientesPorItemAsync(int idItem, CancellationToken ct = default)
     {
-        _session.DemandPermission(PermisoSistema.ConsultarStockSap);
+        _session.DemandPermission(PermisoSistema.ConsultarInformacion);
         return _repo.GetPedidosPendientesPorItemAsync(idItem, ct);
-    }
-
-    public async Task<SapImportPreview> PreviewSapFileAsync(string filePath, CancellationToken ct = default)
-    {
-        _session.DemandPermission(PermisoSistema.ImportarConsultaSap);
-        return await _sapImporter.ParseSapFileAsync(filePath, ct).ConfigureAwait(false);
-    }
-
-    public async Task<int> ImportSapFileAsync(string filePath, CancellationToken ct = default)
-    {
-        _session.DemandPermission(PermisoSistema.ImportarConsultaSap);
-        SapImportPreview preview = await _sapImporter.ParseSapFileAsync(filePath, ct).ConfigureAwait(false);
-        if (preview.Filas.Count == 0)
-        {
-            throw new InvalidOperationException("El archivo SAP no contiene filas de repuestos válidas.");
-        }
-
-        ConsultaStockSap cabecera = new()
-        {
-            FechaConsulta = preview.FechaConsulta,
-            HoraConsulta = preview.HoraConsulta,
-            Estado = "activa",
-            UsuarioSap = preview.UsuarioSap,
-            ArchivoOrigen = Path.GetFileName(filePath),
-            TotalRegistros = preview.Filas.Count
-        };
-
-        return await _repo.SaveConsultaSapAsync(cabecera, preview.Filas, _session.CurrentUsername, ct).ConfigureAwait(false);
     }
 
     // Maestro Repuestos, Grupos, Destinos y Costos
     public Task<IReadOnlyList<RepuestoItem>> SearchItemsAsync(CampoBusquedaItem campo, string? texto, int maxRows = 500, CancellationToken ct = default)
     {
-        _session.DemandPermission(PermisoSistema.ConsultarStockSap);
+        _session.DemandPermission(PermisoSistema.ConsultarInformacion);
         return _repo.SearchItemsAsync(campo, texto, maxRows, ct);
     }
 
@@ -120,7 +71,7 @@ public sealed class ImportacionesAppService(
 
     public Task<IReadOnlyList<GrupoItem>> GetGruposAsync(CancellationToken ct = default)
     {
-        _session.DemandPermission(PermisoSistema.ConsultarStockSap);
+        _session.DemandPermission(PermisoSistema.ConsultarInformacion);
         return _repo.GetGruposAsync(ct);
     }
 
@@ -149,13 +100,13 @@ public sealed class ImportacionesAppService(
 
     public Task<IReadOnlyList<DestinoItem>> GetDestinosCatalogoAsync(CancellationToken ct = default)
     {
-        _session.DemandPermission(PermisoSistema.ConsultarStockSap);
+        _session.DemandPermission(PermisoSistema.ConsultarInformacion);
         return _repo.GetDestinosCatalogoAsync(ct);
     }
 
     public Task<IReadOnlyList<DestinoItem>> GetDestinosPorItemAsync(int idItem, CancellationToken ct = default)
     {
-        _session.DemandPermission(PermisoSistema.ConsultarStockSap);
+        _session.DemandPermission(PermisoSistema.ConsultarInformacion);
         return _repo.GetDestinosPorItemAsync(idItem, ct);
     }
 
@@ -184,7 +135,7 @@ public sealed class ImportacionesAppService(
 
     public Task<IReadOnlyList<CostoItem>> GetCostosPorItemAsync(int idItem, CancellationToken ct = default)
     {
-        _session.DemandPermission(PermisoSistema.ConsultarStockSap);
+        _session.DemandPermission(PermisoSistema.ConsultarInformacion);
         return _repo.GetCostosPorItemAsync(idItem, ct);
     }
 
@@ -208,13 +159,13 @@ public sealed class ImportacionesAppService(
     // Cotizaciones
     public Task<IReadOnlyList<Cotizacion>> GetCotizacionesAsync(CancellationToken ct = default)
     {
-        _session.DemandPermission(PermisoSistema.ConsultarStockSap);
+        _session.DemandPermission(PermisoSistema.ConsultarInformacion);
         return _repo.GetCotizacionesAsync(ct);
     }
 
     public Task<Cotizacion?> GetCotizacionCompletaAsync(int idCotizacion, CancellationToken ct = default)
     {
-        _session.DemandPermission(PermisoSistema.ConsultarStockSap);
+        _session.DemandPermission(PermisoSistema.ConsultarInformacion);
         return _repo.GetCotizacionCompletaAsync(idCotizacion, ct);
     }
 
@@ -244,7 +195,7 @@ public sealed class ImportacionesAppService(
     // Pedidos y Moderación CRUD
     public Task<IReadOnlyList<PedidoImportacion>> GetPedidosAsync(PlantaCodigo? planta = null, bool incluirAnulados = true, string? filtro = null, CancellationToken ct = default)
     {
-        _session.DemandPermission(PermisoSistema.ConsultarStockSap);
+        _session.DemandPermission(PermisoSistema.ConsultarInformacion);
         return _repo.GetPedidosAsync(planta, incluirAnulados, filtro, null, null, null, null, null, ct);
     }
 
@@ -258,13 +209,13 @@ public sealed class ImportacionesAppService(
         int? limit = null,
         CancellationToken ct = default)
     {
-        _session.DemandPermission(PermisoSistema.ConsultarStockSap);
+        _session.DemandPermission(PermisoSistema.ConsultarInformacion);
         return _repo.GetPedidosAsync(planta, incluirAnulados: true, filtro, estado, tramite, desde, hasta, limit, ct);
     }
 
     public Task<PedidoImportacion?> GetPedidoCompletoAsync(string idPedido, CancellationToken ct = default)
     {
-        _session.DemandPermission(PermisoSistema.ConsultarStockSap);
+        _session.DemandPermission(PermisoSistema.ConsultarInformacion);
         return _repo.GetPedidoCompletoAsync(idPedido, ct);
     }
 
@@ -383,7 +334,7 @@ public sealed class ImportacionesAppService(
     // Recepción en Bodega
     public Task<IReadOnlyList<RecepcionItem>> GetRecepcionesItemAsync(string idPedido, int idItem, CancellationToken ct = default)
     {
-        _session.DemandPermission(PermisoSistema.ConsultarStockSap);
+        _session.DemandPermission(PermisoSistema.ConsultarInformacion);
         return _repo.GetRecepcionesItemAsync(idPedido, idItem, ct);
     }
 
@@ -414,7 +365,7 @@ public sealed class ImportacionesAppService(
     // Configuración de Plantas / Firmantes
     public Task<IReadOnlyList<PlantaConfiguracion>> GetPlantasConfigAsync(CancellationToken ct = default)
     {
-        _session.DemandPermission(PermisoSistema.ConsultarStockSap);
+        _session.DemandPermission(PermisoSistema.ConsultarInformacion);
         return _repo.GetPlantasConfigAsync(ct);
     }
 
@@ -440,7 +391,7 @@ public sealed class ImportacionesAppService(
     // Exportación Excel / PDF
     public async Task<string> ExportPedidoAsync(string idPedido, string filePath, bool asPdf, CancellationToken ct = default)
     {
-        _session.DemandPermission(PermisoSistema.ConsultarStockSap);
+        _session.DemandPermission(PermisoSistema.ConsultarInformacion);
         PedidoImportacion pedido = await _repo.GetPedidoCompletoAsync(idPedido, ct).ConfigureAwait(false)
             ?? throw new InvalidOperationException($"No existe la solicitud '{idPedido}'.");
         IReadOnlyList<PlantaConfiguracion> plantas = await _repo.GetPlantasConfigAsync(ct).ConfigureAwait(false);
@@ -454,7 +405,7 @@ public sealed class ImportacionesAppService(
 
     public async Task<string> ExportCotizacionAsync(int idCotizacion, string filePath, bool asPdf, CancellationToken ct = default)
     {
-        _session.DemandPermission(PermisoSistema.ConsultarStockSap);
+        _session.DemandPermission(PermisoSistema.ConsultarInformacion);
         Cotizacion cot = await _repo.GetCotizacionCompletaAsync(idCotizacion, ct).ConfigureAwait(false)
             ?? throw new InvalidOperationException($"No existe la cotización N° {idCotizacion}.");
         string outPath = asPdf
@@ -464,21 +415,9 @@ public sealed class ImportacionesAppService(
         return outPath;
     }
 
-    public async Task<string> ExportPendientesAsync(int idConsulta, int? idGrupo, string grupoNombre, string filePath, bool asPdf, CancellationToken ct = default)
-    {
-        _session.DemandPermission(PermisoSistema.ConsultarStockSap);
-        IReadOnlyList<ItemPendienteDetalle> pendientes = await _repo.GetTodosPendientesParaInformeAsync(idGrupo, ct).ConfigureAwait(false);
-        DateOnly hoy = DateOnly.FromDateTime(DateTime.Today);
-        string outPath = asPdf
-            ? _exporter.ExportPendientesPdf(filePath, idConsulta, grupoNombre, hoy, pendientes)
-            : _exporter.ExportPendientesExcel(filePath, idConsulta, grupoNombre, hoy, pendientes);
-        await _authRepo.AddAuditAsync(_session.CurrentUsername, asPdf ? "EXPORT_PDF" : "EXPORT_XLSX", "Pendientes", $"C-{idConsulta}", outPath, ct).ConfigureAwait(false);
-        return outPath;
-    }
-
     public async Task<string> ExportRecepcionAsync(string idPedido, string filePath, CancellationToken ct = default)
     {
-        _session.DemandPermission(PermisoSistema.ConsultarStockSap);
+        _session.DemandPermission(PermisoSistema.ConsultarInformacion);
         PedidoImportacion pedido = await _repo.GetPedidoCompletoAsync(idPedido, ct).ConfigureAwait(false)
             ?? throw new InvalidOperationException($"No existe la solicitud '{idPedido}'.");
         string outPath = _exporter.ExportRecepcionPedidoExcel(filePath, pedido);
@@ -507,7 +446,7 @@ public sealed class ImportacionesAppService(
         bool asPdf,
         CancellationToken ct = default)
     {
-        _session.DemandPermission(PermisoSistema.ConsultarStockSap);
+        _session.DemandPermission(PermisoSistema.ConsultarInformacion);
         IReadOnlyList<PedidoImportacion> pedidos = await _repo.GetPedidosAsync(planta, true, filtro, estado, tramite, desde, hasta, null, ct).ConfigureAwait(false);
         string outPath = asPdf
             ? _exporter.ExportInformePedidosPdf(filePath, pedidos, tituloFiltro)
@@ -573,7 +512,7 @@ public sealed class ImportacionesAppService(
 
     public Task<IReadOnlyList<ImportHistoryEntry>> GetImportHistoryAsync(int maxRows = 100, CancellationToken ct = default)
     {
-        _session.DemandPermission(PermisoSistema.ConsultarStockSap);
+        _session.DemandPermission(PermisoSistema.ConsultarInformacion);
         return _authRepo.GetImportHistoryAsync(maxRows, ct);
     }
 }

@@ -9,7 +9,7 @@ using SolicitudImportaciones.Domain.Enums;
 
 namespace SolicitudImportaciones.Desktop.Controls;
 
-/// <summary>Tablero ejecutivo con KPIs operativos, stock crítico SAP y pedidos recientes.</summary>
+/// <summary>Tablero ejecutivo con KPIs operativos y pedidos recientes.</summary>
 public sealed class DashboardTab : TabControlBase
 {
     private readonly ImportacionesAppService _app;
@@ -17,16 +17,15 @@ public sealed class DashboardTab : TabControlBase
     private readonly INavigationBridge _nav;
 
     private readonly Label _lblKpiItems;
-    private readonly Label _lblKpiCriticos;
+    private readonly Label _lblKpiCotizaciones;
     private readonly Label _lblKpiPedidos;
     private readonly Label _lblKpiPendientes;
     private readonly Label _lblKpiMonto;
-    private readonly Label _lblConsultaInfo;
+    private readonly Label _lblResumenInfo;
     private readonly DoubleBufferedDataGridView _gridRecientes;
     private readonly Button _btnRefresh;
     private readonly Button _btnGoPedido;
     private readonly Button _btnGoGestion;
-    private readonly Button _btnGoSap;
     private readonly Button _btnGoRecepcion;
     private readonly Button _btnGoMdb;
 
@@ -59,7 +58,7 @@ public sealed class DashboardTab : TabControlBase
         }
 
         _lblKpiItems = CreateKpiCard(kpiRow, 0, "MAESTRO REPUESTOS", "0", AppTheme.SidebarDark);
-        _lblKpiCriticos = CreateKpiCard(kpiRow, 1, "CRÍTICOS SAP (P020)", "0", AppTheme.AccentRed);
+        _lblKpiCotizaciones = CreateKpiCard(kpiRow, 1, "COTIZACIONES", "0", AppTheme.AccentBlue);
         _lblKpiPedidos = CreateKpiCard(kpiRow, 2, "SOLICITUDES PE / TE", "0", AppTheme.AccentCyan);
         _lblKpiPendientes = CreateKpiCard(kpiRow, 3, "LÍNEAS PENDIENTES", "0", AppTheme.AccentAmber);
         _lblKpiMonto = CreateKpiCard(kpiRow, 4, "MONTO ACTIVO CLP", "$ 0", AppTheme.AccentEmerald);
@@ -77,12 +76,11 @@ public sealed class DashboardTab : TabControlBase
         _btnRefresh = AppTheme.CreateButton("Actualizar KPIs", IconKind.Refresh, ButtonVariant.Secondary, (_, _) => RunSafe(ActivateAsync, _btnRefresh), "Recargar métricas operativas", ToolTipControl);
         _btnGoPedido = AppTheme.CreateButton("Nueva Solicitud PE/TE", IconKind.Order, ButtonVariant.Success, (_, _) => _nav.NavigateTo(1), "Crear solicitud Planta PE o TE", ToolTipControl);
         _btnGoGestion = AppTheme.CreateButton("Informes y Moderación", IconKind.Report, ButtonVariant.Primary, (_, _) => _nav.NavigateTo(2), "Panel CRUD completo, moderación e informes PE/TE", ToolTipControl);
-        _btnGoSap = AppTheme.CreateButton("Consulta SAP P020", IconKind.Search, ButtonVariant.Secondary, (_, _) => _nav.NavigateTo(3), "Ir a Consulta de Stock Crítico", ToolTipControl);
-        _btnGoRecepcion = AppTheme.CreateButton("Recepción Bodega", IconKind.Package, ButtonVariant.Gold, (_, _) => _nav.NavigateTo(5), "Registrar recepciones e ingresos SAP", ToolTipControl);
-        _btnGoMdb = AppTheme.CreateButton("Importar BDPañol.mdb", IconKind.Database, ButtonVariant.Warning, (_, _) => _nav.NavigateTo(7), "Auditar o migrar base Access", ToolTipControl);
-        flow.Controls.AddRange([_btnRefresh, _btnGoPedido, _btnGoGestion, _btnGoSap, _btnGoRecepcion, _btnGoMdb]);
+        _btnGoRecepcion = AppTheme.CreateButton("Recepción Bodega", IconKind.Package, ButtonVariant.Gold, (_, _) => _nav.NavigateTo(4), "Registrar recepciones e ingresos SAP", ToolTipControl);
+        _btnGoMdb = AppTheme.CreateButton("Importar BDPañol.mdb", IconKind.Database, ButtonVariant.Warning, (_, _) => _nav.NavigateTo(6), "Auditar o migrar base Access", ToolTipControl);
+        flow.Controls.AddRange([_btnRefresh, _btnGoPedido, _btnGoGestion, _btnGoRecepcion, _btnGoMdb]);
 
-        _lblConsultaInfo = new Label
+        _lblResumenInfo = new Label
         {
             AutoSize = true,
             Anchor = AnchorStyles.Right,
@@ -90,10 +88,10 @@ public sealed class DashboardTab : TabControlBase
             Font = AppTheme.FontSmallBold,
             ForeColor = AppTheme.TextSecondary,
             Margin = new Padding(12, 8, 2, 0),
-            Text = "Última consulta SAP: —"
+            Text = "Resumen operativo PE / TE · SQLite WAL"
         };
         actionGrid.Controls.Add(flow, 0, 0);
-        actionGrid.Controls.Add(_lblConsultaInfo, 1, 0);
+        actionGrid.Controls.Add(_lblResumenInfo, 1, 0);
         actionBar.Controls.Add(actionGrid);
 
         Panel gridCard = AppTheme.CreateCard("SOLICITUDES DE IMPORTACIÓN RECIENTES (PE / TE)");
@@ -136,7 +134,7 @@ public sealed class DashboardTab : TabControlBase
             _gridRecientes,
             this,
             () => "Solicitudes de Importación Recientes (PE / TE)",
-            () => _lblConsultaInfo.Text,
+            () => _lblResumenInfo.Text,
             onRefresh: () => RunSafe(ActivateAsync),
             crudAndExtraActions:
             [
@@ -156,22 +154,22 @@ public sealed class DashboardTab : TabControlBase
             kpiRow,
             this,
             "Dashboard Ejecutivo — Cambiaso Hnos.",
-            () => _lblConsultaInfo.Text,
+            () => _lblResumenInfo.Text,
             () =>
             [
                 ("Maestro de Repuestos", _lblKpiItems.Text),
-                ("Críticos SAP (P020)", _lblKpiCriticos.Text),
+                ("Cotizaciones", _lblKpiCotizaciones.Text),
                 ("Solicitudes PE / TE", _lblKpiPedidos.Text),
                 ("Líneas Pendientes", _lblKpiPendientes.Text),
                 ("Monto Activo CLP", _lblKpiMonto.Text),
-                ("Estado Consulta SAP", _lblConsultaInfo.Text)
+                ("Resumen Operativo", _lblResumenInfo.Text)
             ],
             () => DirectPrintService.CreateFichaPrintDocument(
                 "DASHBOARD EJECUTIVO — SOLICITUDES DE IMPORTACIÓN",
-                _lblConsultaInfo.Text,
+                _lblResumenInfo.Text,
                 [
                     ("Maestro de Repuestos", _lblKpiItems.Text),
-                    ("Críticos SAP (P020)", _lblKpiCriticos.Text),
+                    ("Cotizaciones", _lblKpiCotizaciones.Text),
                     ("Solicitudes PE / TE", _lblKpiPedidos.Text),
                     ("Líneas Pendientes", _lblKpiPendientes.Text),
                     ("Monto Activo CLP", _lblKpiMonto.Text)
@@ -238,13 +236,11 @@ public sealed class DashboardTab : TabControlBase
         CultureInfo esCl = CultureInfo.GetCultureInfo("es-CL");
 
         _lblKpiItems.Text = res.TotalItemsMaestro.ToString("N0", esCl);
-        _lblKpiCriticos.Text = res.ItemsCriticosUltimaConsulta.ToString("N0", esCl);
+        _lblKpiCotizaciones.Text = res.TotalCotizaciones.ToString("N0", esCl);
         _lblKpiPedidos.Text = $"{res.TotalPedidosActivos:N0} ({res.PedidosPe} PE / {res.PedidosTe} TE)";
         _lblKpiPendientes.Text = res.LineasPendientes.ToString("N0", esCl);
         _lblKpiMonto.Text = $"$ {res.MontoTotalPesosActivos.ToString("N0", esCl)}";
-        _lblConsultaInfo.Text = res.UltimaConsultaId > 0
-            ? $"Última consulta SAP #{res.UltimaConsultaId} ({res.UltimaConsultaFecha})"
-            : "Sin consultas SAP cargadas (importe P020 o BDPañol.mdb)";
+        _lblResumenInfo.Text = $"Solicitudes activas: {res.TotalPedidosActivos:N0} · Recibidas: {res.LineasRecibidas:N0} · Anuladas: {res.PedidosAnulados:N0}";
 
         _gridRecientes.DataSource = res.PedidosRecientes;
         SetStatus($"Tablero actualizado: {res.TotalPedidosActivos:N0} pedidos activos, {res.TotalItemsMaestro:N0} repuestos.");

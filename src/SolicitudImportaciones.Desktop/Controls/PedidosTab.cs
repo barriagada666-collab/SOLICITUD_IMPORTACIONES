@@ -477,7 +477,7 @@ public sealed class PedidosTab : TabControlBase
         }
     }
 
-    public async Task AppendItemsAsync(IReadOnlyList<ItemConsultaStock> items, bool switchToNew, string? proveedor)
+    public async Task AppendItemsAsync(IReadOnlyList<ItemTransferenciaPedido> items, bool switchToNew, string? proveedor)
     {
         if (switchToNew)
         {
@@ -514,7 +514,7 @@ public sealed class PedidosTab : TabControlBase
         }
 
         MonedaCodigo mon = _cbMoneda.SelectedItem is MonedaCodigo m ? m : MonedaCodigo.EURO;
-        foreach (ItemConsultaStock s in items)
+        foreach (ItemTransferenciaPedido s in items)
         {
             _lines.Add(new DetallePedido
             {
@@ -523,7 +523,7 @@ public sealed class PedidosTab : TabControlBase
                 CodSap = s.CodSap,
                 CodProveedor = s.CodProveedor,
                 Descripcion = s.Descripcion,
-                Cantidad = s.CantidadSolicitar > 0m ? s.CantidadSolicitar : 1m,
+                Cantidad = s.Cantidad > 0m ? s.Cantidad : 1m,
                 Moneda = mon
             });
         }

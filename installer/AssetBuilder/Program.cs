@@ -145,7 +145,7 @@ static Bitmap RenderWizardBanner(int width, int height, string ver, Bitmap emble
 
     g.DrawString("CAMBIASO HNOS.", brandFont, goldBrush, width / 2f, 140f * scale, center);
     g.DrawString("Solicitud de\nImportaciones", titleFont, whiteBrush, width / 2f, 158f * scale, center);
-    g.DrawString("Stock SAP · Cotizaciones\nPedidos · Bodega", subFont, mutedBrush, width / 2f, 206f * scale, center);
+    g.DrawString("Solicitudes PE/TE · Cotizaciones\nBodega · Informes", subFont, mutedBrush, width / 2f, 206f * scale, center);
 
     RectangleF pill = new(20f * scale, 260f * scale, width - (40f * scale), 24f * scale);
     using (GraphicsPath pillPath = RoundedRect(pill, 11f * scale))

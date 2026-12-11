@@ -23,7 +23,7 @@ Durante el análisis de origen se inspeccionaron en modo **solo lectura**:
 
 Auditoría ejecutada con `MdbMigrationService` (respaldo automático SysWOW64 OLE DB 32 bits):
 
-| Tabla Microsoft Access | Registros Auditados | Tabla Destino SQLite WAL v4 | Rol en el Negocio |
+| Tabla Microsoft Access | Registros Auditados | Tabla Destino SQLite WAL v3 | Rol en el Negocio |
 | :--- | ---: | :--- | :--- |
 | `ITEM` | 8.982 | `items` | Maestro de repuestos (Cod. SAP, Cod. Proveedor, Días stock/entrega, Prioridad) |
 | `COSTOS_ITEM` | 8.130 | `costos_item` | Histórico de precios unitarios por ítem y moneda |
@@ -44,7 +44,7 @@ Auditoría ejecutada con `MdbMigrationService` (respaldo automático SysWOW64 OL
 
 ## 3. Anomalías Históricas Detectadas y Saneamiento Automático
 
-Al migrar hacia **SQLite WAL v4**, el motor `DomainNormalizer` + `MdbMigrationService` corrige **9.355 anomalías reales** registradas en el historial 2010–2026:
+Al migrar hacia **SQLite WAL v3**, el motor `DomainNormalizer` + `MdbMigrationService` corrige **9.355 anomalías reales** registradas en el historial 2010–2026:
 
 1. **Bug de correlativo lexicográfico VBA (`Bid_pedidos`)**:
    - VBA calculaba `MAX(Right(id_pedido, Len-3))` como cadena de texto y mantenía outliers históricos de 7 cifras (`PE-1111397`, `TE-1111406`) tras el salto posterior a `999`.

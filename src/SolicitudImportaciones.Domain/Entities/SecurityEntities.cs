@@ -43,7 +43,7 @@ public sealed class AuditEntry
     public string Detalle { get; set; } = string.Empty;
 }
 
-/// <summary>Historial de importaciones desde Access MDB o Excel SAP.</summary>
+/// <summary>Historial de importaciones desde Access MDB.</summary>
 public sealed class ImportHistoryEntry
 {
     public long Id { get; set; }
@@ -80,23 +80,10 @@ public sealed class MdbMigrationSummary
     public int GruposImportados { get; set; }
     public int DestinosImportados { get; set; }
     public int CostosImportados { get; set; }
-    public int ConsultasImportadas { get; set; }
-    public int ItemsConsultaImportados { get; set; }
     public int CotizacionesImportadas { get; set; }
     public int PedidosImportados { get; set; }
     public int DetallesPedidoImportados { get; set; }
     public int RecepcionesImportadas { get; set; }
     public int AnomaliasCorregidas { get; set; }
-    public List<string> Advertencias { get; set; } = [];
-}
-
-/// <summary>Resultado del análisis previo de un archivo de consulta SAP P020.</summary>
-public sealed class SapImportPreview
-{
-    public string RutaArchivo { get; set; } = string.Empty;
-    public DateOnly FechaConsulta { get; set; } = DateOnly.FromDateTime(DateTime.Today);
-    public TimeOnly HoraConsulta { get; set; } = TimeOnly.FromDateTime(DateTime.Now);
-    public string UsuarioSap { get; set; } = string.Empty;
-    public List<ItemConsultaStock> Filas { get; set; } = [];
     public List<string> Advertencias { get; set; } = [];
 }

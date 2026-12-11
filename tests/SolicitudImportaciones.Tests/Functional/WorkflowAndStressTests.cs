@@ -9,22 +9,49 @@ namespace SolicitudImportaciones.Tests.Functional;
 public sealed class WorkflowAndStressTests
 {
     [Fact]
-    public async Task FlujoCompletoSapCotizacionPedidoTeAnulacionYDashboard()
+    public async Task FlujoCompletoCotizacionPedidoTeAnulacionYDashboard()
     {
         using TestAppContext ctx = await TestAppContext.CreateAsync();
 
-        // Importar CSV SAP P020
-        string csvPath = Path.Combine(ctx.TempDirectory, "sap_p020.csv");
-        File.WriteAllLines(csvPath,
-        [
-            "Material;CodProveedor;Descripcion;Min;Max;Libre",
-            "88001122;SIEMENS-3RT;CONTACTOR TRIPOLAR 24VDC;5;15;1",
-            "88001123;OMRON-E3Z;FOTOCELULA REFLECTIVA;3;10;0"
-        ]);
+        // Crear ítems en catálogo maestro
+        RepuestoItem item1 = await ctx.App.SaveItemAsync(new RepuestoItem
+        {
+            CodSap = "88001122",
+            CodProveedor = "SIEMENS-3RT",
+            Descripcion = "CONTACTOR TRIPOLAR 24VDC",
+            DiasStockUnidad = 5m,
+            DiasEntrega = 15m,
+            Prioridad = 1
+        });
+        RepuestoItem item2 = await ctx.App.SaveItemAsync(new RepuestoItem
+        {
+            CodSap = "88001123",
+            CodProveedor = "OMRON-E3Z",
+            Descripcion = "FOTOCELULA REFLECTIVA",
+            DiasStockUnidad = 3m,
+            DiasEntrega = 10m,
+            Prioridad = 2
+        });
 
-        int idConsulta = await ctx.App.ImportSapFileAsync(csvPath);
-        IReadOnlyList<ItemConsultaStock> filas = await ctx.App.GetItemsConsultaAsync(idConsulta);
-        Assert.Equal(2, filas.Count);
+        // Generar cotización previa
+        Cotizacion cot = await ctx.App.SaveCotizacionAsync(new Cotizacion
+        {
+            FechaCotizacion = DateOnly.FromDateTime(DateTime.Today),
+            Proveedor = "SIEMENS AG",
+            Detalles =
+            [
+                new DetalleCotizacion
+                {
+                    IdItem = item2.IdItem,
+                    Posicion = 1,
+                    CodSap = item2.CodSap,
+                    CodProveedor = item2.CodProveedor,
+                    Descripcion = item2.Descripcion,
+                    Cantidad = 4m
+                }
+            ]
+        });
+        Assert.True(cot.IdCotizacion > 0);
 
         // Generar pedido TE
         string nextTe = await ctx.App.GetNextPedidoIdAsync(PlantaCodigo.TE);
@@ -42,11 +69,11 @@ public sealed class WorkflowAndStressTests
             [
                 new DetallePedido
                 {
-                    IdItem = filas[0].IdItem,
+                    IdItem = item1.IdItem,
                     Posicion = 1,
-                    CodSap = filas[0].CodSap,
-                    CodProveedor = filas[0].CodProveedor,
-                    Descripcion = filas[0].Descripcion,
+                    CodSap = item1.CodSap,
+                    CodProveedor = item1.CodProveedor,
+                    Descripcion = item1.Descripcion,
                     Cantidad = 6m,
                     CostoUnitario = 85m,
                     Moneda = MonedaCodigo.EURO
@@ -58,7 +85,7 @@ public sealed class WorkflowAndStressTests
         await ctx.App.UpdateNumeroPedidoSapAsync(nextTe, "4500987654");
 
         // Verificar pendientes de ítem
-        IReadOnlyList<ItemPendienteDetalle> pend = await ctx.App.GetPedidosPendientesPorItemAsync(filas[0].IdItem);
+        IReadOnlyList<ItemPendienteDetalle> pend = await ctx.App.GetPedidosPendientesPorItemAsync(item1.IdItem);
         Assert.Single(pend);
         Assert.Equal("4500987654", pend[0].NumeroPedidoSap);
         Assert.Equal(6m, pend[0].CantidadPendiente);
@@ -105,8 +132,6 @@ public sealed class WorkflowAndStressTests
             [],
             [],
             [],
-            [],
-            [],
             0,
             [],
             "STRESS_IN_MEMORY",
@@ -134,7 +159,6 @@ public sealed class WorkflowAndStressTests
         using TestAppContext ctx = await TestAppContext.CreateAsync();
 
         List<RepuestoItem> batchItems = new(1500);
-        List<ItemConsultaStock> stockRows = new(1500);
         for (int i = 1; i <= 1500; i++)
         {
             string sap = $"300{i:00000}";
@@ -147,18 +171,6 @@ public sealed class WorkflowAndStressTests
                 DiasStockUnidad = 2m,
                 DiasEntrega = 20m,
                 Prioridad = (i % 3) + 1
-            });
-            stockRows.Add(new ItemConsultaStock
-            {
-                IdConsulta = 1,
-                IdItem = i,
-                CodSap = sap,
-                CodProveedor = $"BMK-{i:0000}",
-                Descripcion = $"REPUESTO BENCHMARK #{i}",
-                StockMinimo = 10m,
-                StockMaximo = 30m,
-                StockLibre = i % 15,
-                CantidadSolicitar = i % 15 < 10 ? 10m - (i % 15) : 0m
             });
         }
 
@@ -208,8 +220,6 @@ public sealed class WorkflowAndStressTests
             [],
             [],
             [],
-            [new ConsultaStockSap { IdConsulta = 1, FechaConsulta = baseDate, UsuarioSap = "BARRIAGADA" }],
-            stockRows,
             [],
             pedidos,
             [],
@@ -232,10 +242,12 @@ public sealed class WorkflowAndStressTests
         Assert.True(filterMs < 1500, $"Filtro SQLite PE lento: {filterMs} ms");
 
         sw.Restart();
-        IReadOnlyList<ItemConsultaStock> sapRows = await ctx.App.GetItemsConsultaAsync(1);
-        long sapMs = sw.ElapsedMilliseconds;
-        Assert.Equal(1500, sapRows.Count);
-        Assert.True(sapMs < 1500, $"Join SAP P020 lento: {sapMs} ms");
+        DateOnly primerDiaMes = new(baseDate.Year, baseDate.Month, 1);
+        IReadOnlyList<PedidoImportacion> delMes = await ctx.App.GetPedidosFiltradosAsync(PlantaCodigo.PE, desde: primerDiaMes, hasta: baseDate);
+        long monthMs = sw.ElapsedMilliseconds;
+        Assert.NotEmpty(delMes);
+        Assert.All(delMes, p => Assert.True(p.FechaPedido >= primerDiaMes && p.FechaPedido <= baseDate));
+        Assert.True(monthMs < 1500, $"Filtro mensual SQLite lento: {monthMs} ms");
 
         sw.Restart();
         string xl = await ctx.App.ExportInformePedidosAsync(null, null, null, null, null, null, "Benchmark 120", Path.Combine(ctx.TempDirectory, "bench.xlsx"), asPdf: false);

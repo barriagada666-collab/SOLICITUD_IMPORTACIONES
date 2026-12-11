@@ -290,60 +290,7 @@ public sealed class MdbMigrationService(IImportacionesRepository repository) : I
             }
         }
 
-        // 5. CONSULTAS_STOCK_ITEM & ITEMS_CONSULTA
-        List<ConsultaStockSap> consultas = [];
-        if (data.TryGetValue("CONSULTAS_STOCK_ITEM", out List<Dictionary<string, object?>>? rawCons))
-        {
-            foreach (Dictionary<string, object?> r in rawCons)
-            {
-                int idc = GetInt(r, "id_consulta");
-                if (idc <= 0) continue;
-                DateOnly fecha = DomainNormalizer.ParseLegacyDate(GetObj(r, "fecha_consulta"));
-                TimeOnly hora = TimeOnly.MinValue;
-                object? rawHora = GetObj(r, "hora_consulta");
-                if (rawHora is DateTime dtH)
-                {
-                    hora = TimeOnly.FromDateTime(dtH);
-                }
-                else if (DateTime.TryParse(rawHora?.ToString(), CultureInfo.InvariantCulture, DateTimeStyles.None, out DateTime parsedH))
-                {
-                    hora = TimeOnly.FromDateTime(parsedH);
-                }
-
-                consultas.Add(new ConsultaStockSap
-                {
-                    IdConsulta = idc,
-                    FechaConsulta = fecha,
-                    HoraConsulta = hora,
-                    Estado = string.IsNullOrWhiteSpace(GetStr(r, "estado_consulta")) ? "activa" : GetStr(r, "estado_consulta"),
-                    ArchivoOrigen = mdbFileName
-                });
-            }
-        }
-
-        List<ItemConsultaStock> itemsConsulta = [];
-        if (data.TryGetValue("ITEMS_CONSULTA", out List<Dictionary<string, object?>>? rawIc))
-        {
-            foreach (Dictionary<string, object?> r in rawIc)
-            {
-                int idc = GetInt(r, "id_consulta");
-                string sap = GetStr(r, "cod_sap");
-                if (idc <= 0 || string.IsNullOrEmpty(sap)) continue;
-                itemsConsulta.Add(new ItemConsultaStock
-                {
-                    IdConsulta = idc,
-                    CodSap = sap,
-                    Descripcion = GetStr(r, "desc_item"),
-                    StockMinimo = DomainNormalizer.ParseFlexibleDecimal(GetObj(r, "stk_min")),
-                    StockMaximo = DomainNormalizer.ParseFlexibleDecimal(GetObj(r, "stk_max")),
-                    StockLibre = DomainNormalizer.ParseFlexibleDecimal(GetObj(r, "stk_libre")),
-                    Observacion = GetStr(r, "obs_item"),
-                    CantidadSolicitar = DomainNormalizer.ParseFlexibleDecimal(GetObj(r, "cant_solicitar"))
-                });
-            }
-        }
-
-        // 6. COTIZACIONES & DETALLE_COTIZACION
+        // 5. COTIZACIONES & DETALLE_COTIZACION (omitimos instantáneas heredadas CONSULTAS_STOCK_ITEM / ITEMS_CONSULTA)
         Dictionary<int, Cotizacion> cotById = [];
         if (data.TryGetValue("COTIZACIONES", out List<Dictionary<string, object?>>? rawCot))
         {
@@ -556,8 +503,6 @@ public sealed class MdbMigrationService(IImportacionesRepository repository) : I
             destinos,
             destinosItem,
             costos,
-            consultas,
-            itemsConsulta,
             [.. cotById.Values],
             [.. pedidosById.Values],
             recepciones,

@@ -121,47 +121,20 @@ public sealed class SqliteAndExportsTests
     }
 
     [Fact]
-    public async Task SapExcelReaderYExportacionesExcelPdfGeneranArchivosValidos()
+    public async Task ExportacionesExcelPdfGeneranArchivosValidos()
     {
         using TestAppContext ctx = await TestAppContext.CreateAsync();
 
-        // 1. Crear archivo SAP P020 simulado en formato XLSX
-        string sapXlsx = Path.Combine(ctx.TempDirectory, "P020_test.xlsx");
-        using (XLWorkbook wb = new())
+        // 1. Crear ítem maestro directamente para probar exportaciones XLSX y PDF
+        RepuestoItem item = await ctx.App.SaveItemAsync(new RepuestoItem
         {
-            IXLWorksheet ws = wb.Worksheets.Add("P020");
-            ws.Cell(1, 2).Value = "Sistema: SAP PRD  Usuario: MQUINTANA";
-            ws.Cell(2, 2).Value = "Fecha: 01.12.2026  Hora: 09:45:00";
-            ws.Cell(4, 1).Value = "Material";
-            ws.Cell(4, 2).Value = "Cod. Prov.";
-            ws.Cell(4, 3).Value = "Texto breve de material";
-            ws.Cell(4, 4).Value = "Stock mín.";
-            ws.Cell(4, 5).Value = "Stock máx.";
-            ws.Cell(4, 6).Value = "Libre util.";
-
-            ws.Cell(5, 1).Value = "10055511";
-            ws.Cell(5, 2).Value = "BOSCH-9981";
-            ws.Cell(5, 3).Value = "SENSOR INDUCTIVO M12";
-            ws.Cell(5, 4).Value = 10;
-            ws.Cell(5, 5).Value = 25;
-            ws.Cell(5, 6).Value = 2;
-
-            ws.Cell(6, 1).Value = "10055512";
-            ws.Cell(6, 2).Value = "FESTO-4402";
-            ws.Cell(6, 3).Value = "VALVULA SOLENOIDE 24VDC";
-            ws.Cell(6, 4).Value = 4;
-            ws.Cell(6, 5).Value = 12;
-            ws.Cell(6, 6).Value = 8;
-
-            wb.SaveAs(sapXlsx);
-        }
-
-        int idConsulta = await ctx.App.ImportSapFileAsync(sapXlsx);
-        Assert.True(idConsulta > 0);
-
-        IReadOnlyList<ItemConsultaStock> criticos = await ctx.App.GetItemsConsultaAsync(idConsulta, soloCriticos: true);
-        Assert.Single(criticos);
-        Assert.Equal("10055511", criticos[0].CodSap);
+            CodSap = "10055511",
+            CodProveedor = "BOSCH-9981",
+            Descripcion = "SENSOR INDUCTIVO M12",
+            DiasStockUnidad = 2m,
+            DiasEntrega = 20m,
+            Prioridad = 1
+        });
 
         // 2. Generar Cotización y Pedido para probar exportadores XLSX y PDF
         Cotizacion cot = await ctx.App.SaveCotizacionAsync(new Cotizacion
@@ -174,11 +147,11 @@ public sealed class SqliteAndExportsTests
             [
                 new DetalleCotizacion
                 {
-                    IdItem = criticos[0].IdItem,
+                    IdItem = item.IdItem,
                     Posicion = 1,
-                    CodSap = criticos[0].CodSap,
-                    CodProveedor = criticos[0].CodProveedor,
-                    Descripcion = criticos[0].Descripcion,
+                    CodSap = item.CodSap,
+                    CodProveedor = item.CodProveedor,
+                    Descripcion = item.Descripcion,
                     Cantidad = 8m
                 }
             ]
@@ -201,11 +174,11 @@ public sealed class SqliteAndExportsTests
             [
                 new DetallePedido
                 {
-                    IdItem = criticos[0].IdItem,
+                    IdItem = item.IdItem,
                     Posicion = 1,
-                    CodSap = criticos[0].CodSap,
-                    CodProveedor = criticos[0].CodProveedor,
-                    Descripcion = criticos[0].Descripcion,
+                    CodSap = item.CodSap,
+                    CodProveedor = item.CodProveedor,
+                    Descripcion = item.Descripcion,
                     Destino = "ENVASADORA",
                     Cantidad = 8m,
                     CostoUnitario = 45m,
@@ -217,93 +190,61 @@ public sealed class SqliteAndExportsTests
         string pedXlsx = await ctx.App.ExportPedidoAsync(ped.IdPedido, Path.Combine(ctx.TempDirectory, "ped_pe.xlsx"), asPdf: false);
         string pedPdf = await ctx.App.ExportPedidoAsync(ped.IdPedido, Path.Combine(ctx.TempDirectory, "ped_pe.pdf"), asPdf: true);
         string recXlsx = await ctx.App.ExportRecepcionAsync(ped.IdPedido, Path.Combine(ctx.TempDirectory, "rec.xlsx"));
-        string pendXlsx = await ctx.App.ExportPendientesAsync(idConsulta, null, "Todos", Path.Combine(ctx.TempDirectory, "pend.xlsx"), asPdf: false);
-        string pendPdf = await ctx.App.ExportPendientesAsync(idConsulta, null, "Todos", Path.Combine(ctx.TempDirectory, "pend.pdf"), asPdf: true);
+        string infXlsx = await ctx.App.ExportInformePedidosAsync(PlantaCodigo.PE, null, null, null, null, null, "Prueba PE", Path.Combine(ctx.TempDirectory, "inf_pe.xlsx"), asPdf: false);
+        string infPdf = await ctx.App.ExportInformePedidosAsync(PlantaCodigo.PE, null, null, null, null, null, "Prueba PE", Path.Combine(ctx.TempDirectory, "inf_pe.pdf"), asPdf: true);
         string auditXlsx = await ctx.App.ExportAuditoriaAsync(Path.Combine(ctx.TempDirectory, "audit.xlsx"), null, null, null);
 
         AssertValidExcel(pedXlsx);
         AssertValidPdf(pedPdf);
         AssertValidExcel(recXlsx);
-        AssertValidExcel(pendXlsx);
-        AssertValidPdf(pendPdf);
+        AssertValidExcel(infXlsx);
+        AssertValidPdf(infPdf);
         AssertValidExcel(auditXlsx);
     }
 
     [Fact]
-    public async Task SapReaderSoportaFormatoHistoricoP020ConMetadatosEnFilasSeparadas()
+    public async Task MigracionEsquemaV5LimpiaPermisoObsoletoYActualizaPerfilesSeeded()
     {
         using TestAppContext ctx = await TestAppContext.CreateAsync();
-        string p020 = Path.Combine(ctx.TempDirectory, "P020_legacy_format.xlsx");
-        using (XLWorkbook wb = new())
-        {
-            IXLWorksheet ws = wb.Worksheets.Add("Sheet1");
-            ws.Cell(1, 2).Value = "SOLICITUD DE PEDIDO AUTOMATICO PAÑOL";
-            ws.Cell(2, 2).Value = "FECHA  : 07.04.2010";
-            ws.Cell(3, 2).Value = "HORA   : 16:40:08";
-            ws.Cell(4, 2).Value = "USUARIO: RARAYA";
-            ws.Cell(6, 2).Value = "Sel";
-            ws.Cell(6, 3).Value = "Código";
-            ws.Cell(6, 4).Value = "Material";
-            ws.Cell(6, 5).Value = "Stk.Min";
-            ws.Cell(6, 6).Value = "Stk.Máx";
-            ws.Cell(6, 7).Value = "Stk.Libre";
-            ws.Cell(6, 8).Value = "Cantidad";
 
-            ws.Cell(8, 3).Value = "ALP0010010";
-            ws.Cell(8, 4).Value = "ALPINA RESORTE TRINQUETE G-0001";
-            ws.Cell(8, 5).Value = 3;
-            ws.Cell(8, 6).Value = 0;
-            ws.Cell(8, 7).Value = 0;
-            ws.Cell(8, 8).Value = 3;
-            wb.SaveAs(p020);
+        // Simular una base heredada en esquema v4 con permiso obsoleto (4) y rol personalizado
+        using (Microsoft.Data.Sqlite.SqliteConnection conn = new($"Data Source={ctx.DatabasePath}"))
+        {
+            await conn.OpenAsync();
+            using (Microsoft.Data.Sqlite.SqliteCommand cmd = conn.CreateCommand())
+            {
+                cmd.CommandText = """
+                    UPDATE role_profiles
+                    SET permisos_json = '[1,2,4]',
+                        descripcion = 'Consulta de stock SAP y exportaciones'
+                    WHERE id = 4;
+
+                    INSERT INTO role_profiles (id, nombre, descripcion, es_sistema, permisos_json)
+                    VALUES (99, 'Rol Personalizado', 'Auditor externo SAP personalizado', 0, '[1,2,4,8]');
+
+                    DELETE FROM schema_migrations WHERE version >= 5;
+                    """;
+                await cmd.ExecuteNonQueryAsync();
+            }
         }
 
-        int id = await ctx.App.ImportSapFileAsync(p020);
-        IReadOnlyList<ConsultaStockSap> cabeceras = await ctx.App.GetConsultasStockAsync();
-        ConsultaStockSap cab = Assert.Single(cabeceras, c => c.IdConsulta == id);
-        Assert.Equal("RARAYA", cab.UsuarioSap);
-        Assert.Equal(new DateOnly(2010, 4, 7), cab.FechaConsulta);
+        // Reabrir repositorio: debe ejecutar migración v5 automáticamente
+        using SolicitudImportaciones.Infrastructure.Persistence.SqliteImportacionesRepository reopened = new(ctx.DatabasePath);
+        await reopened.InitializeAsync();
 
-        IReadOnlyList<ItemConsultaStock> rows = await ctx.App.GetItemsConsultaAsync(id);
-        ItemConsultaStock row = Assert.Single(rows);
-        Assert.Equal("ALP0010010", row.CodSap);
-        Assert.Equal(3m, row.StockMinimo);
-        Assert.Equal(3m, row.CantidadSolicitar);
-    }
+        IReadOnlyList<PerfilRol> perfiles = await reopened.GetPerfilesAsync();
+        PerfilRol visor = Assert.Single(perfiles, p => p.Id == 4);
+        Assert.Contains(PermisoSistema.VerDashboard, visor.Permisos);
+        Assert.Contains(PermisoSistema.ConsultarInformacion, visor.Permisos);
+        Assert.DoesNotContain((PermisoSistema)4, visor.Permisos);
+        Assert.DoesNotContain("SAP", visor.Descripcion, StringComparison.OrdinalIgnoreCase);
 
-    [Fact]
-    public async Task SapGuiConnectorDpapiYConfiguracionPrdFuncionanSinSecretosEnTextoPlano()
-    {
-        using TestAppContext ctx = await TestAppContext.CreateAsync();
-
-        SapConnectionSettings def = new();
-        Assert.Equal("Produccion_PE", def.Descripcion);
-        Assert.Equal("192.168.3.87", def.ServidorAplicacion);
-        Assert.Equal("01", def.NumeroInstancia);
-        Assert.Equal("PRD", def.IdSistema);
-        Assert.Equal("barriagada", def.UsuarioSap);
-        Assert.Equal(3201, def.PuertoDispatcher);
-        Assert.Equal(string.Empty, def.PasswordEncryptedBase64);
-
-        const string sampleSecret = "ClaveTestSap123!";
-        string cipher = ctx.SapConnector.ProtectSecret(sampleSecret);
-        Assert.False(string.IsNullOrWhiteSpace(cipher));
-        Assert.DoesNotContain(sampleSecret, cipher, StringComparison.Ordinal);
-        Assert.Equal(sampleSecret, ctx.SapConnector.UnprotectSecret(cipher));
-
-        ctx.Settings.SapConfig.PasswordEncryptedBase64 = cipher;
-        ctx.SettingsStore.Save(ctx.Settings);
-        AppSettings reloaded = ctx.SettingsStore.Load();
-        Assert.Equal(sampleSecret, ctx.SapConnector.UnprotectSecret(reloaded.SapConfig.PasswordEncryptedBase64));
-
-        (bool reachable, _, string diag) = await ctx.SapConnector.TestConnectionAsync(new SapConnectionSettings
-        {
-            Descripcion = "TestLoopback",
-            ServidorAplicacion = "127.0.0.1",
-            NumeroInstancia = "99"
-        });
-        Assert.False(reachable);
-        Assert.False(string.IsNullOrWhiteSpace(diag));
+        PerfilRol custom = Assert.Single(perfiles, p => p.Id == 99);
+        Assert.DoesNotContain((PermisoSistema)4, custom.Permisos);
+        Assert.Contains(PermisoSistema.VerDashboard, custom.Permisos);
+        Assert.Contains(PermisoSistema.ConsultarInformacion, custom.Permisos);
+        Assert.Contains(PermisoSistema.AnularEliminarPedidos, custom.Permisos);
+        Assert.Equal("Auditor externo SAP personalizado", custom.Descripcion);
     }
 
     [Fact]

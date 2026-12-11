@@ -2,6 +2,23 @@
 
 Todas las modificaciones relevantes de **Solicitud de Importaciones** se documentan en este archivo siguiendo [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) y [Versionado Semántico](https://semver.org/lang/es/).
 
+## [1.3.0] - 11-12-2026
+
+### Eliminado y Limpiado
+- **Eliminación Completa del Módulo Consulta SAP y Conector SAP PRD:**
+  - Eliminados `ConsultaSapTab.cs`, `SapConexionDialog.cs`, `SapStockExcelReader.cs`, `SapGuiConnectorService.cs` y la dependencia `ExcelDataReader`, junto con `SapConnectionSettings`, `ConsultaStockSap`, `ItemConsultaStock`, `ISapImportService`, `ISapConnectorService` y métodos/capturas heredadas asociadas.
+  - Consolidado el flujo principal en **8 módulos (`Ctrl+1` .. `Ctrl+8`)**, reemplazando el acceso y KPI de stock SAP en `DashboardTab` por el indicador directo de **Cotizaciones** y puente genérico `ItemTransferenciaPedido`.
+  - Sustitución de `PermisoSistema.ConsultarStockSap` por `PermisoSistema.ConsultarInformacion` y retiro de `PermisoSistema.ImportarConsultaSap` (`4`), preservando el catálogo de `12` permisos vigentes.
+
+### Reparado y Mejorado
+- **Informes y Moderación (`PedidosGestionTab`):**
+  - El filtro por rango de fechas ahora inicia **activado (`Checked = true`)** por defecto y al presionar **Limpiar**, fijando automáticamente fecha de inicio al **1° día del mes en curso** (`new DateTime(hoy.Year, hoy.Month, 1)`) y fecha de término al **día actual (`DateTime.Today`)**.
+  - Validación fluida al ajustar manualmente fechas (aviso no intrusivo en barra de estado) y ensanchamiento de columnas de cabecera (`Planta`, `Líneas`, `Creado Por`, `Fecha`) más selectores de fecha (`100 px`) para eliminar recortes visuales.
+- **Migración Automática SQLite WAL `v3` (Esquema Interno `v5`):**
+  - Limpieza automática no destructiva en `role_profiles`: retira el permiso obsoleto `4` (`ImportarConsultaSap`) manteniendo intactos los roles personalizados y actualizando las descripciones base del sistema.
+- **Versionado, Gráficos y Pruebas (`41/41`):**
+  - Gráficos Inno Setup (`AssetBuilder` sin textos SAP) y `InfoSoftware.rtf` simplificados a **v1.3.0 / SQLite WAL v3**, **13 formularios** validados con `AutoScaleMode.Dpi`, suite **xUnit 41/41** verificada en `Debug` (`26 s`) y `Release` (`25 s`–`26 s`) con **0 errores y 0 advertencias**.
+
 ## [1.2.2] - 07-12-2026
 
 ### Reparado, Asegurado y Optimizado (Auditoría Integral)

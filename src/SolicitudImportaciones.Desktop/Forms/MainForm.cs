@@ -10,14 +10,13 @@ using SolicitudImportaciones.Infrastructure.Diagnostics;
 
 namespace SolicitudImportaciones.Desktop.Forms;
 
-/// <summary>Ventana principal corporativa con navegación lateral de 9 módulos prioritarios PE/TE, RBAC, SAP PRD y SQLite WAL v3.</summary>
+/// <summary>Ventana principal corporativa con navegación lateral de 8 módulos prioritarios PE/TE, RBAC y SQLite WAL.</summary>
 public sealed class MainForm : Form, INavigationBridge
 {
     private readonly ImportacionesAppService _app;
     private readonly AuthSessionService _session;
     private readonly IAppSettingsStore _settingsStore;
     private readonly AppSettings _settings;
-    private readonly ISapConnectorService _sapConnector;
     private readonly Func<string, Task> _onDatabasePathChanged;
     private readonly ToolTip _tip = new();
 
@@ -30,7 +29,6 @@ public sealed class MainForm : Form, INavigationBridge
     private readonly Label _lblUserBadge;
     private readonly Label _lblStatus;
     private readonly Label _lblModeBadge;
-    private readonly Button _btnSapPrd;
     private readonly Button _btnChangePwd;
     private readonly Button _btnDbConfig;
     private readonly Button _btnAbout;
@@ -48,7 +46,6 @@ public sealed class MainForm : Form, INavigationBridge
         AuthSessionService session,
         IAppSettingsStore settingsStore,
         AppSettings settings,
-        ISapConnectorService sapConnector,
         string initialWalMode,
         Func<string, Task> onDatabasePathChanged)
     {
@@ -56,7 +53,6 @@ public sealed class MainForm : Form, INavigationBridge
         _session = session;
         _settingsStore = settingsStore;
         _settings = settings;
-        _sapConnector = sapConnector;
         _onDatabasePathChanged = onDatabasePathChanged;
 
         string ver = Assembly.GetExecutingAssembly().GetName().Version?.ToString(3) ?? "1.1.0";
@@ -91,7 +87,7 @@ public sealed class MainForm : Form, INavigationBridge
         {
             Dock = DockStyle.Left,
             Width = 224,
-            Text = $"  SOLICITUD DE IMPORTACIONES\n  v{ver} · PE / TE · SAP PRD",
+            Text = $"  SOLICITUD DE IMPORTACIONES\n  v{ver} · Gestión PE / TE",
             Font = AppTheme.FontSmallBold,
             ForeColor = Color.FromArgb(226, 232, 240),
             TextAlign = ContentAlignment.MiddleLeft
@@ -126,13 +122,12 @@ public sealed class MainForm : Form, INavigationBridge
             Margin = new Padding(0, 4, 6, 0)
         };
 
-        _btnSapPrd = AppTheme.CreateButton("SAP PRD", IconKind.Link, ButtonVariant.GhostDark, (_, _) => OpenSapConfig(), "Configuración y acceso a SAP PRD (192.168.3.87)", _tip, height: 32);
         _btnChangePwd = AppTheme.CreateButton("Clave", IconKind.Key, ButtonVariant.GhostDark, (_, _) => OpenChangePassword(), "Cambiar contraseña de usuario actual", _tip, height: 32);
-        _btnDbConfig = AppTheme.CreateButton("Base SQLite", IconKind.Database, ButtonVariant.GhostDark, (_, _) => RunSafeHost(OpenDbConfigAsync), "Configurar ruta SQLite WAL v3 y respaldos", _tip, height: 32);
+        _btnDbConfig = AppTheme.CreateButton("Base SQLite", IconKind.Database, ButtonVariant.GhostDark, (_, _) => RunSafeHost(OpenDbConfigAsync), "Configurar ruta SQLite WAL y respaldos", _tip, height: 32);
         _btnAbout = AppTheme.CreateButton("Acerca de", IconKind.Info, ButtonVariant.GhostDark, (_, _) => OpenAbout(), "Versión, entorno .NET 11 y estado de BD", _tip, height: 32);
         _btnLogout = AppTheme.CreateButton("Salir", IconKind.Logout, ButtonVariant.Danger, (_, _) => PerformLogout(), "Cerrar sesión actual y volver al inicio", _tip, height: 32);
 
-        headerRight.Controls.AddRange([_lblWalBadge, _lblUserBadge, _btnSapPrd, _btnChangePwd, _btnDbConfig, _btnAbout, _btnLogout]);
+        headerRight.Controls.AddRange([_lblWalBadge, _lblUserBadge, _btnChangePwd, _btnDbConfig, _btnAbout, _btnLogout]);
         header.Controls.Add(headerRight);
         header.Controls.Add(lblAppHeader);
         header.Controls.Add(wordmark);
@@ -169,7 +164,6 @@ public sealed class MainForm : Form, INavigationBridge
             new DashboardTab(_app, _session, this),
             new PedidosTab(_app, _session, _settings, _settingsStore),
             new PedidosGestionTab(_app, _session, _settings, this, _settingsStore),
-            new ConsultaSapTab(_app, _session, _settings, _settingsStore, _sapConnector, this),
             new CotizacionesTab(_app, _session, this, _settings, _settingsStore),
             new RecepcionesTab(_app, _session, _settings, _settingsStore),
             new CatalogosTab(_app, _session),
@@ -187,14 +181,13 @@ public sealed class MainForm : Form, INavigationBridge
         (int Index, string Title, IconKind Icon, PermisoSistema Perm, string Tip)[] navSpecs =
         [
             (0, "Dashboard Ejecutivo", IconKind.Dashboard, PermisoSistema.VerDashboard, "KPIs y resumen ejecutivo (Ctrl+1)"),
-            (1, "Solicitudes PE / TE", IconKind.Order, PermisoSistema.ConsultarStockSap, "Emisión, edición, impresión y cálculo PE/TE (Ctrl+2)"),
-            (2, "Informes y Moderación", IconKind.Report, PermisoSistema.ConsultarStockSap, "CRUD completo, moderación e informes PE/TE (Ctrl+3)"),
-            (3, "Consulta SAP P020", IconKind.Search, PermisoSistema.ConsultarStockSap, "Stock crítico SAP, grupos, pendientes y SAP PRD (Ctrl+4)"),
-            (4, "Cotizaciones", IconKind.Quote, PermisoSistema.ConsultarStockSap, "Solicitudes de cotización a proveedores (Ctrl+5)"),
-            (5, "Recepción Bodega", IconKind.Package, PermisoSistema.ConsultarStockSap, "Ingresos parciales y N° Pedido SAP (Ctrl+6)"),
-            (6, "Catálogos y Plantas", IconKind.Catalog, PermisoSistema.ConsultarStockSap, "Repuestos, grupos, destinos y firmantes (Ctrl+7)"),
-            (7, "Migración Access", IconKind.Database, PermisoSistema.MigrarBaseDatos, "Auditoría y migración desde BDPañol.mdb (Ctrl+8)"),
-            (8, "Seguridad y Auditoría", IconKind.Shield, PermisoSistema.AdministrarSeguridad, "Usuarios, perfiles RBAC y bitácora (Ctrl+9)")
+            (1, "Solicitudes PE / TE", IconKind.Order, PermisoSistema.ConsultarInformacion, "Emisión, edición, impresión y cálculo PE/TE (Ctrl+2)"),
+            (2, "Informes y Moderación", IconKind.Report, PermisoSistema.ConsultarInformacion, "CRUD completo, moderación e informes PE/TE (Ctrl+3)"),
+            (3, "Cotizaciones", IconKind.Quote, PermisoSistema.ConsultarInformacion, "Solicitudes de cotización a proveedores (Ctrl+4)"),
+            (4, "Recepción Bodega", IconKind.Package, PermisoSistema.ConsultarInformacion, "Ingresos parciales y N° Pedido SAP (Ctrl+5)"),
+            (5, "Catálogos y Plantas", IconKind.Catalog, PermisoSistema.ConsultarInformacion, "Repuestos, grupos, destinos y firmantes (Ctrl+6)"),
+            (6, "Migración Access", IconKind.Database, PermisoSistema.MigrarBaseDatos, "Auditoría y migración desde BDPañol.mdb (Ctrl+7)"),
+            (7, "Seguridad y Auditoría", IconKind.Shield, PermisoSistema.AdministrarSeguridad, "Usuarios, perfiles RBAC y bitácora (Ctrl+8)")
         ];
 
         // Se agregan en orden inverso para DockStyle.Top ordenado de arriba hacia abajo
@@ -277,7 +270,7 @@ public sealed class MainForm : Form, INavigationBridge
         return true;
     }
 
-    public void SendItemsToQuote(IReadOnlyList<ItemConsultaStock> items)
+    public void SendItemsToQuote(IReadOnlyList<ItemTransferenciaPedido> items)
     {
         if (!_session.HasPermission(PermisoSistema.GestionarCotizaciones))
         {
@@ -286,19 +279,19 @@ public sealed class MainForm : Form, INavigationBridge
             return;
         }
 
-        if (_modules[4] is CotizacionesTab cotTab)
+        if (_modules[3] is CotizacionesTab cotTab)
         {
             RunSafeHost(async () =>
             {
-                if (await SelectModuleAsync(4))
+                if (await SelectModuleAsync(3))
                 {
-                    await cotTab.AppendItemsFromSapAsync(items);
+                    await cotTab.AppendItemsAsync(items);
                 }
             });
         }
     }
 
-    public void SendItemsToNewOrder(IReadOnlyList<ItemConsultaStock> items, string? proveedor = null)
+    public void SendItemsToNewOrder(IReadOnlyList<ItemTransferenciaPedido> items, string? proveedor = null)
     {
         if (!_session.HasPermission(PermisoSistema.CrearPedidos))
         {
@@ -319,7 +312,7 @@ public sealed class MainForm : Form, INavigationBridge
         }
     }
 
-    public void SendItemsToModifyOrder(IReadOnlyList<ItemConsultaStock> items)
+    public void SendItemsToModifyOrder(IReadOnlyList<ItemTransferenciaPedido> items)
     {
         if (!_session.HasPermission(PermisoSistema.ModificarPedidos))
         {
@@ -363,11 +356,11 @@ public sealed class MainForm : Form, INavigationBridge
             return;
         }
 
-        if (_modules[5] is RecepcionesTab recTab)
+        if (_modules[4] is RecepcionesTab recTab)
         {
             RunSafeHost(async () =>
             {
-                if (await SelectModuleAsync(5))
+                if (await SelectModuleAsync(4))
                 {
                     await recTab.OpenOrderAsync(idPedido);
                 }
@@ -410,8 +403,6 @@ public sealed class MainForm : Form, INavigationBridge
     private void ApplyRbacNavigationState()
     {
         _btnDbConfig.Enabled = _session.HasPermission(PermisoSistema.ConfigurarSistema);
-        _btnSapPrd.Enabled = _session.HasPermission(PermisoSistema.ConfigurarSistema)
-            || _session.HasPermission(PermisoSistema.ImportarConsultaSap);
         foreach (var entry in _navEntries)
         {
             bool allowed = _session.HasPermission(entry.RequiredPerm);
@@ -467,25 +458,12 @@ public sealed class MainForm : Form, INavigationBridge
             return;
         }
 
-        if (e.Control && e.KeyCode >= Keys.D1 && e.KeyCode <= Keys.D9)
+        if (e.Control && e.KeyCode >= Keys.D1 && e.KeyCode <= Keys.D8)
         {
             e.SuppressKeyPress = true;
             int idx = e.KeyCode - Keys.D1;
             NavigateTo(idx);
         }
-    }
-
-    private void OpenSapConfig()
-    {
-        if (!_session.HasPermission(PermisoSistema.ConfigurarSistema) && !_session.HasPermission(PermisoSistema.ImportarConsultaSap))
-        {
-            MessageBox.Show(this, "Su perfil actual no tiene acceso a la configuración SAP PRD.", "Acceso Restringido", MessageBoxButtons.OK, MessageBoxIcon.Warning);
-            return;
-        }
-
-        bool canSave = _session.HasPermission(PermisoSistema.ConfigurarSistema);
-        using SapConexionDialog dlg = new(_settingsStore, _settings, _sapConnector, canSave);
-        dlg.ShowDialog(this);
     }
 
     private void OpenChangePassword()

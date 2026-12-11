@@ -40,7 +40,7 @@ public sealed class MigracionMdbTab : TabControlBase
         root.RowStyles.Add(new RowStyle(SizeType.Percent, 45));
 
         // 1. Ruta Access + acciones
-        Panel topCard = AppTheme.CreateCard("ORIGEN MICROSOFT ACCESS (BDPañol.mdb) -> SQLite WAL v3");
+        Panel topCard = AppTheme.CreateCard("ORIGEN MICROSOFT ACCESS (BDPañol.mdb) -> SQLite WAL");
         topCard.Dock = DockStyle.Fill;
         topCard.AutoSize = true;
         topCard.Margin = new Padding(0, 0, 0, 8);
@@ -86,7 +86,7 @@ public sealed class MigracionMdbTab : TabControlBase
             Font = AppTheme.FontMono,
             BackColor = AppTheme.GridAltRow,
             BorderStyle = BorderStyle.FixedSingle,
-            Text = "Presione 'Auditar BD Access' para inspeccionar BDPañol.mdb (solo lectura), o 'Migrar hacia SQLite WAL' para importar todos los catálogos, historial de consultas SAP, cotizaciones, pedidos y recepciones."
+            Text = "Presione 'Auditar BD Access' para inspeccionar BDPañol.mdb (solo lectura), o 'Migrar hacia SQLite WAL' para importar todos los catálogos, cotizaciones, pedidos y recepciones."
         };
         logCard.Controls.Add(_txtLog);
         _txtLog.BringToFront();
@@ -125,19 +125,19 @@ public sealed class MigracionMdbTab : TabControlBase
             [
                 new ContextMenuEntry("Explorar Archivo MDB...", IconKind.Folder, () => RunSafe(BrowseMdbAsync, _btnExplorar), () => _session.HasPermission(PermisoSistema.MigrarBaseDatos)),
                 new ContextMenuEntry("Auditar BDPañol.mdb (Solo Lectura)", IconKind.Audit, () => RunSafe(AuditMdbAsync, _btnAuditar), () => _session.HasPermission(PermisoSistema.MigrarBaseDatos)),
-                new ContextMenuEntry("Migrar hacia SQLite WAL v3", IconKind.Import, () => RunSafe(MigrateMdbAsync, _btnMigrar), () => _session.HasPermission(PermisoSistema.MigrarBaseDatos))
+                new ContextMenuEntry("Migrar hacia SQLite WAL", IconKind.Import, () => RunSafe(MigrateMdbAsync, _btnMigrar), () => _session.HasPermission(PermisoSistema.MigrarBaseDatos))
             ]);
 
         ContextMenuHelper.AttachGridMenu(
             _gridHistorial,
             this,
             () => "Historial de Importaciones y Migraciones",
-            () => "Registro de import_history SQLite WAL v3",
+            () => "Registro de import_history SQLite WAL",
             onRefresh: () => RunSafe(LoadHistoryAsync, _btnRefrescar),
             crudAndExtraActions:
             [
                 new ContextMenuEntry("Auditar BDPañol.mdb", IconKind.Audit, () => RunSafe(AuditMdbAsync, _btnAuditar), () => _session.HasPermission(PermisoSistema.MigrarBaseDatos)),
-                new ContextMenuEntry("Migrar hacia SQLite WAL v3", IconKind.Import, () => RunSafe(MigrateMdbAsync, _btnMigrar), () => _session.HasPermission(PermisoSistema.MigrarBaseDatos))
+                new ContextMenuEntry("Migrar hacia SQLite WAL", IconKind.Import, () => RunSafe(MigrateMdbAsync, _btnMigrar), () => _session.HasPermission(PermisoSistema.MigrarBaseDatos))
             ]);
 
         ContextMenuHelper.AttachContainerMenu(
@@ -263,8 +263,6 @@ public sealed class MigracionMdbTab : TabControlBase
         sb.AppendLine(CultureInfo.InvariantCulture, $"  GRUPOS importados          : {sum.GruposImportados:N0}");
         sb.AppendLine(CultureInfo.InvariantCulture, $"  DESTINOS importados        : {sum.DestinosImportados:N0}");
         sb.AppendLine(CultureInfo.InvariantCulture, $"  COSTOS importados          : {sum.CostosImportados:N0}");
-        sb.AppendLine(CultureInfo.InvariantCulture, $"  CONSULTAS SAP importadas   : {sum.ConsultasImportadas:N0}");
-        sb.AppendLine(CultureInfo.InvariantCulture, $"  ITEMS CONSULTA importados  : {sum.ItemsConsultaImportados:N0}");
         sb.AppendLine(CultureInfo.InvariantCulture, $"  COTIZACIONES importadas    : {sum.CotizacionesImportadas:N0}");
         sb.AppendLine(CultureInfo.InvariantCulture, $"  PEDIDOS importados         : {sum.PedidosImportados:N0}");
         sb.AppendLine(CultureInfo.InvariantCulture, $"  DETALLES PEDIDO importados : {sum.DetallesPedidoImportados:N0}");

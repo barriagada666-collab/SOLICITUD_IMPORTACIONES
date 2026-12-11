@@ -63,7 +63,7 @@ public sealed class SplashForm : Form
 
         Label lblSub = new()
         {
-            Text = $"Gestión Integral SAP P020, Cotizaciones, Pedidos PE/TE y Bodega\nVersión v{ver} · .NET 11 x64 · SQLite WAL v3",
+            Text = $"Gestión Integral de Solicitudes PE/TE, Cotizaciones, Bodega e Informes\nVersión v{ver} · .NET 11 x64 · SQLite WAL",
             Font = AppTheme.FontSubtitle,
             ForeColor = Color.FromArgb(203, 213, 225),
             Location = new Point(138, 106),

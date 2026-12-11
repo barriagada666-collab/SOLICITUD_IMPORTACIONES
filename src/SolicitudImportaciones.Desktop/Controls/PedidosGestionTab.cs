@@ -107,17 +107,18 @@ public sealed class PedidosGestionTab : TabControlBase
         _cbTramite.SelectedIndexChanged += (_, _) => { if (!_suppressReload) RunSafe(LoadPedidosAsync); };
         fFilter.Controls.Add(_cbTramite);
 
-        _chkFechas = new CheckBox { Text = "Fechas:", Font = AppTheme.FontSmallBold, AutoSize = true, Margin = new Padding(4, 8, 2, 0) };
-        _dtpDesde = new DateTimePicker { Format = DateTimePickerFormat.Short, Width = 88, Font = AppTheme.FontSmall, Value = DateTime.Today.AddMonths(-6), Enabled = false };
-        _dtpHasta = new DateTimePicker { Format = DateTimePickerFormat.Short, Width = 88, Font = AppTheme.FontSmall, Value = DateTime.Today, Enabled = false };
+        (DateTime primerDiaMes, DateTime hoy) = GetDefaultDateRange();
+        _chkFechas = new CheckBox { Text = "Fechas:", Font = AppTheme.FontSmallBold, AutoSize = true, Checked = true, Margin = new Padding(4, 8, 2, 0) };
+        _dtpDesde = new DateTimePicker { Format = DateTimePickerFormat.Short, Width = 100, Font = AppTheme.FontSmall, Value = primerDiaMes, Enabled = true };
+        _dtpHasta = new DateTimePicker { Format = DateTimePickerFormat.Short, Width = 100, Font = AppTheme.FontSmall, Value = hoy, Enabled = true };
         _chkFechas.CheckedChanged += (_, _) =>
         {
             _dtpDesde.Enabled = _chkFechas.Checked;
             _dtpHasta.Enabled = _chkFechas.Checked;
             if (!_suppressReload) RunSafe(LoadPedidosAsync);
         };
-        _dtpDesde.ValueChanged += (_, _) => { if (_chkFechas.Checked && !_suppressReload) RunSafe(LoadPedidosAsync); };
-        _dtpHasta.ValueChanged += (_, _) => { if (_chkFechas.Checked && !_suppressReload) RunSafe(LoadPedidosAsync); };
+        _dtpDesde.ValueChanged += (_, _) => OnDateRangeChanged();
+        _dtpHasta.ValueChanged += (_, _) => OnDateRangeChanged();
         fFilter.Controls.AddRange([_chkFechas, _dtpDesde, _dtpHasta]);
 
         _txtFiltro = AppTheme.CreateTextBox(120, "Pedido, Prov., SAP...");
@@ -318,7 +319,7 @@ public sealed class PedidosGestionTab : TabControlBase
         bool canEdit = _session.HasPermission(PermisoSistema.ModificarPedidos);
         bool canRecep = _session.HasPermission(PermisoSistema.GestionarRecepciones);
 
-        _btnEditar.Enabled = hasOrder && (canEdit || _session.HasPermission(PermisoSistema.ConsultarStockSap));
+        _btnEditar.Enabled = hasOrder && (canEdit || _session.HasPermission(PermisoSistema.ConsultarInformacion));
         _btnDuplicar.Enabled = hasOrder && canCreate;
         _btnEliminar.Enabled = hasOrder && canDelete;
         _btnRecepcion.Enabled = hasOrder && canRecep;
@@ -330,18 +331,18 @@ public sealed class PedidosGestionTab : TabControlBase
 
     private void ConfigureMasterColumns()
     {
-        _gridPedidos.Columns.Add(new DataGridViewTextBoxColumn { Name = "IdPedido", HeaderText = "N° Solicitud", Width = 92 });
-        _gridPedidos.Columns.Add(new DataGridViewTextBoxColumn { Name = "Planta", HeaderText = "Planta", Width = 52 });
-        _gridPedidos.Columns.Add(new DataGridViewTextBoxColumn { Name = "Fecha", HeaderText = "Fecha", Width = 80 });
-        _gridPedidos.Columns.Add(new DataGridViewTextBoxColumn { Name = "Proveedor", HeaderText = "Proveedor / Asunto", AutoSizeMode = DataGridViewAutoSizeColumnMode.Fill, MinimumWidth = 140 });
+        _gridPedidos.Columns.Add(new DataGridViewTextBoxColumn { Name = "IdPedido", HeaderText = "N° Solicitud", Width = 94 });
+        _gridPedidos.Columns.Add(new DataGridViewTextBoxColumn { Name = "Planta", HeaderText = "Planta", Width = 62 });
+        _gridPedidos.Columns.Add(new DataGridViewTextBoxColumn { Name = "Fecha", HeaderText = "Fecha", Width = 84 });
+        _gridPedidos.Columns.Add(new DataGridViewTextBoxColumn { Name = "Proveedor", HeaderText = "Proveedor / Asunto", AutoSizeMode = DataGridViewAutoSizeColumnMode.Fill, MinimumWidth = 120 });
         _gridPedidos.Columns.Add(new DataGridViewTextBoxColumn { Name = "Tramite", HeaderText = "Trámite", Width = 112 });
-        _gridPedidos.Columns.Add(new DataGridViewTextBoxColumn { Name = "SapPo", HeaderText = "Pedido SAP", Width = 86 });
-        _gridPedidos.Columns.Add(new DataGridViewTextBoxColumn { Name = "Lineas", HeaderText = "Líneas", Width = 56 });
-        _gridPedidos.Columns.Add(new DataGridViewTextBoxColumn { Name = "Moneda", HeaderText = "Mon.", Width = 52 });
-        _gridPedidos.Columns.Add(new DataGridViewTextBoxColumn { Name = "Total", HeaderText = "Total Orig.", Width = 84, DefaultCellStyle = new DataGridViewCellStyle { Alignment = DataGridViewContentAlignment.MiddleRight } });
-        _gridPedidos.Columns.Add(new DataGridViewTextBoxColumn { Name = "TotalClp", HeaderText = "Total CLP", Width = 96, DefaultCellStyle = new DataGridViewCellStyle { Alignment = DataGridViewContentAlignment.MiddleRight } });
+        _gridPedidos.Columns.Add(new DataGridViewTextBoxColumn { Name = "SapPo", HeaderText = "Pedido SAP", Width = 88 });
+        _gridPedidos.Columns.Add(new DataGridViewTextBoxColumn { Name = "Lineas", HeaderText = "Líneas", Width = 64 });
+        _gridPedidos.Columns.Add(new DataGridViewTextBoxColumn { Name = "Moneda", HeaderText = "Mon.", Width = 54 });
+        _gridPedidos.Columns.Add(new DataGridViewTextBoxColumn { Name = "Total", HeaderText = "Total Orig.", Width = 86, DefaultCellStyle = new DataGridViewCellStyle { Alignment = DataGridViewContentAlignment.MiddleRight } });
+        _gridPedidos.Columns.Add(new DataGridViewTextBoxColumn { Name = "TotalClp", HeaderText = "Total CLP", Width = 98, DefaultCellStyle = new DataGridViewCellStyle { Alignment = DataGridViewContentAlignment.MiddleRight } });
         _gridPedidos.Columns.Add(new DataGridViewTextBoxColumn { Name = "Estado", HeaderText = "Estado", Width = 78 });
-        _gridPedidos.Columns.Add(new DataGridViewTextBoxColumn { Name = "Usuario", HeaderText = "Creado Por", Width = 78 });
+        _gridPedidos.Columns.Add(new DataGridViewTextBoxColumn { Name = "Usuario", HeaderText = "Creado Por", Width = 96 });
     }
 
     private void ConfigureDetailColumns()
@@ -527,15 +528,42 @@ public sealed class PedidosGestionTab : TabControlBase
         AppTheme.PopulateGridFast(_gridDetalle, rows);
     }
 
+    private static (DateTime Desde, DateTime Hasta) GetDefaultDateRange()
+    {
+        DateTime hoy = DateTime.Today;
+        return (new DateTime(hoy.Year, hoy.Month, 1), hoy);
+    }
+
+    private void OnDateRangeChanged()
+    {
+        if (_suppressReload || !_chkFechas.Checked)
+        {
+            return;
+        }
+
+        if (_dtpDesde.Value.Date > _dtpHasta.Value.Date)
+        {
+            SetStatus("Rango pendiente: la fecha 'Desde' no puede superar a 'Hasta'.");
+            return;
+        }
+
+        RunSafe(LoadPedidosAsync);
+    }
+
     private async Task ResetFiltersAsync()
     {
+        (DateTime primerDiaMes, DateTime hoy) = GetDefaultDateRange();
         _suppressReload = true;
         try
         {
             _cbPlanta.SelectedIndex = 0;
             _cbEstado.SelectedIndex = 0;
             _cbTramite.SelectedIndex = 0;
-            _chkFechas.Checked = false;
+            _dtpDesde.Value = primerDiaMes;
+            _dtpHasta.Value = hoy;
+            _chkFechas.Checked = true;
+            _dtpDesde.Enabled = true;
+            _dtpHasta.Enabled = true;
             _txtFiltro.Clear();
             _txtMotivo.Clear();
         }

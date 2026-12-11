@@ -11,8 +11,8 @@ using SolicitudImportaciones.Infrastructure.Diagnostics;
 namespace SolicitudImportaciones.Infrastructure.Persistence;
 
 /// <summary>
-/// Repositorio corporativo SQLite WAL v3 para Solicitud de Importaciones:
-/// stock crítico SAP P020, cotizaciones, solicitudes PE/TE, recepción en bodega, RBAC y auditoría.
+/// Repositorio corporativo SQLite WAL para Solicitud de Importaciones:
+/// maestro de repuestos, cotizaciones, solicitudes PE/TE, recepción en bodega, RBAC y auditoría.
 /// </summary>
 public sealed partial class SqliteImportacionesRepository : IImportacionesRepository, IAuthRepository
 {
@@ -409,83 +409,159 @@ public sealed partial class SqliteImportacionesRepository : IImportacionesReposi
             currentVersion = Convert.ToInt32(await verCmd.ExecuteScalarAsync(ct).ConfigureAwait(false), CultureInfo.InvariantCulture);
         }
 
-        if (currentVersion >= 4)
+        if (currentVersion >= 5)
         {
             return;
         }
 
-        // 1. Verificar si detalle_cotizacion existente aún tiene PK heredada (id_cotizacion, id_item) y migrarla a (id_cotizacion, posicion)
-        string? cotDetSql = null;
-        await using (SqliteCommand sqlCmd = conn.CreateCommand())
+        if (currentVersion < 4)
         {
-            sqlCmd.CommandText = "SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'detalle_cotizacion';";
-            cotDetSql = Convert.ToString(await sqlCmd.ExecuteScalarAsync(ct).ConfigureAwait(false), CultureInfo.InvariantCulture);
+            // 1. Verificar si detalle_cotizacion existente aún tiene PK heredada (id_cotizacion, id_item) y migrarla a (id_cotizacion, posicion)
+            string? cotDetSql = null;
+            await using (SqliteCommand sqlCmd = conn.CreateCommand())
+            {
+                sqlCmd.CommandText = "SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'detalle_cotizacion';";
+                cotDetSql = Convert.ToString(await sqlCmd.ExecuteScalarAsync(ct).ConfigureAwait(false), CultureInfo.InvariantCulture);
+            }
+
+            if (!string.IsNullOrEmpty(cotDetSql) && cotDetSql.Contains("PRIMARY KEY (id_cotizacion, id_item)", StringComparison.OrdinalIgnoreCase))
+            {
+                await ExecuteTxAsync(conn, null, "PRAGMA foreign_keys = OFF;", ct).ConfigureAwait(false);
+                try
+                {
+                    await using SqliteTransaction migTx = conn.BeginTransaction();
+                    await ExecuteTxAsync(conn, migTx, """
+                        CREATE TABLE detalle_cotizacion_v4 (
+                            id_cotizacion INTEGER NOT NULL REFERENCES cotizaciones(id_cotizacion) ON DELETE CASCADE,
+                            id_item INTEGER NOT NULL REFERENCES item(id_item),
+                            posicion INTEGER NOT NULL DEFAULT 1,
+                            cod_sap TEXT NOT NULL DEFAULT '',
+                            cod_proveedor TEXT NOT NULL DEFAULT '',
+                            desc_item TEXT NOT NULL DEFAULT '',
+                            cantidad REAL NOT NULL DEFAULT 0,
+                            nombre_anexo TEXT NOT NULL DEFAULT '',
+                            ruta_anexo TEXT NOT NULL DEFAULT '',
+                            PRIMARY KEY (id_cotizacion, posicion)
+                        );
+                        INSERT INTO detalle_cotizacion_v4(id_cotizacion, id_item, posicion, cod_sap, cod_proveedor, desc_item, cantidad, nombre_anexo, ruta_anexo)
+                        SELECT id_cotizacion, id_item,
+                               ROW_NUMBER() OVER (PARTITION BY id_cotizacion ORDER BY posicion ASC, id_item ASC),
+                               cod_sap, cod_proveedor, desc_item, cantidad, nombre_anexo, ruta_anexo
+                        FROM detalle_cotizacion;
+                        DROP TABLE detalle_cotizacion;
+                        ALTER TABLE detalle_cotizacion_v4 RENAME TO detalle_cotizacion;
+                        """, ct).ConfigureAwait(false);
+                    await migTx.CommitAsync(ct).ConfigureAwait(false);
+                }
+                finally
+                {
+                    await ExecuteTxAsync(conn, null, "PRAGMA foreign_keys = ON;", ct).ConfigureAwait(false);
+                }
+            }
+
+            // 2. Índices de rendimiento adicionales + unicidad NOCASE controlada para usuarios
+            await ExecuteTxAsync(conn, null, """
+                CREATE INDEX IF NOT EXISTS idx_det_pedido_id_item ON detalle_pedido(id_item, id_pedido);
+                CREATE INDEX IF NOT EXISTS idx_det_pedido_estado_nc ON detalle_pedido(estado_recepcion COLLATE NOCASE, id_item);
+                CREATE INDEX IF NOT EXISTS idx_det_cotizacion_item ON detalle_cotizacion(id_item);
+                CREATE INDEX IF NOT EXISTS idx_pedidos_tramite_nc ON pedidos(tramite_pedido COLLATE NOCASE);
+                CREATE INDEX IF NOT EXISTS idx_pedidos_estado_nc_pl_nc ON pedidos(estado_pedido COLLATE NOCASE, planta COLLATE NOCASE, fecha_pedido DESC, id_pedido DESC);
+                """, ct).ConfigureAwait(false);
+
+            await using (SqliteCommand dupUsr = conn.CreateCommand())
+            {
+                dupUsr.CommandText = "SELECT COUNT(*) FROM (SELECT LOWER(nombre_usuario) AS u FROM usuarios GROUP BY u HAVING COUNT(*) > 1);";
+                long dups = Convert.ToInt64(await dupUsr.ExecuteScalarAsync(ct).ConfigureAwait(false), CultureInfo.InvariantCulture);
+                if (dups == 0)
+                {
+                    await ExecuteTxAsync(conn, null, "CREATE UNIQUE INDEX IF NOT EXISTS idx_usuarios_nombre_nocase ON usuarios(nombre_usuario COLLATE NOCASE);", ct).ConfigureAwait(false);
+                }
+                else
+                {
+                    AppLogger.Warn("Database", "MigrationV4", $"Se detectaron {dups} nombres de usuario con colisión case-insensitive en 'usuarios'; índice único NOCASE omitido para preservar datos.");
+                }
+            }
+
+            await ExecuteTxAsync(
+                conn,
+                null,
+                "INSERT OR IGNORE INTO schema_migrations(version, description, applied_utc) VALUES (4, 'Índices COLLATE NOCASE, PK detalle_cotizacion por posición e integridad WAL', @ts);",
+                ct,
+                ("@ts", DateTime.UtcNow.ToString("O", CultureInfo.InvariantCulture))).ConfigureAwait(false);
         }
 
-        if (!string.IsNullOrEmpty(cotDetSql) && cotDetSql.Contains("PRIMARY KEY (id_cotizacion, id_item)", StringComparison.OrdinalIgnoreCase))
+        // Migración v5: Depuración de permisos obsoletos de Consulta SAP (id 4) y actualización de descripciones de perfiles base
+        await using (SqliteTransaction v5Tx = conn.BeginTransaction())
         {
-            await ExecuteTxAsync(conn, null, "PRAGMA foreign_keys = OFF;", ct).ConfigureAwait(false);
-            try
+            Dictionary<int, string> seededDescById = DefaultRoleProfiles.GetSeededProfiles()
+                .ToDictionary(p => p.Id, p => p.Descripcion);
+
+            List<(int Id, string Desc, string PermJson)> existingRoles = [];
+            await using (SqliteCommand rCmd = conn.CreateCommand())
             {
-                await using SqliteTransaction migTx = conn.BeginTransaction();
-                await ExecuteTxAsync(conn, migTx, """
-                    CREATE TABLE detalle_cotizacion_v4 (
-                        id_cotizacion INTEGER NOT NULL REFERENCES cotizaciones(id_cotizacion) ON DELETE CASCADE,
-                        id_item INTEGER NOT NULL REFERENCES item(id_item),
-                        posicion INTEGER NOT NULL DEFAULT 1,
-                        cod_sap TEXT NOT NULL DEFAULT '',
-                        cod_proveedor TEXT NOT NULL DEFAULT '',
-                        desc_item TEXT NOT NULL DEFAULT '',
-                        cantidad REAL NOT NULL DEFAULT 0,
-                        nombre_anexo TEXT NOT NULL DEFAULT '',
-                        ruta_anexo TEXT NOT NULL DEFAULT '',
-                        PRIMARY KEY (id_cotizacion, posicion)
-                    );
-                    INSERT INTO detalle_cotizacion_v4(id_cotizacion, id_item, posicion, cod_sap, cod_proveedor, desc_item, cantidad, nombre_anexo, ruta_anexo)
-                    SELECT id_cotizacion, id_item,
-                           ROW_NUMBER() OVER (PARTITION BY id_cotizacion ORDER BY posicion ASC, id_item ASC),
-                           cod_sap, cod_proveedor, desc_item, cantidad, nombre_anexo, ruta_anexo
-                    FROM detalle_cotizacion;
-                    DROP TABLE detalle_cotizacion;
-                    ALTER TABLE detalle_cotizacion_v4 RENAME TO detalle_cotizacion;
-                    """, ct).ConfigureAwait(false);
-                await migTx.CommitAsync(ct).ConfigureAwait(false);
+                rCmd.Transaction = v5Tx;
+                rCmd.CommandText = "SELECT id, descripcion, permisos_json FROM role_profiles;";
+                await using SqliteDataReader rdr = await rCmd.ExecuteReaderAsync(ct).ConfigureAwait(false);
+                while (await rdr.ReadAsync(ct).ConfigureAwait(false))
+                {
+                    existingRoles.Add((rdr.GetInt32(0), rdr.GetString(1), rdr.GetString(2)));
+                }
             }
-            finally
+
+            foreach ((int roleId, string desc, string permJson) in existingRoles)
             {
-                await ExecuteTxAsync(conn, null, "PRAGMA foreign_keys = ON;", ct).ConfigureAwait(false);
+                List<int>? parsedIds = null;
+                try
+                {
+                    parsedIds = JsonSerializer.Deserialize<List<int>>(permJson);
+                }
+                catch (JsonException)
+                {
+                    parsedIds = null;
+                }
+
+                string newPermJson = permJson;
+                bool permChanged = false;
+                if (parsedIds is not null)
+                {
+                    List<int> validIds = [.. parsedIds.Where(id => Enum.IsDefined((PermisoSistema)id)).Distinct()];
+                    if (validIds.Count != parsedIds.Count)
+                    {
+                        newPermJson = JsonSerializer.Serialize(validIds);
+                        permChanged = true;
+                    }
+                }
+
+                string newDesc = desc;
+                bool descChanged = seededDescById.TryGetValue(roleId, out string? cleanSeedDesc)
+                    && desc.Contains("SAP", StringComparison.OrdinalIgnoreCase)
+                    && !string.Equals(desc, cleanSeedDesc, StringComparison.Ordinal);
+                if (descChanged && cleanSeedDesc is not null)
+                {
+                    newDesc = cleanSeedDesc;
+                }
+
+                if (permChanged || descChanged)
+                {
+                    await ExecuteTxAsync(
+                        conn,
+                        v5Tx,
+                        "UPDATE role_profiles SET descripcion = @desc, permisos_json = @perm WHERE id = @id;",
+                        ct,
+                        ("@desc", newDesc),
+                        ("@perm", newPermJson),
+                        ("@id", roleId)).ConfigureAwait(false);
+                }
             }
+
+            await ExecuteTxAsync(
+                conn,
+                v5Tx,
+                "INSERT OR IGNORE INTO schema_migrations(version, description, applied_utc) VALUES (5, 'Eliminación de módulo Consulta SAP y limpieza RBAC', @ts);",
+                ct,
+                ("@ts", DateTime.UtcNow.ToString("O", CultureInfo.InvariantCulture))).ConfigureAwait(false);
+            await v5Tx.CommitAsync(ct).ConfigureAwait(false);
         }
-
-        // 2. Índices de rendimiento adicionales + unicidad NOCASE controlada para usuarios
-        await ExecuteTxAsync(conn, null, """
-            CREATE INDEX IF NOT EXISTS idx_det_pedido_id_item ON detalle_pedido(id_item, id_pedido);
-            CREATE INDEX IF NOT EXISTS idx_det_pedido_estado_nc ON detalle_pedido(estado_recepcion COLLATE NOCASE, id_item);
-            CREATE INDEX IF NOT EXISTS idx_det_cotizacion_item ON detalle_cotizacion(id_item);
-            CREATE INDEX IF NOT EXISTS idx_pedidos_tramite_nc ON pedidos(tramite_pedido COLLATE NOCASE);
-            CREATE INDEX IF NOT EXISTS idx_pedidos_estado_nc_pl_nc ON pedidos(estado_pedido COLLATE NOCASE, planta COLLATE NOCASE, fecha_pedido DESC, id_pedido DESC);
-            """, ct).ConfigureAwait(false);
-
-        await using (SqliteCommand dupUsr = conn.CreateCommand())
-        {
-            dupUsr.CommandText = "SELECT COUNT(*) FROM (SELECT LOWER(nombre_usuario) AS u FROM usuarios GROUP BY u HAVING COUNT(*) > 1);";
-            long dups = Convert.ToInt64(await dupUsr.ExecuteScalarAsync(ct).ConfigureAwait(false), CultureInfo.InvariantCulture);
-            if (dups == 0)
-            {
-                await ExecuteTxAsync(conn, null, "CREATE UNIQUE INDEX IF NOT EXISTS idx_usuarios_nombre_nocase ON usuarios(nombre_usuario COLLATE NOCASE);", ct).ConfigureAwait(false);
-            }
-            else
-            {
-                AppLogger.Warn("Database", "MigrationV4", $"Se detectaron {dups} nombres de usuario con colisión case-insensitive en 'usuarios'; índice único NOCASE omitido para preservar datos.");
-            }
-        }
-
-        await ExecuteTxAsync(
-            conn,
-            null,
-            "INSERT OR IGNORE INTO schema_migrations(version, description, applied_utc) VALUES (4, 'Índices COLLATE NOCASE, PK detalle_cotizacion por posición e integridad WAL', @ts);",
-            ct,
-            ("@ts", DateTime.UtcNow.ToString("O", CultureInfo.InvariantCulture))).ConfigureAwait(false);
     }
 
     public async Task<string> GetJournalModeAsync(CancellationToken ct = default)

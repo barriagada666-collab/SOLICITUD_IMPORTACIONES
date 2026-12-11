@@ -281,7 +281,7 @@ public sealed class CotizacionesTab : TabControlBase
         }
     }
 
-    public async Task AppendItemsFromSapAsync(IReadOnlyList<ItemConsultaStock> items)
+    public async Task AppendItemsAsync(IReadOnlyList<ItemTransferenciaPedido> items)
     {
         if (!_session.HasPermission(PermisoSistema.GestionarCotizaciones))
         {
@@ -295,7 +295,7 @@ public sealed class CotizacionesTab : TabControlBase
         }
 
         int added = 0;
-        foreach (ItemConsultaStock s in items)
+        foreach (ItemTransferenciaPedido s in items)
         {
             if (_lines.Any(l => l.IdItem == s.IdItem)) continue;
             _lines.Add(new DetalleCotizacion
@@ -305,7 +305,7 @@ public sealed class CotizacionesTab : TabControlBase
                 CodSap = s.CodSap,
                 CodProveedor = s.CodProveedor,
                 Descripcion = s.Descripcion,
-                Cantidad = s.CantidadSolicitar > 0m ? s.CantidadSolicitar : 1m
+                Cantidad = s.Cantidad > 0m ? s.Cantidad : 1m
             });
             added++;
         }
@@ -611,13 +611,13 @@ public sealed class CotizacionesTab : TabControlBase
             return;
         }
 
-        List<ItemConsultaStock> items = [.. _lines.Select(l => new ItemConsultaStock
+        List<ItemTransferenciaPedido> items = [.. _lines.Select(l => new ItemTransferenciaPedido
         {
             IdItem = l.IdItem,
             CodSap = l.CodSap,
             CodProveedor = l.CodProveedor,
             Descripcion = l.Descripcion,
-            CantidadSolicitar = l.Cantidad
+            Cantidad = l.Cantidad
         })];
         _nav.SendItemsToNewOrder(items, _txtProveedor.Text.Trim());
     }

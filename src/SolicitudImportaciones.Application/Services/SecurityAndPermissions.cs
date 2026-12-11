@@ -15,7 +15,7 @@ public static class DefaultRoleProfiles
         {
             Id = 1,
             Nombre = "Administrador",
-            Descripcion = "Control total de importaciones, SAP P020, cotizaciones, bodega, migración Access, seguridad y configuración.",
+            Descripcion = "Control total de importaciones, cotizaciones, bodega, migración Access, seguridad y configuración.",
             EsSistema = true,
             Permisos = Enum.GetValues<PermisoSistema>()
         },
@@ -23,14 +23,13 @@ public static class DefaultRoleProfiles
         {
             Id = 2,
             Nombre = "Planificador Compras",
-            Descripcion = "Gestión completa de consultas SAP, ítems, cotizaciones y solicitudes de importación PE/TE.",
+            Descripcion = "Gestión completa de repuestos, cotizaciones, catálogos y solicitudes de importación PE/TE.",
             EsSistema = false,
             Permisos =
             [
                 PermisoSistema.VerDashboard,
-                PermisoSistema.ConsultarStockSap,
+                PermisoSistema.ConsultarInformacion,
                 PermisoSistema.EditarMaestroItems,
-                PermisoSistema.ImportarConsultaSap,
                 PermisoSistema.GestionarCotizaciones,
                 PermisoSistema.CrearPedidos,
                 PermisoSistema.ModificarPedidos,
@@ -47,7 +46,7 @@ public static class DefaultRoleProfiles
             Permisos =
             [
                 PermisoSistema.VerDashboard,
-                PermisoSistema.ConsultarStockSap,
+                PermisoSistema.ConsultarInformacion,
                 PermisoSistema.GestionarRecepciones
             ]
         },
@@ -55,12 +54,12 @@ public static class DefaultRoleProfiles
         {
             Id = 4,
             Nombre = "Consulta / Visor",
-            Descripcion = "Acceso de solo lectura a tablero y consultas SAP sin permisos de escritura.",
+            Descripcion = "Acceso de solo lectura a tablero, solicitudes, cotizaciones y catálogos sin permisos de escritura.",
             EsSistema = false,
             Permisos =
             [
                 PermisoSistema.VerDashboard,
-                PermisoSistema.ConsultarStockSap
+                PermisoSistema.ConsultarInformacion
             ]
         }
     ];

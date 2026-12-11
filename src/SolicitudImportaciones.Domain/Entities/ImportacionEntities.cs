@@ -42,37 +42,14 @@ public sealed class DestinoItem
     public int CantidadItems { get; set; }
 }
 
-/// <summary>Cabecera de una consulta de stock SAP (transacción ZMM_PAP / P020).</summary>
-public sealed class ConsultaStockSap
+/// <summary>Repuesto transferido entre módulos (Cotizaciones y Solicitudes PE/TE).</summary>
+public sealed class ItemTransferenciaPedido
 {
-    public int IdConsulta { get; set; }
-    public DateOnly FechaConsulta { get; set; } = DateOnly.FromDateTime(DateTime.Today);
-    public TimeOnly HoraConsulta { get; set; } = TimeOnly.FromDateTime(DateTime.Now);
-    public string Estado { get; set; } = "activa";
-    public string UsuarioSap { get; set; } = string.Empty;
-    public string ArchivoOrigen { get; set; } = string.Empty;
-    public int TotalRegistros { get; set; }
-}
-
-/// <summary>Fila enriquecida de una consulta SAP combinada con maestro ITEM y pendientes.</summary>
-public sealed class ItemConsultaStock
-{
-    public int IdConsulta { get; set; }
     public int IdItem { get; set; }
     public string CodSap { get; set; } = string.Empty;
     public string CodProveedor { get; set; } = string.Empty;
     public string Descripcion { get; set; } = string.Empty;
-    public decimal StockMinimo { get; set; }
-    public decimal StockMaximo { get; set; }
-    public decimal StockLibre { get; set; }
-    public decimal DiasStockUnidad { get; set; }
-    public decimal DiasStockCalculado => StockLibre * DiasStockUnidad;
-    public decimal DiasEntrega { get; set; }
-    public int Prioridad { get; set; }
-    public string Observacion { get; set; } = string.Empty;
-    public decimal CantidadSolicitar { get; set; }
-    public decimal CantidadPendiente { get; set; }
-    public bool EsCritico => StockLibre < StockMinimo;
+    public decimal Cantidad { get; set; }
 }
 
 /// <summary>Detalle de pedidos pendientes por ítem.</summary>
@@ -152,23 +129,6 @@ public sealed class PedidoImportacion
     public List<(string Proforma, string PathProforma)> ProformasAdicionales { get; } = [];
 }
 
-/// <summary>Parámetros no secretos de conexión SAP R/3 / ECC (la clave local se cifra vía DPAPI).</summary>
-public sealed class SapConnectionSettings
-{
-    public string Descripcion { get; set; } = "Produccion_PE";
-    public string ServidorAplicacion { get; set; } = "192.168.3.87";
-    public string NumeroInstancia { get; set; } = "01";
-    public string IdSistema { get; set; } = "PRD";
-    public string SapRouter { get; set; } = string.Empty;
-    public string Mandante { get; set; } = "300";
-    public string UsuarioSap { get; set; } = "barriagada";
-    public string Idioma { get; set; } = "ES";
-    public string TransaccionStock { get; set; } = "ZMM_PAP";
-    public string PasswordEncryptedBase64 { get; set; } = string.Empty;
-
-    public int PuertoDispatcher => int.TryParse(NumeroInstancia, out int inst) ? 3200 + Math.Clamp(inst, 0, 99) : 3201;
-}
-
 /// <summary>Línea de detalle perteneciente a una solicitud de importación.</summary>
 public sealed class DetallePedido
 {
@@ -226,10 +186,7 @@ public sealed class DashboardResumen
     public int PedidosAnulados { get; set; }
     public int LineasPendientes { get; set; }
     public int LineasRecibidas { get; set; }
-    public int ItemsCriticosUltimaConsulta { get; set; }
     public int TotalCotizaciones { get; set; }
     public decimal MontoTotalPesosActivos { get; set; }
-    public int UltimaConsultaId { get; set; }
-    public string UltimaConsultaFecha { get; set; } = "Sin consultas";
     public List<PedidoImportacion> PedidosRecientes { get; set; } = [];
 }

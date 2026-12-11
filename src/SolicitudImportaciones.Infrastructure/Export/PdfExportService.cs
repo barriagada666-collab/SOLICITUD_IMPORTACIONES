@@ -221,58 +221,6 @@ public sealed partial class ClosedXmlExportService
         return filePath;
     }
 
-    public string ExportPendientesPdf(string filePath, int idConsulta, string grupoNombre, DateOnly fecha, IReadOnlyList<ItemPendienteDetalle> pendientes)
-    {
-        ArgumentNullException.ThrowIfNull(pendientes);
-        EnsureDirectory(filePath);
-
-        using FileStream fs = new(filePath, FileMode.Create, FileAccess.Write, FileShare.None);
-        using Document doc = new(PageSize.Letter.Rotate(), 24, 24, 22, 34);
-        PdfWriter writer = PdfWriter.GetInstance(doc, fs);
-        writer.PageEvent = new CorporatePdfPageEvents();
-        doc.Open();
-
-        AddPdfHeader(
-            doc,
-            "SOLICITUD DE IMPORTACIÓN — ÍTEMS PENDIENTES",
-            $"Consulta N° {idConsulta} · Grupo: {grupoNombre} · Fecha: {fecha:dd-MM-yyyy} · {pendientes.Count} registros",
-            landscape: true);
-
-        PdfPTable tbl = new(8) { WidthPercentage = 100, SpacingBefore = 4f, HeaderRows = 1, SplitLate = false };
-        tbl.SetWidths([11f, 11.5f, 30.5f, 9.5f, 10.5f, 9f, 9f, 9f]);
-        AddPdfTableHeaders(tbl, ["Cod. SAP", "Cod. Prov.", "Descripción Repuesto", "Pedido", "Pedido SAP", "Solicitado", "Recibido", "Pendiente"]);
-
-        for (int i = 0; i < pendientes.Count; i++)
-        {
-            ItemPendienteDetalle p = pendientes[i];
-            BaseColor bg = i % 2 == 0 ? PdfWhite : PdfZebra;
-            AddPdfCell(tbl, p.CodSap, bg, Element.ALIGN_LEFT);
-            AddPdfCell(tbl, p.CodProveedor, bg, Element.ALIGN_LEFT);
-            AddPdfCell(tbl, p.Descripcion, bg, Element.ALIGN_LEFT);
-            AddPdfCell(tbl, p.IdPedido, bg, Element.ALIGN_CENTER);
-            AddPdfCell(tbl, string.IsNullOrWhiteSpace(p.NumeroPedidoSap) ? "Sin SAP PO" : p.NumeroPedidoSap, bg, Element.ALIGN_CENTER);
-            AddPdfCell(tbl, FormatQty(p.CantidadSolicitada), bg, Element.ALIGN_RIGHT);
-            AddPdfCell(tbl, FormatQty(p.CantidadRecibida), bg, Element.ALIGN_RIGHT);
-            AddPdfCell(tbl, FormatQty(p.CantidadPendiente), bg, Element.ALIGN_RIGHT, bold: true);
-        }
-
-        if (pendientes.Count == 0)
-        {
-            PdfPCell empty = new(new Phrase("No existen ítems pendientes para el grupo y consulta seleccionados.", PdfFontCell))
-            {
-                Colspan = 8,
-                HorizontalAlignment = Element.ALIGN_CENTER,
-                Padding = 8f,
-                BorderColor = PdfBorder
-            };
-            tbl.AddCell(empty);
-        }
-
-        doc.Add(tbl);
-        doc.Close();
-        return filePath;
-    }
-
     public string ExportInformePedidosPdf(string filePath, IReadOnlyList<PedidoImportacion> pedidos, string tituloFiltro)
     {
         ArgumentNullException.ThrowIfNull(pedidos);

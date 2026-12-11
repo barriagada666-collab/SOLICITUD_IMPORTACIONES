@@ -1207,8 +1207,6 @@ public sealed partial class SqliteImportacionesRepository
         IReadOnlyList<DestinoItem> destinos,
         IReadOnlyList<(int IdItem, int IdDestino)> destinosItem,
         IReadOnlyList<CostoItem> costos,
-        IReadOnlyList<ConsultaStockSap> consultas,
-        IReadOnlyList<ItemConsultaStock> itemsConsulta,
         IReadOnlyList<Cotizacion> cotizaciones,
         IReadOnlyList<PedidoImportacion> pedidos,
         IReadOnlyList<RecepcionItem> recepciones,
@@ -1226,7 +1224,6 @@ public sealed partial class SqliteImportacionesRepository
         HashSet<int> validItems = [];
         Dictionary<int, int> grupoIdMap = [];
         HashSet<int> validDestinos = [];
-        HashSet<int> validConsultas = [];
         HashSet<string> validPedidos = new(StringComparer.OrdinalIgnoreCase);
 
         // Cargar grupos existentes por nombre para evitar violación UNIQUE(desc_grupo) en re-importaciones
@@ -1431,82 +1428,6 @@ public sealed partial class SqliteImportacionesRepository
                 cmd.Parameters["@v"].Value = (double)c.CostoUnitario;
                 await cmd.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
                 costosImp++;
-            }
-        }
-
-        await using (SqliteCommand cmd = conn.CreateCommand())
-        {
-            cmd.Transaction = tx;
-            cmd.CommandText = """
-                INSERT INTO consultas_stock_item(id_consulta, fecha_consulta, hora_consulta, estado_consulta, usuario_sap, archivo_origen, total_registros)
-                VALUES(@id, @f, @h, @e, @u, @o, @t)
-                ON CONFLICT(id_consulta) DO UPDATE SET
-                    fecha_consulta = excluded.fecha_consulta,
-                    hora_consulta = excluded.hora_consulta,
-                    estado_consulta = excluded.estado_consulta,
-                    usuario_sap = excluded.usuario_sap,
-                    archivo_origen = excluded.archivo_origen,
-                    total_registros = excluded.total_registros;
-                """;
-            cmd.Parameters.Add("@id", SqliteType.Integer);
-            cmd.Parameters.Add("@f", SqliteType.Text);
-            cmd.Parameters.Add("@h", SqliteType.Text);
-            cmd.Parameters.Add("@e", SqliteType.Text);
-            cmd.Parameters.Add("@u", SqliteType.Text);
-            cmd.Parameters.Add("@o", SqliteType.Text);
-            cmd.Parameters.Add("@t", SqliteType.Integer);
-            cmd.Prepare();
-            foreach (ConsultaStockSap c in consultas)
-            {
-                validConsultas.Add(c.IdConsulta);
-                cmd.Parameters["@id"].Value = c.IdConsulta;
-                cmd.Parameters["@f"].Value = c.FechaConsulta.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
-                cmd.Parameters["@h"].Value = c.HoraConsulta.ToString("HH:mm:ss", CultureInfo.InvariantCulture);
-                cmd.Parameters["@e"].Value = c.Estado;
-                cmd.Parameters["@u"].Value = c.UsuarioSap;
-                cmd.Parameters["@o"].Value = c.ArchivoOrigen;
-                cmd.Parameters["@t"].Value = c.TotalRegistros;
-                await cmd.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
-            }
-        }
-
-        int icImp = 0;
-        await using (SqliteCommand cmd = conn.CreateCommand())
-        {
-            cmd.Transaction = tx;
-            cmd.CommandText = """
-                INSERT INTO items_consulta(id_consulta, cod_sap, desc_item, stk_min, stk_max, stk_libre, obs_item, cant_solicitar)
-                VALUES(@idc, @sap, @d, @min, @max, @lib, @obs, @sol)
-                ON CONFLICT(id_consulta, cod_sap) DO UPDATE SET
-                    desc_item = excluded.desc_item,
-                    stk_min = excluded.stk_min,
-                    stk_max = excluded.stk_max,
-                    stk_libre = excluded.stk_libre,
-                    obs_item = excluded.obs_item,
-                    cant_solicitar = excluded.cant_solicitar;
-                """;
-            cmd.Parameters.Add("@idc", SqliteType.Integer);
-            cmd.Parameters.Add("@sap", SqliteType.Text);
-            cmd.Parameters.Add("@d", SqliteType.Text);
-            cmd.Parameters.Add("@min", SqliteType.Real);
-            cmd.Parameters.Add("@max", SqliteType.Real);
-            cmd.Parameters.Add("@lib", SqliteType.Real);
-            cmd.Parameters.Add("@obs", SqliteType.Text);
-            cmd.Parameters.Add("@sol", SqliteType.Real);
-            cmd.Prepare();
-            foreach (ItemConsultaStock ic in itemsConsulta)
-            {
-                if (!validConsultas.Contains(ic.IdConsulta) || string.IsNullOrWhiteSpace(ic.CodSap)) continue;
-                cmd.Parameters["@idc"].Value = ic.IdConsulta;
-                cmd.Parameters["@sap"].Value = ic.CodSap;
-                cmd.Parameters["@d"].Value = ic.Descripcion;
-                cmd.Parameters["@min"].Value = (double)ic.StockMinimo;
-                cmd.Parameters["@max"].Value = (double)ic.StockMaximo;
-                cmd.Parameters["@lib"].Value = (double)ic.StockLibre;
-                cmd.Parameters["@obs"].Value = ic.Observacion;
-                cmd.Parameters["@sol"].Value = (double)ic.CantidadSolicitar;
-                await cmd.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
-                icImp++;
             }
         }
 
@@ -1863,8 +1784,6 @@ public sealed partial class SqliteImportacionesRepository
             GruposImportados = grupos.Count,
             DestinosImportados = destinos.Count,
             CostosImportados = costosImp,
-            ConsultasImportadas = consultas.Count,
-            ItemsConsultaImportados = icImp,
             CotizacionesImportadas = cotizaciones.Count,
             PedidosImportados = pedidos.Count,
             DetallesPedidoImportados = detImp,
@@ -2331,7 +2250,8 @@ public sealed partial class SqliteImportacionesRepository
 
         try
         {
-            return JsonSerializer.Deserialize<List<PermisoSistema>>(json) ?? [];
+            List<PermisoSistema>? raw = JsonSerializer.Deserialize<List<PermisoSistema>>(json);
+            return raw is null ? [] : [.. raw.Where(Enum.IsDefined).Distinct()];
         }
         catch (Exception ex)
         {

@@ -1,8 +1,5 @@
-using System.Text;
 using SolicitudImportaciones.Domain.Entities;
 using SolicitudImportaciones.Domain.Enums;
-using SolicitudImportaciones.Domain.ValueObjects;
-using SolicitudImportaciones.Infrastructure.Import;
 using SolicitudImportaciones.Tests.Helpers;
 using Xunit;
 
@@ -72,8 +69,6 @@ public sealed class AuditRegressionRepositoryAndImportTests
             [(10, 7)],
             [],
             [],
-            [],
-            [],
             [pedido],
             [rec],
             0,
@@ -89,8 +84,6 @@ public sealed class AuditRegressionRepositoryAndImportTests
             [(5, 10, "10010010")],
             [destino],
             [(10, 7)],
-            [],
-            [],
             [],
             [],
             [pedido],
@@ -162,43 +155,51 @@ public sealed class AuditRegressionRepositoryAndImportTests
         Assert.Equal(5m, p.CantidadSolicitada);
         Assert.Equal(4m, p.CantidadRecibida);
         Assert.Equal(1m, p.CantidadPendiente);
-
-        IReadOnlyList<ItemPendienteDetalle> todos = await ctx.Repository.GetTodosPendientesParaInformeAsync();
-        ItemPendienteDetalle inf = Assert.Single(todos, x => x.IdPedido == "PE-FIFO-1");
-        Assert.Equal(1m, inf.CantidadPendiente);
     }
 
     [Fact]
-    public async Task SapStockExcelReaderCsvConComillasYWindows1252PreservaCampos()
+    public async Task InformesYModeracionFiltroFechasPrimerDiaMesHastaHoyFunciona()
     {
-        Encoding.RegisterProvider(CodePagesEncodingProvider.Instance);
-        string csvPath = Path.Combine(Path.GetTempPath(), $"p020_win1252_{Guid.NewGuid():N}.csv");
-        try
-        {
-            Encoding win1252 = Encoding.GetEncoding(1252);
-            string content =
-                "Usuario SAP;USUARIO.PE;;Fecha;06.12.2026\r\n" +
-                "Material;Código Proveedor;Texto breve de material;Stock mínimo;Stock máximo;Libre utilización;Observación\r\n" +
-                "\"100555\";\"PROV;01\";\"VÁLVULA; ACERO INOXIDABLE Ñ\";10;20;3;\"URGENTE MAÑANA\"\r\n";
-            await File.WriteAllTextAsync(csvPath, content, win1252);
+        using TestAppContext ctx = await TestAppContext.CreateAsync();
 
-            SapStockExcelReader reader = new();
-            SapImportPreview preview = await reader.ParseSapFileAsync(csvPath);
-
-            Assert.Equal("USUARIO.PE", preview.UsuarioSap);
-            ItemConsultaStock row = Assert.Single(preview.Filas);
-            Assert.Equal("100555", row.CodSap);
-            Assert.Equal("PROV;01", row.CodProveedor);
-            Assert.Equal("VÁLVULA; ACERO INOXIDABLE Ñ", row.Descripcion);
-            Assert.Equal("URGENTE MAÑANA", row.Observacion);
-            Assert.Equal(10m, row.StockMinimo);
-            Assert.Equal(20m, row.StockMaximo);
-            Assert.Equal(3m, row.StockLibre);
-        }
-        finally
+        RepuestoItem item = await ctx.App.SaveItemAsync(new RepuestoItem
         {
-            if (File.Exists(csvPath)) File.Delete(csvPath);
-        }
+            CodSap = "100555",
+            CodProveedor = "PROV-01",
+            Descripcion = "VÁLVULA ACERO INOXIDABLE"
+        });
+
+        DateOnly hoy = DateOnly.FromDateTime(DateTime.Today);
+        DateOnly primerDiaMes = new(hoy.Year, hoy.Month, 1);
+        DateOnly mesAnterior = primerDiaMes.AddDays(-5);
+
+        await ctx.App.SavePedidoAsync(new PedidoImportacion
+        {
+            IdPedido = "PE-MES-ANT",
+            Planta = PlantaCodigo.PE,
+            FechaPedido = mesAnterior,
+            AsuntoProveedor = "PROV MES ANTERIOR",
+            TasaClp = 950m,
+            Detalles = [new DetallePedido { IdItem = item.IdItem, Posicion = 1, CodSap = item.CodSap, Descripcion = item.Descripcion, Cantidad = 1m, CostoUnitario = 10m, Moneda = MonedaCodigo.USD }]
+        }, esNuevo: true);
+
+        await ctx.App.SavePedidoAsync(new PedidoImportacion
+        {
+            IdPedido = "PE-MES-ACT",
+            Planta = PlantaCodigo.PE,
+            FechaPedido = primerDiaMes,
+            AsuntoProveedor = "PROV MES ACTUAL",
+            TasaClp = 950m,
+            Detalles = [new DetallePedido { IdItem = item.IdItem, Posicion = 1, CodSap = item.CodSap, Descripcion = item.Descripcion, Cantidad = 2m, CostoUnitario = 15m, Moneda = MonedaCodigo.USD }]
+        }, esNuevo: true);
+
+        IReadOnlyList<PedidoImportacion> delMes = await ctx.App.GetPedidosFiltradosAsync(
+            PlantaCodigo.PE,
+            desde: primerDiaMes,
+            hasta: hoy);
+
+        PedidoImportacion actual = Assert.Single(delMes);
+        Assert.Equal("PE-MES-ACT", actual.IdPedido);
     }
 
     [Fact]

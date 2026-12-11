@@ -4,7 +4,6 @@ using SolicitudImportaciones.Application.Interfaces;
 using SolicitudImportaciones.Application.Services;
 using SolicitudImportaciones.Infrastructure.Configuration;
 using SolicitudImportaciones.Infrastructure.Export;
-using SolicitudImportaciones.Infrastructure.Import;
 using SolicitudImportaciones.Infrastructure.Migration;
 using SolicitudImportaciones.Infrastructure.Persistence;
 
@@ -20,7 +19,6 @@ internal sealed class TestAppContext : IDisposable
     public SqliteImportacionesRepository Repository { get; }
     public AuthSessionService Session { get; }
     public ImportacionesAppService App { get; }
-    public ISapConnectorService SapConnector { get; }
 
     private TestAppContext(string tempDirectory)
     {
@@ -34,7 +32,6 @@ internal sealed class TestAppContext : IDisposable
         {
             DatabasePath = DatabasePath,
             CarpetaExportacion = tempDirectory,
-            UltimaCarpetaSap = tempDirectory,
             UltimoMdbPath = Path.Combine(tempDirectory, "BDPañol.mdb"),
             UltimaPlanta = "PE",
             UltimoUsuario = "barriagada"
@@ -44,10 +41,8 @@ internal sealed class TestAppContext : IDisposable
         Repository = new SqliteImportacionesRepository(DatabasePath);
         Session = new AuthSessionService(Repository);
         MdbMigrationService mdb = new(Repository);
-        SapStockExcelReader sap = new();
         ClosedXmlExportService exp = new();
-        SapConnector = new SapGuiConnectorService();
-        App = new ImportacionesAppService(Repository, Repository, Session, mdb, sap, exp);
+        App = new ImportacionesAppService(Repository, Repository, Session, mdb, exp);
     }
 
     public static async Task<TestAppContext> CreateAsync(bool loginAdmin = true)

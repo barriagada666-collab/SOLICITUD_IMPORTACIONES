@@ -9,7 +9,6 @@ using SolicitudImportaciones.Domain.Entities;
 using SolicitudImportaciones.Infrastructure.Configuration;
 using SolicitudImportaciones.Infrastructure.Diagnostics;
 using SolicitudImportaciones.Infrastructure.Export;
-using SolicitudImportaciones.Infrastructure.Import;
 using SolicitudImportaciones.Infrastructure.Migration;
 using SolicitudImportaciones.Infrastructure.Persistence;
 
@@ -22,7 +21,6 @@ internal static class Program
         public required SqliteImportacionesRepository Repository { get; init; }
         public required AuthSessionService Session { get; init; }
         public required ImportacionesAppService App { get; init; }
-        public required ISapConnectorService SapConnector { get; init; }
         public required string WalMode { get; init; }
 
         public void Dispose() => Repository.Dispose();
@@ -149,7 +147,7 @@ internal static class Program
                         break;
                     }
 
-                    using MainForm main = new(runtime.App, runtime.Session, settingsStore, settings, runtime.SapConnector, runtime.WalMode, OnDatabasePathChangedAsync);
+                    using MainForm main = new(runtime.App, runtime.Session, settingsStore, settings, runtime.WalMode, OnDatabasePathChangedAsync);
                     System.Windows.Forms.Application.Run(main);
 
                     if (pendingReplacement is not null)
@@ -224,10 +222,8 @@ internal static class Program
 
         AuthSessionService session = new(repo);
         MdbMigrationService mdb = new(repo);
-        SapStockExcelReader sap = new();
-        SapGuiConnectorService sapConnector = new();
         ClosedXmlExportService exp = new();
-        ImportacionesAppService app = new(repo, repo, session, mdb, sap, exp);
+        ImportacionesAppService app = new(repo, repo, session, mdb, exp);
 
         AppLogger.Info($"Runtime inicializado en '{databasePath}' (journal_mode={wal}).");
         return new RuntimeServices
@@ -235,7 +231,6 @@ internal static class Program
             Repository = repo,
             Session = session,
             App = app,
-            SapConnector = sapConnector,
             WalMode = wal
         };
     }
@@ -349,18 +344,6 @@ internal static class Program
                     loginDlg.Close();
                 }
 
-                // Capturar SapConexionDialog
-                using (SapConexionDialog sapDlg = new(store, settings, rt.SapConnector))
-                {
-                    sapDlg.StartPosition = FormStartPosition.Manual;
-                    sapDlg.Location = new Point(80, 80);
-                    sapDlg.Show();
-                    System.Windows.Forms.Application.DoEvents();
-                    await Task.Delay(120);
-                    SaveFormScreenshot(sapDlg, Path.Combine(outDir, "sap_conexion.png"));
-                    sapDlg.Close();
-                }
-
                 // Capturar EntityPreviewDialog (Visualizador Corporativo)
                 using (EntityPreviewDialog prevDlg = new(
                     "Solicitud PE-111444 (Planta PE)",
@@ -385,8 +368,8 @@ internal static class Program
                     prevDlg.Close();
                 }
 
-                // Capturar MainForm y sus 9 módulos sobre contexto STA activo
-                using MainForm main = new(rt.App, rt.Session, store, settings, rt.SapConnector, rt.WalMode, _ => Task.CompletedTask);
+                // Capturar MainForm y sus 8 módulos sobre contexto STA activo
+                using MainForm main = new(rt.App, rt.Session, store, settings, rt.WalMode, _ => Task.CompletedTask);
                 main.StartPosition = FormStartPosition.Manual;
                 main.Location = new Point(20, 20);
                 main.Size = new Size(1380, 860);
@@ -397,7 +380,6 @@ internal static class Program
                     "dashboard.png",
                     "pedidos.png",
                     "gestion_pedidos.png",
-                    "consulta_sap.png",
                     "cotizaciones.png",
                     "recepciones.png",
                     "catalogos.png",

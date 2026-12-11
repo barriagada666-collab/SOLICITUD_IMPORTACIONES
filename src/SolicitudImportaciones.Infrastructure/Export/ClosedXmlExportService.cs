@@ -10,7 +10,7 @@ namespace SolicitudImportaciones.Infrastructure.Export;
 
 /// <summary>
 /// Exportación corporativa en Excel (.xlsx) y PDF sin dependencia de Excel COM ni impresoras externas.
-/// Mantiene la fidelidad visual de las plantillas Cambiaso Hnos. S.A.C. (PE, TE, Cotización, Pendientes, Recepción, Auditoría e Informes).
+/// Mantiene la fidelidad visual de las plantillas Cambiaso Hnos. S.A.C. (PE, TE, Cotización, Recepción, Auditoría e Informes).
 /// </summary>
 public sealed partial class ClosedXmlExportService : SolicitudImportaciones.Application.Interfaces.IExportService
 {
@@ -21,7 +21,6 @@ public sealed partial class ClosedXmlExportService : SolicitudImportaciones.Appl
     private static readonly XLColor GoldAccent = XLColor.FromHtml("#C9A46E");
     private static readonly XLColor GoldSoftFill = XLColor.FromHtml("#FBF5E6");
     private static readonly XLColor HeaderOrange = XLColor.FromHtml("#EA580C");
-    private static readonly XLColor GroupHeaderFill = XLColor.FromHtml("#E2E8F0");
     private static readonly XLColor ZebraFill = XLColor.FromHtml("#F8FAFC");
     private static readonly XLColor GridBorder = XLColor.FromHtml("#CBD5E1");
     private static readonly XLColor MetaBg = XLColor.FromHtml("#F1F5F9");
@@ -421,95 +420,6 @@ public sealed partial class ClosedXmlExportService : SolicitudImportaciones.Appl
             emptyRng.Style.Alignment.Horizontal = XLAlignmentHorizontalValues.Center;
             ApplyDetailRowStyle(emptyRng, isAlt: false);
             ws.Row(r).Height = 22;
-        }
-
-        wb.SaveAs(filePath);
-        return filePath;
-    }
-
-    public string ExportPendientesExcel(string filePath, int idConsulta, string grupoNombre, DateOnly fecha, IReadOnlyList<ItemPendienteDetalle> pendientes)
-    {
-        ArgumentNullException.ThrowIfNull(pendientes);
-        EnsureDirectory(filePath);
-
-        using XLWorkbook wb = new();
-        IXLWorksheet ws = wb.Worksheets.Add("Pendientes");
-        ConfigurePageSetup(ws, XLPageOrientation.Landscape, fitWidth: 1, fitHeight: 0);
-        ConfigureColWidths(ws, [16.0, 17.0, 15.0, 15.0, 34.0, 13.0, 13.0, 13.0]);
-        WriteCorporateBanner(
-            ws,
-            totalCols: 8,
-            "SOLICITUD DE IMPORTACIÓN — ÍTEMS PENDIENTES",
-            $"Consulta N° {idConsulta} · Grupo: {grupoNombre} · Fecha: {fecha:dd-MM-yyyy}",
-            wordmarkEndCol: 2);
-
-        const int headerRow = 4;
-        string[] headers = ["Cód. SAP", "Cód. Proveedor", "N° Pedido", "Pedido SAP", "Descripción / Observación", "Solicitado", "Recibido", "Pendiente"];
-        WriteTableHeaderRow(ws, headerRow, headers, PetrolDark, height: 24);
-        ws.PageSetup.SetRowsToRepeatAtTop(headerRow, headerRow);
-
-        int r = headerRow + 1;
-        int rowIndex = 0;
-        foreach (var grp in pendientes.GroupBy(x => new { x.CodSap, x.CodProveedor, x.Descripcion }))
-        {
-            // Fila agrupadora por ítem
-            ws.Cell(r, 1).Value = grp.Key.CodSap;
-            ws.Cell(r, 2).Value = grp.Key.CodProveedor;
-            ws.Cell(r, 3).Value = grp.Key.Descripcion;
-            IXLRange descMerge = ws.Range(r, 3, r, 8).Merge();
-            IXLRange grpRange = ws.Range(r, 1, r, 8);
-            grpRange.Style.Font.Bold = true;
-            grpRange.Style.Fill.BackgroundColor = GroupHeaderFill;
-            grpRange.Style.Alignment.Vertical = XLAlignmentVerticalValues.Center;
-            grpRange.Style.Border.OutsideBorder = XLBorderStyleValues.Thin;
-            grpRange.Style.Border.OutsideBorderColor = GridBorder;
-            grpRange.Style.Border.InsideBorder = XLBorderStyleValues.Thin;
-            grpRange.Style.Border.InsideBorderColor = GridBorder;
-            ws.Cell(r, 1).Style.Alignment.WrapText = true;
-            ws.Cell(r, 2).Style.Alignment.WrapText = true;
-            descMerge.Style.Alignment.WrapText = true;
-            ws.Row(r).Height = CalculateWrappedRowHeight(
-                (grp.Key.CodSap, 16.0),
-                (grp.Key.CodProveedor, 17.0),
-                (grp.Key.Descripcion, 100.0));
-            r++;
-
-            foreach (ItemPendienteDetalle p in grp)
-            {
-                ws.Cell(r, 1).Value = p.CodSap;
-                ws.Cell(r, 2).Value = p.CodProveedor;
-                ws.Cell(r, 3).Value = p.IdPedido;
-                ws.Cell(r, 4).Value = string.IsNullOrWhiteSpace(p.NumeroPedidoSap) ? "Sin SAP PO" : p.NumeroPedidoSap;
-                ws.Cell(r, 5).Value = $"Fecha Solicitud: {p.FechaPedido:dd-MM-yyyy}";
-                ws.Cell(r, 6).Value = (double)p.CantidadSolicitada;
-                ws.Cell(r, 7).Value = (double)p.CantidadRecibida;
-                ws.Cell(r, 8).FormulaA1 = $"=MAX(0,F{r}-G{r})";
-
-                ws.Cell(r, 3).Style.Alignment.Horizontal = XLAlignmentHorizontalValues.Center;
-                ws.Cell(r, 4).Style.Alignment.Horizontal = XLAlignmentHorizontalValues.Center;
-                ws.Cell(r, 6).Style.NumberFormat.Format = QuantityFormat(p.CantidadSolicitada);
-                ws.Cell(r, 6).Style.Alignment.Horizontal = XLAlignmentHorizontalValues.Right;
-                ws.Cell(r, 7).Style.NumberFormat.Format = QuantityFormat(p.CantidadRecibida);
-                ws.Cell(r, 7).Style.Alignment.Horizontal = XLAlignmentHorizontalValues.Right;
-                ws.Cell(r, 8).Style.NumberFormat.Format = QuantityFormat(p.CantidadPendiente);
-                ws.Cell(r, 8).Style.Alignment.Horizontal = XLAlignmentHorizontalValues.Right;
-                ws.Cell(r, 8).Style.Font.Bold = true;
-
-                ApplyDetailRowStyle(ws.Range(r, 1, r, 8), isAlt: rowIndex % 2 == 1);
-                ws.Row(r).Height = 20;
-                rowIndex++;
-                r++;
-            }
-        }
-
-        if (pendientes.Count == 0)
-        {
-            ws.Cell(r, 1).Value = "No existen ítems pendientes para el grupo y consulta seleccionados.";
-            IXLRange emptyRng = ws.Range(r, 1, r, 8).Merge();
-            emptyRng.Style.Font.Italic = true;
-            emptyRng.Style.Alignment.Horizontal = XLAlignmentHorizontalValues.Center;
-            ApplyDetailRowStyle(emptyRng, isAlt: false);
-            ws.Row(r).Height = 24;
         }
 
         wb.SaveAs(filePath);
