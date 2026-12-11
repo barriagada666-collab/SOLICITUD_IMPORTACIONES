@@ -1,4 +1,4 @@
-# Solicitud de Importaciones v1.3.5 — Cambiaso Hnos. S.A.C.
+# Solicitud de Importaciones v1.3.6 — Cambiaso Hnos. S.A.C.
 
 <div align="center">
 
@@ -9,8 +9,8 @@
 ![.NET 11](https://img.shields.io/badge/.NET-11.0%20WinForms%20x64-0B3C5D?style=for-the-badge)
 ![SQLite WAL v3](https://img.shields.io/badge/Database-SQLite%20WAL%20v3-0891B2?style=for-the-badge)
 ![Inno Setup 7](https://img.shields.io/badge/Installer-Inno%20Setup%207%20Zero--Dep-059669?style=for-the-badge)
-![Tests](https://img.shields.io/badge/Automated%20Tests-51%2F51%20Passed-059669?style=for-the-badge)
-![Version](https://img.shields.io/badge/Release-v1.3.5-C9A46E?style=for-the-badge)
+![Tests](https://img.shields.io/badge/Automated%20Tests-52%2F52%20Passed-059669?style=for-the-badge)
+![Version](https://img.shields.io/badge/Release-v1.3.6-C9A46E?style=for-the-badge)
 
 </div>
 
@@ -18,18 +18,19 @@
 
 ## Descripción General
 
-**Solicitud de Importaciones v1.3.5** moderniza y reemplaza íntegramente la plataforma legacy basada en Excel VBA (`Generacion de pedidos Repuestos P020.xls`, `Recepcion De Importaciones P020.xls`) y Microsoft Access (`BDPañol.mdb`), consolidando toda la lógica operativa en **.NET 11 (`net11.0-windows` WinForms x64)** con persistencia transaccional **SQLite WAL v3**, **cero dependencias externas en el cliente**, **reportes Excel/PDF/Impresión GDI+ corporativos de alta precisión** y **menús contextuales de clic derecho completos en todos los formularios**.
+**Solicitud de Importaciones v1.3.6** moderniza y reemplaza íntegramente la plataforma legacy basada en Excel VBA (`Generacion de pedidos Repuestos P020.xls`, `Recepcion De Importaciones P020.xls`) y Microsoft Access (`BDPañol.mdb`), consolidando toda la lógica operativa en **.NET 11 (`net11.0-windows` WinForms x64)** con persistencia transaccional **SQLite WAL v3**, **cero dependencias externas en el cliente**, **reportes Excel/PDF/Impresión GDI+ corporativos de alta precisión** y **menús contextuales de clic derecho completos en todos los formularios**.
 
-> **Versión:** `v1.3.5`. Los paquetes oficiales y sus checksums se publican en [GitHub Releases](https://github.com/barriagada666-collab/SOLICITUD_IMPORTACIONES/releases). Véanse [CHANGELOG.md](CHANGELOG.md), [AUDITORIA.md](AUDITORIA.md) e [INFORME_FINAL.md](INFORME_FINAL.md).
+> **Versión:** `v1.3.6`. Los paquetes oficiales y sus checksums se publican en [GitHub Releases](https://github.com/barriagada666-collab/SOLICITUD_IMPORTACIONES/releases). Véanse [CHANGELOG.md](CHANGELOG.md), [AUDITORIA.md](AUDITORIA.md) e [INFORME_FINAL.md](INFORME_FINAL.md).
 
-### Mejoras Clave (`v1.3.5`)
+### Mejoras Clave (`v1.3.6`)
 
+- **Edición completa de solicitudes:** doble clic o menú contextual en cualquier línea para editar posición, códigos, denominación, destino, proforma, cantidad, valor y moneda; las posiciones se reordenan y el menú de actualización protege cambios sin guardar.
 - **Alta inicial segura:** bases nuevas arrancan sin usuarios y crean el primer administrador desde un asistente; la migración v7 fuerza la rotación de la clave heredada en instalaciones existentes.
 - **DE / PARA / CC editable por solicitud:** nuevo diálogo de remitentes/destinatarios con restauración desde la configuración de planta (esquema v6).
 - **Edición completa de líneas:** diálogo de detalle de pedido y edición/reordenamiento/duplicación de líneas en cotizaciones.
 - **Precisión de 3 decimales** y sincronización del catálogo protegida por el permiso `EditarMaestroItems`.
 - **Importación Access/SQLite:** cadena ACE/Jet compatible y de solo lectura, conteo explícito de snapshots y filas no mapeables, y `COMPLETADA` solo después de comprobar integridad y relaciones SQLite.
-- **Validación:** 51/51 pruebas en Debug y Release; compilación estricta con 0 advertencias y 0 errores.
+- **Validación:** 52/52 pruebas en Debug y Release; compilación estricta con 0 advertencias y 0 errores.
 
 ### Mejoras Clave (`v1.3.1`)
 

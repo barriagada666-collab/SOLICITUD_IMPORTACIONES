@@ -205,7 +205,7 @@ public sealed class PedidosTab : TabControlBase
         split.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 364));
         split.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
 
-        Panel gridCard = AppTheme.CreateCard("DETALLE DE SOLICITUD (Edite Destino, Proforma, Cantidad o Valor directo en la grilla)");
+        Panel gridCard = AppTheme.CreateCard("DETALLE DE SOLICITUD (Doble clic o clic derecho en una línea para editar todos sus campos)");
         gridCard.Dock = DockStyle.Fill;
         _grid = new DoubleBufferedDataGridView { Dock = DockStyle.Fill };
         AppTheme.StyleGrid(_grid, readOnly: false);
@@ -225,6 +225,14 @@ public sealed class PedidosTab : TabControlBase
             RecalculateTotals();
             _grid.Refresh();
             MarkDirty();
+        };
+        _grid.CellDoubleClick += (_, e) =>
+        {
+            if (e.RowIndex >= 0)
+            {
+                _grid.CurrentCell = _grid.Rows[e.RowIndex].Cells[Math.Max(0, e.ColumnIndex)];
+                EditSelectedLine();
+            }
         };
         _grid.DataError += (_, e) =>
         {
@@ -291,11 +299,18 @@ public sealed class PedidosTab : TabControlBase
             this,
             () => $"Solicitud {_txtIdPedido.Text.Trim()} ({_cbPlanta.SelectedItem})",
             () => $"Proveedor: {_txtProveedor.Text.Trim()} | Moneda: {_cbMoneda.SelectedItem} | Total: {_lblTotalPesos.Text}",
-            onRefresh: () => { if (_rbEditar.Checked) RunSafe(LoadSelectedPedidoAsync); },
+            onRefresh: () =>
+            {
+                if (_rbEditar.Checked && ConfirmDiscardIfDirty())
+                {
+                    RunSafe(LoadSelectedPedidoAsync);
+                }
+            },
             crudAndExtraActions:
             [
                 new ContextMenuEntry("Previsualizar Solicitud Oficial...", IconKind.Report, () => RunSafe(() => PrintPedidoAsync(directPrint: false))),
                 new ContextMenuEntry("Imprimir Solicitud Oficial Directo...", IconKind.Print, () => RunSafe(() => PrintPedidoAsync(directPrint: true))),
+                new ContextMenuEntry("Editar Línea Completa...", IconKind.Edit, EditSelectedLine, () => CanWriteCurrentOrder() && _grid.CurrentRow?.DataBoundItem is DetallePedido, SeparatorBefore: true),
                 new ContextMenuEntry("Agregar Ítem del Catálogo...", IconKind.Search, AddFromPicker, () => CanWriteCurrentOrder(), SeparatorBefore: true),
                 new ContextMenuEntry("Nuevo Ítem Maestro...", IconKind.Plus, AddNewManualItem, () => CanWriteCurrentOrder()),
                 new ContextMenuEntry("Asignar Destino a Línea...", IconKind.Tag, () => RunSafe(AssignDestinoModalAsync), () => CanWriteCurrentOrder() && _grid.CurrentRow?.DataBoundItem is DetallePedido),
@@ -770,6 +785,49 @@ public sealed class PedidosTab : TabControlBase
         }
 
         return Task.CompletedTask;
+    }
+
+    private void EditSelectedLine()
+    {
+        if (!CanWriteCurrentOrder() || _grid.CurrentRow?.DataBoundItem is not DetallePedido line)
+        {
+            return;
+        }
+
+        using DetallePedidoDialog dlg = new(_app, _session, line, _lines.Count);
+        if (dlg.ShowDialog(this) != DialogResult.OK)
+        {
+            return;
+        }
+
+        line.CodSap = dlg.ResultCodSap;
+        line.CodProveedor = dlg.ResultCodProveedor;
+        line.Descripcion = dlg.ResultDescripcion;
+        line.Destino = dlg.ResultDestino;
+        line.Proforma = dlg.ResultProforma;
+        line.PathProforma = dlg.ResultPathProforma;
+        line.Cantidad = dlg.ResultCantidad;
+        line.CostoUnitario = dlg.ResultCostoUnitario;
+        line.Moneda = dlg.ResultMoneda;
+
+        int currentIndex = _lines.IndexOf(line);
+        PropagateSameProformaPath(currentIndex);
+        int requestedIndex = Math.Clamp(dlg.ResultPosicion - 1, 0, _lines.Count - 1);
+        if (currentIndex >= 0 && currentIndex != requestedIndex)
+        {
+            _lines.RemoveAt(currentIndex);
+            _lines.Insert(Math.Clamp(requestedIndex, 0, _lines.Count), line);
+        }
+
+        RebindLines();
+        int editedIndex = _lines.IndexOf(line);
+        if (editedIndex >= 0 && _grid.Columns.Count > 0)
+        {
+            _grid.CurrentCell = _grid.Rows[editedIndex].Cells[0];
+        }
+
+        MarkDirty();
+        SetStatus($"Línea {line.Posicion} actualizada. Guarde la solicitud para persistir los cambios.");
     }
 
     private Task AssignCostoModalAsync()
