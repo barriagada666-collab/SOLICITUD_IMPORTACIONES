@@ -67,7 +67,7 @@ public sealed class ItemCostosDialog : Form
         _dtpFecha = new DateTimePicker { Location = new Point(150, 68), Width = 140, Format = DateTimePickerFormat.Short, Font = AppTheme.FontBody };
 
         Label lVal = new() { Text = "Valor Costo Unitario :", Font = AppTheme.FontSmallBold, Location = new Point(304, 48), AutoSize = true };
-        _txtCosto = AppTheme.CreateTextBox(150, "0.0000");
+        _txtCosto = AppTheme.CreateTextBox(150, "0,000");
         _txtCosto.Location = new Point(304, 68);
 
         _btnAdd = AppTheme.CreateButton("Agregar Precio", IconKind.Plus, ButtonVariant.Success, (_, _) => RunSafeCostos(AddAsync, _btnAdd), "Registrar nuevo costo histórico", _tip, height: 29);
@@ -85,7 +85,7 @@ public sealed class ItemCostosDialog : Form
             DataPropertyName = "CostoUnitario",
             HeaderText = "Costo Unitario",
             AutoSizeMode = DataGridViewAutoSizeColumnMode.Fill,
-            DefaultCellStyle = new DataGridViewCellStyle { Format = "N4", Alignment = DataGridViewContentAlignment.MiddleRight }
+            DefaultCellStyle = new DataGridViewCellStyle { Format = "N3", Alignment = DataGridViewContentAlignment.MiddleRight }
         });
         _grid.CellDoubleClick += (_, _) => UseAndClose();
         _grid.SelectionChanged += (_, _) => UpdateActionButtons();

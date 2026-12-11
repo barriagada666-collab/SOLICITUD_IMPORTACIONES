@@ -39,7 +39,9 @@ public enum IconKind
     Audit,
     Print,
     Copy,
-    Report
+    Report,
+    ArrowUp,
+    ArrowDown
 }
 
 /// <summary>Fábrica GDI+ en caché de iconos vectoriales nítidos High-DPI sin dependencias externas.</summary>
@@ -279,6 +281,16 @@ public static class IconFactory
                 g.DrawLine(pen, 5 * u, 11 * u, 5 * u, 8 * u);
                 g.DrawLine(pen, 8 * u, 11 * u, 8 * u, 5.5f * u);
                 g.DrawLine(pen, 11 * u, 11 * u, 11 * u, 6.8f * u);
+                break;
+
+            case IconKind.ArrowUp:
+                g.DrawLine(pen, 8 * u, 13 * u, 8 * u, 3 * u);
+                g.DrawLines(pen, [P(4 * u, 7 * u), P(8 * u, 3 * u), P(12 * u, 7 * u)]);
+                break;
+
+            case IconKind.ArrowDown:
+                g.DrawLine(pen, 8 * u, 3 * u, 8 * u, 13 * u);
+                g.DrawLines(pen, [P(4 * u, 9 * u), P(8 * u, 13 * u), P(12 * u, 9 * u)]);
                 break;
         }
 

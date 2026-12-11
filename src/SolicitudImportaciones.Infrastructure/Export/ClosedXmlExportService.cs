@@ -5,6 +5,7 @@ using ClosedXML.Excel.Drawings;
 using SolicitudImportaciones.Domain.Entities;
 using SolicitudImportaciones.Domain.Enums;
 using SolicitudImportaciones.Domain.Services;
+using SolicitudImportaciones.Domain.ValueObjects;
 
 namespace SolicitudImportaciones.Infrastructure.Export;
 
@@ -59,17 +60,17 @@ public sealed partial class ClosedXmlExportService : SolicitudImportaciones.Appl
             : $"{plantaConfig.NombrePlanta} — Cambiaso Hnos. S.A.C.";
         WriteCorporateBanner(ws, totalCols: 10, "SOLICITUD DE IMPORTACIÓN", subPlanta, wordmarkEndCol: 2);
 
-        // Fila 4..10: Bloque metadata limpio sin colisiones
+        // Fila 4..10: Bloque metadata limpio idéntico a plantilla impresa (sin Consulta SAP heredada)
+        (string remitentes, string paraDest, string ccDest) = DomainNormalizer.ResolveOrderParties(pedido, plantaConfig);
         WriteMetaRow(ws, 4, "N° :", pedido.IdPedido, boldVal: true, valueEndCol: 7);
-        string remitentes = $"{plantaConfig.GerentePlanta} ({plantaConfig.CargoGerente})\n{plantaConfig.SubGerenteMantencion} ({plantaConfig.CargoSubGerente})";
         WriteMetaRow(ws, 5, "DE :", remitentes, boldVal: false, valueEndCol: 7);
         ws.Row(5).Height = CalculateWrappedRowHeight((remitentes, 70.0)) + 4.0;
 
         string fechaLarga = pedido.FechaPedido.ToDateTime(TimeOnly.MinValue).ToString("dddd, dd 'de' MMMM 'de' yyyy", EsCl);
         WriteMetaRow(ws, 6, "ENVIADO :", fechaLarga, boldVal: false, valueEndCol: 7);
-        WriteMetaRow(ws, 7, "PARA :", plantaConfig.DestinatarioPara, boldVal: false, valueEndCol: 10);
-        WriteMetaRow(ws, 8, "CC :", plantaConfig.DestinatarioCc, boldVal: false, valueEndCol: 10);
-        WriteMetaRow(ws, 9, "ASUNTO :", $"Solicitud de importación repuestos {pedido.AsuntoProveedor}", boldVal: true, valueEndCol: 10);
+        WriteMetaRow(ws, 7, "PARA :", paraDest, boldVal: false, valueEndCol: 10);
+        WriteMetaRow(ws, 8, "CC :", ccDest, boldVal: false, valueEndCol: 10);
+        WriteMetaRow(ws, 9, "ASUNTO :", DomainNormalizer.FormatAsuntoExport(pedido.AsuntoProveedor), boldVal: true, valueEndCol: 10);
         WriteMetaRow(ws, 10, "TRÁMITE :", $"Para {DomainNormalizer.ToDisplayText(pedido.Tramite)}", boldVal: true, valueEndCol: 10);
 
         // Bloque derecho superior (Cols 8..10): Pedido SAP y Estado
@@ -88,7 +89,7 @@ public sealed partial class ClosedXmlExportService : SolicitudImportaciones.Appl
         ws.Cell(5, 8).Style.Font.Bold = true;
         ws.Cell(5, 8).Style.Alignment.Horizontal = XLAlignmentHorizontalValues.Right;
         ws.Cell(5, 8).Style.Alignment.Vertical = XLAlignmentVerticalValues.Center;
-        ws.Cell(5, 9).Value = $"{pedido.EstadoPedido} · Consulta SAP #{pedido.IdConsulta}";
+        ws.Cell(5, 9).Value = pedido.EstadoPedido.ToString();
         IXLRange estValRng = ws.Range(5, 9, 5, 10).Merge();
         estValRng.Style.Font.Bold = true;
         estValRng.Style.Font.FontColor = PetrolDark;
@@ -118,7 +119,7 @@ public sealed partial class ClosedXmlExportService : SolicitudImportaciones.Appl
         for (int i = 0; i < pedido.Detalles.Count; i++)
         {
             DetallePedido d = pedido.Detalles[i];
-            ws.Cell(r, 1).Value = i + 1;
+            ws.Cell(r, 1).Value = d.Posicion > 0 ? d.Posicion : i + 1;
             ws.Cell(r, 2).Value = d.CodSap;
             ws.Cell(r, 3).Value = d.CodProveedor;
             ws.Cell(r, 4).Value = d.Destino;
@@ -126,15 +127,15 @@ public sealed partial class ClosedXmlExportService : SolicitudImportaciones.Appl
             ws.Cell(r, 6).Value = d.Descripcion;
             ws.Cell(r, 7).Value = (double)d.Cantidad;
             ws.Cell(r, 8).Value = (double)d.CostoUnitario;
-            ws.Cell(r, 9).FormulaA1 = $"=G{r}*H{r}";
+            ws.Cell(r, 9).FormulaA1 = $"=ROUND(G{r}*H{r},3)";
             ws.Cell(r, 10).Value = d.Moneda.ToString();
 
             ws.Cell(r, 1).Style.Alignment.Horizontal = XLAlignmentHorizontalValues.Center;
             ws.Cell(r, 7).Style.NumberFormat.Format = QuantityFormat(d.Cantidad);
             ws.Cell(r, 7).Style.Alignment.Horizontal = XLAlignmentHorizontalValues.Right;
-            ws.Cell(r, 8).Style.NumberFormat.Format = "#,##0.0000";
+            ws.Cell(r, 8).Style.NumberFormat.Format = "#,##0.000";
             ws.Cell(r, 8).Style.Alignment.Horizontal = XLAlignmentHorizontalValues.Right;
-            ws.Cell(r, 9).Style.NumberFormat.Format = "#,##0.00";
+            ws.Cell(r, 9).Style.NumberFormat.Format = "#,##0.000";
             ws.Cell(r, 9).Style.Alignment.Horizontal = XLAlignmentHorizontalValues.Right;
             ws.Cell(r, 10).Style.Alignment.Horizontal = XLAlignmentHorizontalValues.Center;
 
@@ -169,15 +170,25 @@ public sealed partial class ClosedXmlExportService : SolicitudImportaciones.Appl
         ws.Row(r).Height = 8;
         r++;
 
-        // Bloque de Subtotales, Anexos (positivos y negativos) y Conversiones FX
+        // Bloque de Subtotales, Anexos (positivos y negativos) y Conversiones FX a 3 decimales
+        PedidoTotalesCalculo calc = ImportacionCalculator.CalcularTotales(
+            pedido.Detalles,
+            pedido.ValorCostoA1,
+            pedido.ValorCostoA2,
+            pedido.ValorCostoA3,
+            pedido.ValorCostoA4,
+            pedido.TasaDkkLibraUsd,
+            pedido.TasaUsdEuro,
+            pedido.TasaClp);
+
         int subDetRow = r;
         WriteFinancialSummaryRow(
             ws,
             r,
             $"Sub-Total {pedido.MonedaPrincipal} :",
-            formulaOrValue: pedido.Detalles.Count > 0 ? $"=SUM(I{firstDetailRow}:I{lastDetailRow})" : "0",
+            formulaOrValue: pedido.Detalles.Count > 0 ? $"=ROUND(SUM(I{firstDetailRow}:I{lastDetailRow}),3)" : "0",
             isFormula: true,
-            numFormat: "#,##0.00",
+            numFormat: "#,##0.000",
             unitLabel: pedido.MonedaPrincipal.ToString(),
             bold: true,
             highlight: false);
@@ -204,7 +215,7 @@ public sealed partial class ClosedXmlExportService : SolicitudImportaciones.Appl
                     lbl,
                     formulaOrValue: null,
                     isFormula: false,
-                    numFormat: "#,##0.00",
+                    numFormat: "#,##0.000",
                     unitLabel: pedido.MonedaPrincipal.ToString(),
                     bold: false,
                     highlight: false,
@@ -218,44 +229,51 @@ public sealed partial class ClosedXmlExportService : SolicitudImportaciones.Appl
             ws,
             r,
             "Sub-Total Pedido :",
-            formulaOrValue: hasAnyExtra ? $"=I{subDetRow}+SUM(I{firstExtraRow}:I{lastExtraRow})" : $"=I{subDetRow}",
+            formulaOrValue: hasAnyExtra ? $"=MAX(0,ROUND(I{subDetRow}+SUM(I{firstExtraRow}:I{lastExtraRow}),3))" : $"=I{subDetRow}",
             isFormula: true,
-            numFormat: "#,##0.00",
+            numFormat: "#,##0.000",
             unitLabel: pedido.MonedaPrincipal.ToString(),
             bold: true,
             highlight: false);
-        int subTotFinalRow = r;
+        int runningBaseRow = r;
         r++;
 
         if (pedido.TasaDkkLibraUsd > 0m)
         {
+            string dkkRateInv = pedido.TasaDkkLibraUsd.ToString(CultureInfo.InvariantCulture);
+            string dkkFormula = pedido.TasaUsdEuro > 0m
+                ? $"=ROUND(I{runningBaseRow}*{dkkRateInv},3)"
+                : $"=ROUND(I{runningBaseRow}/{dkkRateInv},3)";
             WriteFinancialSummaryRow(
                 ws,
                 r,
-                "(LIBRA o DKK) a DÓLAR :",
-                formulaOrValue: null,
-                isFormula: false,
-                numFormat: RateFormat(pedido.TasaDkkLibraUsd),
-                unitLabel: "FX",
+                $"(LIBRA o DKK) a DÓLAR (FX {FormatRateText(pedido.TasaDkkLibraUsd)}) :",
+                formulaOrValue: dkkFormula,
+                isFormula: true,
+                numFormat: "#,##0.000",
+                unitLabel: "USD",
                 bold: false,
                 highlight: false,
-                numericValue: pedido.TasaDkkLibraUsd);
+                numericValue: calc.PasoIntermedioDkkLibra);
+            runningBaseRow = r;
             r++;
         }
 
         if (pedido.TasaUsdEuro > 0m)
         {
+            string eurRateInv = pedido.TasaUsdEuro.ToString(CultureInfo.InvariantCulture);
             WriteFinancialSummaryRow(
                 ws,
                 r,
-                "(DÓLAR) a EURO :",
-                formulaOrValue: null,
-                isFormula: false,
-                numFormat: RateFormat(pedido.TasaUsdEuro),
-                unitLabel: "FX",
+                $"(DÓLAR) a EURO (FX {FormatRateText(pedido.TasaUsdEuro)}) :",
+                formulaOrValue: $"=ROUND(I{runningBaseRow}*{eurRateInv},3)",
+                isFormula: true,
+                numFormat: "#,##0.000",
+                unitLabel: "EURO",
                 bold: false,
                 highlight: false,
-                numericValue: pedido.TasaUsdEuro);
+                numericValue: calc.PasoIntermedioEuro);
+            runningBaseRow = r;
             r++;
         }
 
@@ -268,7 +286,7 @@ public sealed partial class ClosedXmlExportService : SolicitudImportaciones.Appl
                 "(DÓLAR o EURO) a PESO :",
                 formulaOrValue: null,
                 isFormula: false,
-                numFormat: "#,##0.00",
+                numFormat: RateFormat(pedido.TasaClp),
                 unitLabel: "CLP/Div",
                 bold: false,
                 highlight: false,
@@ -276,17 +294,17 @@ public sealed partial class ClosedXmlExportService : SolicitudImportaciones.Appl
             r++;
         }
 
-        // Total Pesos CLP
+        // Total Pesos CLP con 3 decimales
         string clpFormula = pedido.TasaClp > 0m
-            ? $"=I{subTotFinalRow}*I{clpRateRow}"
-            : ((double)pedido.TotalPesos).ToString(CultureInfo.InvariantCulture);
+            ? $"=ROUND(I{runningBaseRow}*I{clpRateRow},3)"
+            : $"=ROUND(I{runningBaseRow},3)";
         WriteFinancialSummaryRow(
             ws,
             r,
             "TOTAL EN PESOS (CLP) :",
             formulaOrValue: clpFormula,
             isFormula: true,
-            numFormat: "$ #,##0",
+            numFormat: "$ #,##0.000",
             unitLabel: "CLP",
             bold: true,
             highlight: true);
@@ -602,9 +620,9 @@ public sealed partial class ClosedXmlExportService : SolicitudImportaciones.Appl
             ws.Cell(r, 5).Style.Alignment.WrapText = true;
             ws.Cell(r, 6).Style.Alignment.Horizontal = XLAlignmentHorizontalValues.Center;
             ws.Cell(r, 7).Style.Alignment.Horizontal = XLAlignmentHorizontalValues.Center;
-            ws.Cell(r, 8).Style.NumberFormat.Format = "#,##0.00";
+            ws.Cell(r, 8).Style.NumberFormat.Format = "#,##0.000";
             ws.Cell(r, 8).Style.Alignment.Horizontal = XLAlignmentHorizontalValues.Right;
-            ws.Cell(r, 9).Style.NumberFormat.Format = "$ #,##0";
+            ws.Cell(r, 9).Style.NumberFormat.Format = "$ #,##0.000";
             ws.Cell(r, 9).Style.Alignment.Horizontal = XLAlignmentHorizontalValues.Right;
             ws.Cell(r, 10).Style.Alignment.Horizontal = XLAlignmentHorizontalValues.Center;
             ws.Cell(r, 11).Style.NumberFormat.Format = "#,##0";
@@ -635,7 +653,7 @@ public sealed partial class ClosedXmlExportService : SolicitudImportaciones.Appl
             ws.Cell(r, 9).Value = (double)sumClp;
             ws.Cell(r, 9).Style.Font.Bold = true;
             ws.Cell(r, 9).Style.Font.FontColor = BannerNavy;
-            ws.Cell(r, 9).Style.NumberFormat.Format = "$ #,##0";
+            ws.Cell(r, 9).Style.NumberFormat.Format = "$ #,##0.000";
             ws.Cell(r, 9).Style.Fill.BackgroundColor = GoldSoftFill;
             ws.Cell(r, 9).Style.Alignment.Horizontal = XLAlignmentHorizontalValues.Right;
             ws.Cell(r, 9).Style.Alignment.Vertical = XLAlignmentVerticalValues.Center;
@@ -864,12 +882,18 @@ public sealed partial class ClosedXmlExportService : SolicitudImportaciones.Appl
         pic.MoveTo(ws.Cell(row, col), 8, 4).WithSize(114, 60);
     }
 
-    private static string QuantityFormat(decimal value) => value == decimal.Truncate(value) ? "#,##0" : "#,##0.##";
+    private static string QuantityFormat(decimal value) => value == decimal.Truncate(value) ? "#,##0" : "#,##0.###";
 
     private static string RateFormat(decimal value)
     {
-        decimal scaled2 = value * 100m;
-        return scaled2 == decimal.Truncate(scaled2) ? "#,##0.00" : "#,##0.0000";
+        decimal scaled3 = value * 1000m;
+        return scaled3 == decimal.Truncate(scaled3) ? "#,##0.000" : "#,##0.0000";
+    }
+
+    private static string FormatRateText(decimal value)
+    {
+        decimal scaled3 = value * 1000m;
+        return scaled3 == decimal.Truncate(scaled3) ? value.ToString("N3", EsCl) : value.ToString("N4", EsCl);
     }
 
     private static string JoinNonEmpty(string separator, params string?[] parts)

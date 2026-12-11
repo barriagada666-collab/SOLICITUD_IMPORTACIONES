@@ -26,16 +26,16 @@ public static class ImportacionCalculator
                 throw new ArgumentException("Las cantidades y costos unitarios no pueden ser negativos.");
             }
 
-            subtotal += Math.Round(det.Cantidad * det.CostoUnitario, 4, MidpointRounding.AwayFromZero);
+            subtotal += Math.Round(det.Cantidad * det.CostoUnitario, 3, MidpointRounding.AwayFromZero);
         }
 
-        subtotal = Math.Round(subtotal, 2, MidpointRounding.AwayFromZero);
+        subtotal = Math.Round(subtotal, 3, MidpointRounding.AwayFromZero);
         decimal adicionales = Math.Round(
             valorA1 + valorA2 + valorA3 + valorA4,
-            2,
+            3,
             MidpointRounding.AwayFromZero);
 
-        decimal totalOrigen = Math.Max(0m, Math.Round(subtotal + adicionales, 2, MidpointRounding.AwayFromZero));
+        decimal totalOrigen = Math.Max(0m, Math.Round(subtotal + adicionales, 3, MidpointRounding.AwayFromZero));
 
         decimal pasoDkkLibra = 0m;
         decimal pasoEuro = 0m;
@@ -44,30 +44,30 @@ public static class ImportacionCalculator
         if (tasaDkkLibraUsd > 0m && tasaUsdEuro > 0m && tasaClp > 0m)
         {
             // Cadena LIBRAS -> USD -> EURO -> CLP
-            pasoDkkLibra = Math.Round(totalOrigen * tasaDkkLibraUsd, 2, MidpointRounding.AwayFromZero);
-            pasoEuro = Math.Round(pasoDkkLibra * tasaUsdEuro, 2, MidpointRounding.AwayFromZero);
-            totalPesos = Math.Round(pasoEuro * tasaClp, 2, MidpointRounding.AwayFromZero);
+            pasoDkkLibra = Math.Round(totalOrigen * tasaDkkLibraUsd, 3, MidpointRounding.AwayFromZero);
+            pasoEuro = Math.Round(pasoDkkLibra * tasaUsdEuro, 3, MidpointRounding.AwayFromZero);
+            totalPesos = Math.Round(pasoEuro * tasaClp, 3, MidpointRounding.AwayFromZero);
         }
         else if (tasaDkkLibraUsd > 0m && tasaUsdEuro == 0m && tasaClp > 0m)
         {
             // Cadena DKK / DKK_USD -> USD -> CLP
-            pasoDkkLibra = Math.Round(totalOrigen / tasaDkkLibraUsd, 2, MidpointRounding.AwayFromZero);
-            totalPesos = Math.Round(pasoDkkLibra * tasaClp, 2, MidpointRounding.AwayFromZero);
+            pasoDkkLibra = Math.Round(totalOrigen / tasaDkkLibraUsd, 3, MidpointRounding.AwayFromZero);
+            totalPesos = Math.Round(pasoDkkLibra * tasaClp, 3, MidpointRounding.AwayFromZero);
         }
         else if (tasaDkkLibraUsd == 0m && tasaUsdEuro == 0m && tasaClp > 0m)
         {
             // Conversión directa USD o EURO -> CLP
-            totalPesos = Math.Round(totalOrigen * tasaClp, 2, MidpointRounding.AwayFromZero);
+            totalPesos = Math.Round(totalOrigen * tasaClp, 3, MidpointRounding.AwayFromZero);
         }
         else if (tasaDkkLibraUsd == 0m && tasaUsdEuro > 0m && tasaClp > 0m)
         {
             // Conversión USD -> EURO -> CLP
-            pasoEuro = Math.Round(totalOrigen * tasaUsdEuro, 2, MidpointRounding.AwayFromZero);
-            totalPesos = Math.Round(pasoEuro * tasaClp, 2, MidpointRounding.AwayFromZero);
+            pasoEuro = Math.Round(totalOrigen * tasaUsdEuro, 3, MidpointRounding.AwayFromZero);
+            totalPesos = Math.Round(pasoEuro * tasaClp, 3, MidpointRounding.AwayFromZero);
         }
         else
         {
-            totalPesos = totalOrigen;
+            totalPesos = Math.Round(totalOrigen, 3, MidpointRounding.AwayFromZero);
         }
 
         return new PedidoTotalesCalculo(

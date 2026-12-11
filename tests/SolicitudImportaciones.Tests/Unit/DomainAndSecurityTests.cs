@@ -104,6 +104,8 @@ public sealed class DomainAndSecurityTests
     {
         Assert.False(PasswordSecurity.ValidateComplexity("abc12").Valid);
         Assert.False(PasswordSecurity.ValidateComplexity("SoloLetras").Valid);
+        Assert.False(PasswordSecurity.ValidateComplexity("A1" + new string('x', 255)).Valid);
+        Assert.Throws<ArgumentException>(() => PasswordSecurity.HashPassword("A1" + new string('x', 255)));
         Assert.True(PasswordSecurity.ValidateComplexity("Cambiaso2026").Valid);
 
         (string hash, string salt) = PasswordSecurity.HashPassword("Cambiaso2026");
@@ -129,7 +131,7 @@ public sealed class DomainAndSecurityTests
         Assert.Contains("bloquead", fifth.Message, StringComparison.OrdinalIgnoreCase);
 
         // Usuario Visor no puede crear pedidos
-        await ctx.Session.LoginAsync("barriagada", "Cambias0"); // Aún bloqueado -> falla por bloqueo
+        await ctx.Session.LoginAsync("barriagada", "TestOnly_123!"); // Aún bloqueado -> falla por bloqueo
         Assert.False(ctx.Session.HasPermission(PermisoSistema.AdministrarSeguridad));
 
         // Creamos visor usando repositorio directo para probar RBAC

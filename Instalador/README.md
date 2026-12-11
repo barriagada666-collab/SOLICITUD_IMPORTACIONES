@@ -5,6 +5,8 @@
 **Organización:** Cambiaso Hnos. S.A.C. — Departamento de Mantención e Importaciones  
 **Plataforma Objetivo:** Windows 10 / Windows 11 x64 (`net11.0-windows`, Self-Contained Zero Dependencias)
 
+> Los nombres y checksums de esta guía identifican los artefactos publicados `v1.3.1`. Los cambios de auditoría descritos en el README del repositorio aún no están incluidos en esos artefactos; no los trate como una nueva versión instalada.
+
 ---
 
 ## Paquetes de Distribución (`Instalador/`)
@@ -25,7 +27,7 @@
    Get-FileHash .\SolicitudImportaciones_Setup_v1.3.1_x64_SelfContained.exe -Algorithm SHA256
    ```
 3. Ejecute el instalador: el asistente preguntará siempre la carpeta de destino (proponiendo **`C:\Temp\SolicitudImportaciones\`** por defecto, incluso en actualizaciones o reinstalaciones, sin requerir permisos de administrador elevados).
-4. Inicie la aplicación e ingrese con la cuenta administrativa configurada **`barriagada`** / **`Cambias0`** (modifíquela desde el botón **Clave** o **Seguridad y Auditoría `Ctrl+8`**).
+4. En una base nueva, cree el primer administrador en el asistente de inicio usando una contraseña elegida por la organización. En bases existentes, la primera entrada después de actualizar solicita cambiar la clave de la cuenta heredada `barriagada`. Revise [la auditoría de seguridad](../docs/AUDITORIA_REVISION.md) y rote cualquier clave inicial previamente distribuida.
 
 ## Uso del Paquete Portable
 

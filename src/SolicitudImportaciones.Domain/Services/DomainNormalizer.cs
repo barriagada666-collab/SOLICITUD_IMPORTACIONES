@@ -1,4 +1,5 @@
 using System.Globalization;
+using SolicitudImportaciones.Domain.Entities;
 using SolicitudImportaciones.Domain.Enums;
 
 namespace SolicitudImportaciones.Domain.Services;
@@ -253,5 +254,55 @@ public static class DomainNormalizer
         }
 
         return decimal.TryParse(s, NumberStyles.Any, CultureInfo.InvariantCulture, out decimal parsed) ? parsed : 0m;
+    }
+
+    /// <summary>Compone el texto de remitentes (DE) usando gerente y sub-gerente de planta con sus cargos.</summary>
+    public static string BuildDefaultDeRemitentes(PlantaConfiguracion plantaConfig)
+    {
+        ArgumentNullException.ThrowIfNull(plantaConfig);
+        static string FormatSigner(string name, string role)
+        {
+            string n = (name ?? string.Empty).Trim();
+            string r = (role ?? string.Empty).Trim();
+            if (string.IsNullOrEmpty(n)) return r;
+            return string.IsNullOrEmpty(r) ? n : $"{n} ({r})";
+        }
+
+        string line1 = FormatSigner(plantaConfig.GerentePlanta, plantaConfig.CargoGerente);
+        string line2 = FormatSigner(plantaConfig.SubGerenteMantencion, plantaConfig.CargoSubGerente);
+        return string.Join("\n", new[] { line1, line2 }.Where(x => !string.IsNullOrWhiteSpace(x)));
+    }
+
+    /// <summary>Resuelve remitentes (DE) y destinatarios (PARA / CC) aplicando personalización del pedido o valores de planta.</summary>
+    public static (string De, string Para, string Cc) ResolveOrderParties(PedidoImportacion pedido, PlantaConfiguracion plantaConfig)
+    {
+        ArgumentNullException.ThrowIfNull(pedido);
+        ArgumentNullException.ThrowIfNull(plantaConfig);
+
+        string defDe = BuildDefaultDeRemitentes(plantaConfig);
+        bool hasCustomHeader = !string.IsNullOrWhiteSpace(pedido.DeRemitentes) || !string.IsNullOrWhiteSpace(pedido.ParaDestinatario);
+        string de = string.IsNullOrWhiteSpace(pedido.DeRemitentes) ? defDe : pedido.DeRemitentes.Trim().Replace("\r\n", "\n", StringComparison.Ordinal);
+        string para = string.IsNullOrWhiteSpace(pedido.ParaDestinatario) && string.IsNullOrWhiteSpace(pedido.DeRemitentes)
+            ? plantaConfig.DestinatarioPara.Trim()
+            : pedido.ParaDestinatario.Trim();
+        string cc = hasCustomHeader || !string.IsNullOrWhiteSpace(pedido.CcDestinatario)
+            ? pedido.CcDestinatario.Trim()
+            : plantaConfig.DestinatarioCc.Trim();
+
+        return (de, para, cc);
+    }
+
+    /// <summary>Formatea el asunto de solicitud evitando duplicar el prefijo estándar.</summary>
+    public static string FormatAsuntoExport(string? asuntoProveedor)
+    {
+        string clean = (asuntoProveedor ?? string.Empty).Trim();
+        if (string.IsNullOrEmpty(clean))
+        {
+            return "Solicitud de importación repuestos";
+        }
+
+        return clean.StartsWith("Solicitud", StringComparison.OrdinalIgnoreCase)
+            ? clean
+            : $"Solicitud de importación repuestos {clean}";
     }
 }

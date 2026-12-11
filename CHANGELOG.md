@@ -2,6 +2,20 @@
 
 Todas las modificaciones relevantes de **Solicitud de Importaciones** se documentan en este archivo siguiendo [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) y [Versionado Semántico](https://semver.org/lang/es/).
 
+## [No publicado]
+
+### Seguridad
+- Eliminada la cuenta administradora con contraseña fija de la inicialización de bases nuevas; el primer administrador se crea desde un asistente con validación de complejidad, transacción serializable y registro de auditoría.
+- Añadida migración SQLite v7 no destructiva que exige rotar la clave heredada de `barriagada` en instalaciones existentes.
+- Los comandos CLI de auditoría, importación y captura requieren credenciales inyectadas por variables de entorno.
+
+### Corregido
+- Actualizada la prueba de formato de cantidades a la precisión de hasta tres decimales que ya entrega el exportador.
+- El campo de usuario de inicio ya no propone una cuenta fija en instalaciones nuevas.
+- La sincronización del catálogo maestro desde solicitudes y cotizaciones ahora solo se ejecuta si la sesión tiene `EditarMaestroItems`; antes cualquier usuario que guardara una solicitud podía sobrescribir Cod. SAP, Cod. Proveedor y Denominación del ítem.
+- `PasswordSecurity.HashPassword` aplica la misma política de complejidad que el alta de usuarios y rechaza contraseñas de más de 256 caracteres.
+- Las nuevas sobrecargas de guardado mantienen `CancellationToken` como último parámetro (CA1068), sin suprimir analizadores.
+
 ## [1.3.1] - 11-12-2026
 
 ### Reparado

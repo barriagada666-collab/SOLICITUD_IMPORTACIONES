@@ -18,6 +18,18 @@ Instalador/*.zip
 *.sqlite-shm
 *.log
 *.tmp
+
+# Local secrets and signing material (never commit credentials or certificates)
+.env
+.env.*
+!.env.example
+secrets.json
+**/secrets*.json
+*.pfx
+*.p12
+*.pem
+*.key
+
 .vs/
 .vscode/
 !legacy/*

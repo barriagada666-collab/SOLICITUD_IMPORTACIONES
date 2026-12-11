@@ -7,7 +7,7 @@
 | ![Inicio de Sesión](screenshots/login.png) | ![Visualizador](screenshots/entity_preview.png) |
 
 1. Al iniciar el sistema tras el arranque **Splash**, ingrese usuario y contraseña.
-   - Credencial inicial administrativa de instalación nueva: **`barriagada` / `Cambias0`** (`barriagada` se recuerda en configuración local). Se recomienda actualizar periódicamente la contraseña desde el botón **Clave** en la barra superior o en **Seguridad y Auditoría (`Ctrl+8`)**.
+   - En una base nueva, complete el asistente de alta inicial y cree el usuario administrador con una clave elegida por la organización. En una base existente actualizada, cambie la clave de la cuenta heredada cuando el sistema lo solicite; no reutilice claves iniciales distribuidas anteriormente. Consulte [la revisión de seguridad](AUDITORIA_REVISION.md).
 2. Si necesita apuntar a una base SQLite WAL v3 distinta o validar conectividad/respaldo en caliente, pulse **Base de Datos** antes de ingresar o **Base SQLite** desde la barra superior como Administrador.
 3. **Clic Derecho en Todo el Sistema:** En cualquier grilla o formulario (incluidos diálogos de costos, destinos, ingresos, catálogos, migración y seguridad) puede hacer **clic derecho** para acceder al instante a **Visualizar Ficha / Detalle...** (`EntityPreviewDialog`), **Previsualizar Impresión...**, **Imprimir Directo...**, operaciones **CRUD completas** según perfil RBAC y copia rápida al portapapeles.
 

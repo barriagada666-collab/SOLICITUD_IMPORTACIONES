@@ -53,7 +53,7 @@ flowchart TB
 
 ## 3. Seguridad RBAC y Protección de Acceso
 
-- **Almacenamiento de credenciales de aplicación:** PBKDF2-HMAC-SHA256 con sal aleatoria criptográfica de 128 bits y `100.000` iteraciones (`CryptographicOperations.FixedTimeEquals`). Administrador preconfigurado: `barriagada` / `Cambias0`.
+- **Almacenamiento de credenciales de aplicación:** PBKDF2-HMAC-SHA256 con sal aleatoria criptográfica de 128 bits y `100.000` iteraciones (`CryptographicOperations.FixedTimeEquals`). Las bases nuevas no siembran usuarios ni contraseñas; el primer administrador se crea mediante asistente y una transacción serializable de uso único. La migración de esquema v7 fuerza el cambio de contraseña de la cuenta heredada `barriagada` en instalaciones existentes (véase [AUDITORIA_REVISION.md](AUDITORIA_REVISION.md)).
 - **Bloqueo ante fuerza bruta:** Tras `5` intentos fallidos consecutivos registrados atómicamente en SQLite, la cuenta se bloquea durante `30` segundos dejando trazabilidad en `audit_log`.
 - **Matriz de 4 Perfiles Preconfigurados y 12 Permisos (`PermisoSistema`):**
   1. **Administrador:** Acceso total a los **8** módulos, moderación CRUD, migración Access, respaldos y administración RBAC.

@@ -91,9 +91,9 @@ public sealed class LoginDialog : Form
         };
 
         Label lblU = new() { Text = "Usuario :", Font = AppTheme.FontBodyBold, Location = new Point(26, 18), AutoSize = true };
-        _txtUser = AppTheme.CreateTextBox(454, "Ej: barriagada");
+        _txtUser = AppTheme.CreateTextBox(454, "Ingrese su usuario");
         _txtUser.Location = new Point(26, 42);
-        _txtUser.Text = string.IsNullOrWhiteSpace(settings.UltimoUsuario) ? "barriagada" : settings.UltimoUsuario;
+        _txtUser.Text = settings.UltimoUsuario;
 
         Label lblP = new() { Text = "Contraseña :", Font = AppTheme.FontBodyBold, Location = new Point(26, 78), AutoSize = true };
         _txtPass = AppTheme.CreateTextBox(454, "Ingrese su contraseña");

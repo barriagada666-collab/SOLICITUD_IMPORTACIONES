@@ -109,15 +109,15 @@ public sealed class DashboardTab : TabControlBase
         {
             DataPropertyName = "Total",
             HeaderText = "Total Origen",
-            Width = 115,
-            DefaultCellStyle = new DataGridViewCellStyle { Format = "N2", Alignment = DataGridViewContentAlignment.MiddleRight }
+            Width = 120,
+            DefaultCellStyle = new DataGridViewCellStyle { Format = "N3", Alignment = DataGridViewContentAlignment.MiddleRight }
         });
         _gridRecientes.Columns.Add(new DataGridViewTextBoxColumn
         {
             DataPropertyName = "TotalPesos",
             HeaderText = "Total CLP",
-            Width = 125,
-            DefaultCellStyle = new DataGridViewCellStyle { Format = "$ #,##0", Alignment = DataGridViewContentAlignment.MiddleRight }
+            Width = 148,
+            DefaultCellStyle = new DataGridViewCellStyle { Format = "$ #,##0.000", Alignment = DataGridViewContentAlignment.MiddleRight }
         });
         _gridRecientes.Columns.Add(new DataGridViewTextBoxColumn { DataPropertyName = "EstadoPedido", HeaderText = "Estado", Width = 95 });
         _gridRecientes.CellDoubleClick += (_, _) =>
@@ -239,7 +239,7 @@ public sealed class DashboardTab : TabControlBase
         _lblKpiCotizaciones.Text = res.TotalCotizaciones.ToString("N0", esCl);
         _lblKpiPedidos.Text = $"{res.TotalPedidosActivos:N0} ({res.PedidosPe} PE / {res.PedidosTe} TE)";
         _lblKpiPendientes.Text = res.LineasPendientes.ToString("N0", esCl);
-        _lblKpiMonto.Text = $"$ {res.MontoTotalPesosActivos.ToString("N0", esCl)}";
+        _lblKpiMonto.Text = $"$ {res.MontoTotalPesosActivos.ToString("N3", esCl)}";
         _lblResumenInfo.Text = $"Solicitudes activas: {res.TotalPedidosActivos:N0} · Recibidas: {res.LineasRecibidas:N0} · Anuladas: {res.PedidosAnulados:N0}";
 
         _gridRecientes.DataSource = res.PedidosRecientes;

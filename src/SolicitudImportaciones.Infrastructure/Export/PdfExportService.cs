@@ -4,6 +4,7 @@ using iTextSharp.text.pdf;
 using SolicitudImportaciones.Domain.Entities;
 using SolicitudImportaciones.Domain.Enums;
 using SolicitudImportaciones.Domain.Services;
+using SolicitudImportaciones.Domain.ValueObjects;
 
 namespace SolicitudImportaciones.Infrastructure.Export;
 
@@ -55,47 +56,51 @@ public sealed partial class ClosedXmlExportService
             : $"{plantaConfig.NombrePlanta} · Documento N° {pedido.IdPedido}";
         AddPdfHeader(doc, $"SOLICITUD DE IMPORTACIÓN — PLANTA {pedido.Planta}", subTitulo, landscape: true);
 
+        (string de, string para, string cc) = DomainNormalizer.ResolveOrderParties(pedido, plantaConfig);
+
         PdfPTable meta = new(4) { WidthPercentage = 100, SpacingBefore = 4f, SpacingAfter = 8f };
-        meta.SetWidths([11f, 44f, 15f, 30f]);
+        meta.SetWidths([11f, 46f, 13f, 30f]);
         AddMetaCell(meta, "N° Solicitud:", PdfFontLbl, isLabel: true);
         AddMetaCell(meta, pedido.IdPedido, PdfFontValBold, isLabel: false);
         AddMetaCell(meta, "Pedido SAP:", PdfFontLbl, isLabel: true);
         AddMetaCell(meta, string.IsNullOrWhiteSpace(pedido.NumeroPedidoSap) ? "Sin asignar" : pedido.NumeroPedidoSap, PdfFontValBold, isLabel: false);
 
-        AddMetaCell(meta, "Fecha Envío:", PdfFontLbl, isLabel: true);
-        AddMetaCell(meta, pedido.FechaPedido.ToDateTime(TimeOnly.MinValue).ToString("dddd dd 'de' MMMM 'de' yyyy", ClCulture), PdfFontVal, isLabel: false);
-        AddMetaCell(meta, "Estado / Consulta:", PdfFontLbl, isLabel: true);
-        AddMetaCell(meta, $"{pedido.EstadoPedido} · Consulta #{pedido.IdConsulta}", PdfFontVal, isLabel: false);
+        AddMetaCell(meta, "Enviado:", PdfFontLbl, isLabel: true);
+        AddMetaCell(meta, pedido.FechaPedido.ToDateTime(TimeOnly.MinValue).ToString("dddd, dd 'de' MMMM 'de' yyyy", ClCulture), PdfFontVal, isLabel: false);
+        AddMetaCell(meta, "Estado:", PdfFontLbl, isLabel: true);
+        AddMetaCell(meta, pedido.EstadoPedido.ToString(), PdfFontValBold, isLabel: false);
 
         AddMetaCell(meta, "De:", PdfFontLbl, isLabel: true);
-        AddMetaCell(meta, $"{plantaConfig.GerentePlanta} / {plantaConfig.SubGerenteMantencion}", PdfFontVal, isLabel: false);
-        AddMetaCell(meta, "Para / CC:", PdfFontLbl, isLabel: true);
-        string dest = string.IsNullOrWhiteSpace(plantaConfig.DestinatarioCc) ? plantaConfig.DestinatarioPara : $"{plantaConfig.DestinatarioPara} (CC: {plantaConfig.DestinatarioCc})";
-        AddMetaCell(meta, dest, PdfFontVal, isLabel: false);
+        AddMetaCell(meta, de, PdfFontVal, isLabel: false);
+        AddMetaCell(meta, "Para:", PdfFontLbl, isLabel: true);
+        AddMetaCell(meta, para, PdfFontValBold, isLabel: false);
 
-        AddMetaCell(meta, "Asunto / Proveedor:", PdfFontLbl, isLabel: true);
-        AddMetaCell(meta, pedido.AsuntoProveedor, PdfFontValBold, isLabel: false);
+        AddMetaCell(meta, "Asunto:", PdfFontLbl, isLabel: true);
+        AddMetaCell(meta, DomainNormalizer.FormatAsuntoExport(pedido.AsuntoProveedor), PdfFontValBold, isLabel: false);
+        AddMetaCell(meta, "CC:", PdfFontLbl, isLabel: true);
+        AddMetaCell(meta, string.IsNullOrWhiteSpace(cc) ? "—" : cc, PdfFontVal, isLabel: false);
+
         AddMetaCell(meta, "Trámite:", PdfFontLbl, isLabel: true);
-        AddMetaCell(meta, DomainNormalizer.ToDisplayText(pedido.Tramite), PdfFontVal, isLabel: false);
+        AddMetaSpanCell(meta, $"Para {DomainNormalizer.ToDisplayText(pedido.Tramite)}", PdfFontValBold, colspan: 3);
         doc.Add(meta);
 
         PdfPTable tbl = new(10) { WidthPercentage = 100, HeaderRows = 1, SplitLate = false };
-        tbl.SetWidths([4f, 9.5f, 11f, 12.5f, 10f, 25f, 6.5f, 8f, 8.5f, 5f]);
+        tbl.SetWidths([4f, 9.5f, 11f, 12.5f, 10f, 24f, 6.5f, 8.5f, 9f, 5f]);
         AddPdfTableHeaders(tbl, ["N°", "Cod. SAP", "Cod. Proveedor", "Destino", "Proforma", "Denominación", "Cant.", "Valor", "Total", "Mon."]);
 
         for (int i = 0; i < pedido.Detalles.Count; i++)
         {
             DetallePedido d = pedido.Detalles[i];
             BaseColor bg = i % 2 == 0 ? PdfWhite : PdfZebra;
-            AddPdfCell(tbl, (i + 1).ToString(CultureInfo.InvariantCulture), bg, Element.ALIGN_CENTER);
+            AddPdfCell(tbl, (d.Posicion > 0 ? d.Posicion : i + 1).ToString(CultureInfo.InvariantCulture), bg, Element.ALIGN_CENTER);
             AddPdfCell(tbl, d.CodSap, bg, Element.ALIGN_LEFT);
             AddPdfCell(tbl, d.CodProveedor, bg, Element.ALIGN_LEFT);
             AddPdfCell(tbl, d.Destino, bg, Element.ALIGN_LEFT);
             AddPdfCell(tbl, d.Proforma, bg, Element.ALIGN_LEFT);
             AddPdfCell(tbl, d.Descripcion, bg, Element.ALIGN_LEFT);
             AddPdfCell(tbl, FormatQty(d.Cantidad), bg, Element.ALIGN_RIGHT);
-            AddPdfCell(tbl, d.CostoUnitario.ToString("N4", ClCulture), bg, Element.ALIGN_RIGHT);
-            AddPdfCell(tbl, d.TotalLinea.ToString("N2", ClCulture), bg, Element.ALIGN_RIGHT);
+            AddPdfCell(tbl, d.CostoUnitario.ToString("N3", ClCulture), bg, Element.ALIGN_RIGHT);
+            AddPdfCell(tbl, d.TotalLinea.ToString("N3", ClCulture), bg, Element.ALIGN_RIGHT);
             AddPdfCell(tbl, d.Moneda.ToString(), bg, Element.ALIGN_CENTER);
         }
 
@@ -113,9 +118,19 @@ public sealed partial class ClosedXmlExportService
 
         doc.Add(tbl);
 
-        PdfPTable totTbl = new(2) { WidthPercentage = 48, HorizontalAlignment = Element.ALIGN_RIGHT, SpacingBefore = 10f, KeepTogether = true };
-        totTbl.SetWidths([64f, 36f]);
-        AddSummaryRow(totTbl, $"Sub-Total ({pedido.MonedaPrincipal}):", pedido.Subtotal.ToString("N2", ClCulture), bold: true, hi: false);
+        PedidoTotalesCalculo calc = ImportacionCalculator.CalcularTotales(
+            pedido.Detalles,
+            pedido.ValorCostoA1,
+            pedido.ValorCostoA2,
+            pedido.ValorCostoA3,
+            pedido.ValorCostoA4,
+            pedido.TasaDkkLibraUsd,
+            pedido.TasaUsdEuro,
+            pedido.TasaClp);
+
+        PdfPTable totTbl = new(3) { WidthPercentage = 54, HorizontalAlignment = Element.ALIGN_RIGHT, SpacingBefore = 10f, KeepTogether = true };
+        totTbl.SetWidths([54f, 18f, 28f]);
+        AddSummaryRow(totTbl, $"Sub-Total ({pedido.MonedaPrincipal}):", pedido.MonedaPrincipal.ToString(), calc.SubtotalDetalle.ToString("N3", ClCulture), bold: true, hi: false);
 
         (string Desc, decimal Val)[] extras =
         [
@@ -129,25 +144,25 @@ public sealed partial class ClosedXmlExportService
             if (val != 0m)
             {
                 string lbl = string.IsNullOrWhiteSpace(desc) ? "Costo / Descuento Anexo:" : $"{desc.TrimEnd(':')}:";
-                AddSummaryRow(totTbl, lbl, val.ToString("N2", ClCulture), bold: false, hi: false, isNegative: val < 0m);
+                AddSummaryRow(totTbl, lbl, pedido.MonedaPrincipal.ToString(), val.ToString("N3", ClCulture), bold: false, hi: false, isNegative: val < 0m);
             }
         }
 
-        AddSummaryRow(totTbl, $"Sub-Total Pedido ({pedido.MonedaPrincipal}):", pedido.Total.ToString("N2", ClCulture), bold: true, hi: false);
+        AddSummaryRow(totTbl, $"Sub-Total Pedido ({pedido.MonedaPrincipal}):", pedido.MonedaPrincipal.ToString(), calc.TotalMonedaOrigen.ToString("N3", ClCulture), bold: true, hi: false);
         if (pedido.TasaDkkLibraUsd > 0m)
         {
-            AddSummaryRow(totTbl, "Tasa (Libra o DKK) a Dólar:", FormatRate(pedido.TasaDkkLibraUsd), bold: false, hi: false);
+            AddSummaryRow(totTbl, "(LIBRA o DKK) a DÓLAR:", $"FX {FormatRate(pedido.TasaDkkLibraUsd)}", calc.PasoIntermedioDkkLibra.ToString("N3", ClCulture), bold: false, hi: false);
         }
         if (pedido.TasaUsdEuro > 0m)
         {
-            AddSummaryRow(totTbl, "Tasa Dólar a Euro:", FormatRate(pedido.TasaUsdEuro), bold: false, hi: false);
+            AddSummaryRow(totTbl, "(DÓLAR) a EURO:", $"FX {FormatRate(pedido.TasaUsdEuro)}", calc.PasoIntermedioEuro.ToString("N3", ClCulture), bold: false, hi: false);
         }
         if (pedido.TasaClp > 0m)
         {
-            AddSummaryRow(totTbl, "Tipo de Cambio CLP:", pedido.TasaClp.ToString("N2", ClCulture), bold: false, hi: false);
+            AddSummaryRow(totTbl, "(DÓLAR o EURO) a PESO:", FormatRate(pedido.TasaClp), calc.TotalPesos.ToString("N3", ClCulture), bold: false, hi: false);
         }
 
-        AddSummaryRow(totTbl, "TOTAL EN PESOS (CLP):", $"$ {pedido.TotalPesos.ToString("N0", ClCulture)}", bold: true, hi: true);
+        AddSummaryRow(totTbl, "TOTAL EN PESOS (CLP):", "CLP", $"$ {calc.TotalPesos.ToString("N3", ClCulture)}", bold: true, hi: true);
         doc.Add(totTbl);
 
         // Separador central borderless para que ambas líneas de firma queden limpias e independientes
@@ -253,8 +268,8 @@ public sealed partial class ClosedXmlExportService
             AddPdfCell(tbl, DomainNormalizer.ToDisplayText(p.Tramite), bg, Element.ALIGN_LEFT);
             AddPdfCell(tbl, p.NumeroPedidoSap, bg, Element.ALIGN_CENTER);
             AddPdfCell(tbl, p.MonedaPrincipal.ToString(), bg, Element.ALIGN_CENTER);
-            AddPdfCell(tbl, p.Total.ToString("N2", ClCulture), bg, Element.ALIGN_RIGHT);
-            AddPdfCell(tbl, $"$ {p.TotalPesos.ToString("N0", ClCulture)}", bg, Element.ALIGN_RIGHT);
+            AddPdfCell(tbl, p.Total.ToString("N3", ClCulture), bg, Element.ALIGN_RIGHT);
+            AddPdfCell(tbl, $"$ {p.TotalPesos.ToString("N3", ClCulture)}", bg, Element.ALIGN_RIGHT);
             AddPdfCell(tbl, p.EstadoPedido.ToString(), bg, Element.ALIGN_CENTER);
 
             if (p.EstadoPedido != EstadoPedido.Anulado)
@@ -277,9 +292,9 @@ public sealed partial class ClosedXmlExportService
 
         doc.Add(tbl);
 
-        PdfPTable totTbl = new(2) { WidthPercentage = 42, HorizontalAlignment = Element.ALIGN_RIGHT, SpacingBefore = 10f, KeepTogether = true };
-        totTbl.SetWidths([58f, 42f]);
-        AddSummaryRow(totTbl, "TOTAL MONTO ACTIVO (CLP):", $"$ {totalClp.ToString("N0", ClCulture)}", bold: true, hi: true);
+        PdfPTable totTbl = new(3) { WidthPercentage = 46, HorizontalAlignment = Element.ALIGN_RIGHT, SpacingBefore = 10f, KeepTogether = true };
+        totTbl.SetWidths([52f, 16f, 32f]);
+        AddSummaryRow(totTbl, "TOTAL MONTO ACTIVO (CLP):", "CLP", $"$ {totalClp.ToString("N3", ClCulture)}", bold: true, hi: true);
         doc.Add(totTbl);
 
         doc.Close();
@@ -336,6 +351,24 @@ public sealed partial class ClosedXmlExportService
         doc.Add(hdr);
     }
 
+    private static void AddMetaSpanCell(PdfPTable tbl, string text, Font font, int colspan)
+    {
+        PdfPCell cell = new(new Phrase(text, font))
+        {
+            Colspan = colspan,
+            BackgroundColor = PdfWhite,
+            BorderColor = PdfBorder,
+            BorderWidth = 0.5f,
+            PaddingLeft = 6f,
+            PaddingRight = 6f,
+            PaddingTop = 4f,
+            PaddingBottom = 4f,
+            HorizontalAlignment = Element.ALIGN_LEFT,
+            VerticalAlignment = Element.ALIGN_MIDDLE
+        };
+        tbl.AddCell(cell);
+    }
+
     private static void AddMetaCell(PdfPTable tbl, string text, Font font, bool isLabel)
     {
         PdfPCell cell = new(new Phrase(text, font))
@@ -390,7 +423,7 @@ public sealed partial class ClosedXmlExportService
         tbl.AddCell(cell);
     }
 
-    private static void AddSummaryRow(PdfPTable tbl, string label, string value, bool bold, bool hi, bool isNegative = false)
+    private static void AddSummaryRow(PdfPTable tbl, string label, string unitOrRate, string value, bool bold, bool hi, bool isNegative = false)
     {
         BaseColor bg = hi ? PdfGoldSoft : bold ? PdfMetaBg : PdfWhite;
         BaseColor borderColor = hi ? PdfGold : PdfBorder;
@@ -409,6 +442,18 @@ public sealed partial class ClosedXmlExportService
             HorizontalAlignment = Element.ALIGN_RIGHT,
             VerticalAlignment = Element.ALIGN_MIDDLE
         };
+        PdfPCell midCell = new(new Phrase(unitOrRate, PdfFontLbl))
+        {
+            BackgroundColor = bg,
+            BorderColor = borderColor,
+            BorderWidth = hi ? 1.1f : 0.6f,
+            PaddingLeft = 5f,
+            PaddingRight = 5f,
+            PaddingTop = 4.5f,
+            PaddingBottom = 4.5f,
+            HorizontalAlignment = Element.ALIGN_CENTER,
+            VerticalAlignment = Element.ALIGN_MIDDLE
+        };
         PdfPCell valCell = new(new Phrase(value, valFont))
         {
             BackgroundColor = bg,
@@ -422,6 +467,7 @@ public sealed partial class ClosedXmlExportService
             VerticalAlignment = Element.ALIGN_MIDDLE
         };
         tbl.AddCell(lblCell);
+        tbl.AddCell(midCell);
         tbl.AddCell(valCell);
     }
 
@@ -441,12 +487,12 @@ public sealed partial class ClosedXmlExportService
         tbl.AddCell(cell);
     }
 
-    private static string FormatQty(decimal value) => value == decimal.Truncate(value) ? value.ToString("N0", ClCulture) : value.ToString("N2", ClCulture);
+    private static string FormatQty(decimal value) => value == decimal.Truncate(value) ? value.ToString("N0", ClCulture) : value.ToString("N3", ClCulture);
 
     private static string FormatRate(decimal value)
     {
-        decimal scaled2 = value * 100m;
-        return scaled2 == decimal.Truncate(scaled2) ? value.ToString("N2", ClCulture) : value.ToString("N4", ClCulture);
+        decimal scaled3 = value * 1000m;
+        return scaled3 == decimal.Truncate(scaled3) ? value.ToString("N3", ClCulture) : value.ToString("N4", ClCulture);
     }
 
     private sealed class CorporatePdfPageEvents : PdfPageEventHelper

@@ -65,6 +65,7 @@ public sealed class DesktopUiAuditTests
         {
             // 1. Auditar diálogos individuales
             using (SplashForm splash = new()) AuditButtons(splash, requireButtons: false, requireContextMenus: false);
+            using (FirstAdminSetupDialog firstAdmin = new(ctx.Repository)) AuditButtons(firstAdmin);
             using (LoginDialog login = new(ctx.Session, ctx.SettingsStore, ctx.Settings, _ => Task.CompletedTask)) AuditButtons(login);
             using (ConfiguracionDbDialog cfg = new(ctx.SettingsStore, ctx.Settings, ctx.App)) AuditButtons(cfg);
             using (ChangePasswordDialog chg = new(ctx.Session, forced: false)) AuditButtons(chg);

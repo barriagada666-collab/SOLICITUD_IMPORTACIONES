@@ -335,14 +335,14 @@ public sealed class PedidosGestionTab : TabControlBase
         _gridPedidos.Columns.Add(new DataGridViewTextBoxColumn { Name = "Planta", HeaderText = "Planta", Width = 62 });
         _gridPedidos.Columns.Add(new DataGridViewTextBoxColumn { Name = "Fecha", HeaderText = "Fecha", Width = 84 });
         _gridPedidos.Columns.Add(new DataGridViewTextBoxColumn { Name = "Proveedor", HeaderText = "Proveedor / Asunto", AutoSizeMode = DataGridViewAutoSizeColumnMode.Fill, MinimumWidth = 120 });
-        _gridPedidos.Columns.Add(new DataGridViewTextBoxColumn { Name = "Tramite", HeaderText = "Trámite", Width = 112 });
-        _gridPedidos.Columns.Add(new DataGridViewTextBoxColumn { Name = "SapPo", HeaderText = "Pedido SAP", Width = 88 });
-        _gridPedidos.Columns.Add(new DataGridViewTextBoxColumn { Name = "Lineas", HeaderText = "Líneas", Width = 64 });
-        _gridPedidos.Columns.Add(new DataGridViewTextBoxColumn { Name = "Moneda", HeaderText = "Mon.", Width = 54 });
-        _gridPedidos.Columns.Add(new DataGridViewTextBoxColumn { Name = "Total", HeaderText = "Total Orig.", Width = 86, DefaultCellStyle = new DataGridViewCellStyle { Alignment = DataGridViewContentAlignment.MiddleRight } });
-        _gridPedidos.Columns.Add(new DataGridViewTextBoxColumn { Name = "TotalClp", HeaderText = "Total CLP", Width = 98, DefaultCellStyle = new DataGridViewCellStyle { Alignment = DataGridViewContentAlignment.MiddleRight } });
-        _gridPedidos.Columns.Add(new DataGridViewTextBoxColumn { Name = "Estado", HeaderText = "Estado", Width = 78 });
-        _gridPedidos.Columns.Add(new DataGridViewTextBoxColumn { Name = "Usuario", HeaderText = "Creado Por", Width = 96 });
+        _gridPedidos.Columns.Add(new DataGridViewTextBoxColumn { Name = "Tramite", HeaderText = "Trámite", Width = 104 });
+        _gridPedidos.Columns.Add(new DataGridViewTextBoxColumn { Name = "SapPo", HeaderText = "Pedido SAP", Width = 86 });
+        _gridPedidos.Columns.Add(new DataGridViewTextBoxColumn { Name = "Lineas", HeaderText = "Líneas", Width = 62 });
+        _gridPedidos.Columns.Add(new DataGridViewTextBoxColumn { Name = "Moneda", HeaderText = "Mon.", Width = 52 });
+        _gridPedidos.Columns.Add(new DataGridViewTextBoxColumn { Name = "Total", HeaderText = "Total Orig.", Width = 96, DefaultCellStyle = new DataGridViewCellStyle { Alignment = DataGridViewContentAlignment.MiddleRight } });
+        _gridPedidos.Columns.Add(new DataGridViewTextBoxColumn { Name = "TotalClp", HeaderText = "Total CLP", Width = 118, DefaultCellStyle = new DataGridViewCellStyle { Alignment = DataGridViewContentAlignment.MiddleRight } });
+        _gridPedidos.Columns.Add(new DataGridViewTextBoxColumn { Name = "Estado", HeaderText = "Estado", Width = 76 });
+        _gridPedidos.Columns.Add(new DataGridViewTextBoxColumn { Name = "Usuario", HeaderText = "Creado Por", Width = 90 });
     }
 
     private void ConfigureDetailColumns()
@@ -430,8 +430,8 @@ public sealed class PedidosGestionTab : TabControlBase
                 p.NumeroPedidoSap,
                 $"{p.LineasRecibidas}/{p.CantidadLineas}",
                 p.MonedaPrincipal.ToString(),
-                p.Total.ToString("N2", esCl),
-                $"$ {p.TotalPesos.ToString("N0", esCl)}",
+                p.Total.ToString("N3", esCl),
+                $"$ {p.TotalPesos.ToString("N3", esCl)}",
                 p.EstadoPedido.ToString(),
                 p.CreadoPor);
         }
@@ -447,7 +447,7 @@ public sealed class PedidosGestionTab : TabControlBase
         }
 
         _detailDebounce.Stop();
-        _lblKpis.Text = $"Total: {_currentPedidos.Count:N0} (PE: {peCount:N0} | TE: {teCount:N0} | Vig.: {pendCount:N0} | Anul.: {anulCount:N0}) | Activo CLP: $ {sumClp.ToString("N0", esCl)}";
+        _lblKpis.Text = $"Total: {_currentPedidos.Count:N0} (PE: {peCount:N0} | TE: {teCount:N0} | Vig.: {pendCount:N0} | Anul.: {anulCount:N0}) | Activo CLP: $ {sumClp.ToString("N3", esCl)}";
         SetStatus($"Moderación e Informes: {_currentPedidos.Count:N0} solicitudes encontradas.");
 
         UpdateSelectionButtonStates();
@@ -518,10 +518,10 @@ public sealed class PedidosGestionTab : TabControlBase
                 d.CodProveedor,
                 d.Descripcion,
                 d.Destino,
-                d.Cantidad.ToString("0.##", CultureInfo.InvariantCulture),
-                d.CantidadRecibida.ToString("0.##", CultureInfo.InvariantCulture),
-                d.CostoUnitario.ToString("N4", esCl),
-                d.TotalLinea.ToString("N2", esCl),
+                d.Cantidad.ToString("0.###", esCl),
+                d.CantidadRecibida.ToString("0.###", esCl),
+                d.CostoUnitario.ToString("N3", esCl),
+                d.TotalLinea.ToString("N3", esCl),
                 d.EstadoRecepcion.ToString());
         }
 
@@ -649,10 +649,10 @@ public sealed class PedidosGestionTab : TabControlBase
             ("Trámite", DomainNormalizer.ToDisplayText(full.Tramite)),
             ("N° Pedido SAP", string.IsNullOrWhiteSpace(full.NumeroPedidoSap) ? "Sin asignar" : full.NumeroPedidoSap),
             ("Moneda Principal", full.MonedaPrincipal.ToString()),
-            ("Sub-Total Detalle", full.Subtotal.ToString("N2", esCl)),
-            ("Sub-Total Origen", full.Total.ToString("N2", esCl)),
-            ("Tasa CLP", full.TasaClp.ToString("N2", esCl)),
-            ("Total Pesos CLP", $"$ {full.TotalPesos.ToString("N0", esCl)}"),
+            ("Sub-Total Detalle", full.Subtotal.ToString("N3", esCl)),
+            ("Sub-Total Origen", full.Total.ToString("N3", esCl)),
+            ("Tasa CLP", full.TasaClp.ToString("N3", esCl)),
+            ("Total Pesos CLP", $"$ {full.TotalPesos.ToString("N3", esCl)}"),
             ("Creado Por", full.CreadoPor),
             ("Líneas de Detalle", full.Detalles.Count.ToString(CultureInfo.InvariantCulture))
         ];

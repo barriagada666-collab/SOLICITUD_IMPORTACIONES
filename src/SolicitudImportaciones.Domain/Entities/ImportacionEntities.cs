@@ -125,6 +125,9 @@ public sealed class PedidoImportacion
     public string ActualizadoEnUtc { get; set; } = string.Empty;
     public int CantidadLineas { get; set; }
     public int LineasRecibidas { get; set; }
+    public string DeRemitentes { get; set; } = string.Empty;
+    public string ParaDestinatario { get; set; } = string.Empty;
+    public string CcDestinatario { get; set; } = string.Empty;
     public List<DetallePedido> Detalles { get; set; } = [];
     public List<(string Proforma, string PathProforma)> ProformasAdicionales { get; } = [];
 }
@@ -143,7 +146,7 @@ public sealed class DetallePedido
     public string PathProforma { get; set; } = string.Empty;
     public decimal Cantidad { get; set; }
     public decimal CostoUnitario { get; set; }
-    public decimal TotalLinea => Math.Round(Cantidad * CostoUnitario, 4, MidpointRounding.AwayFromZero);
+    public decimal TotalLinea => Math.Round(Cantidad * CostoUnitario, 3, MidpointRounding.AwayFromZero);
     public MonedaCodigo Moneda { get; set; } = MonedaCodigo.EURO;
     public EstadoRecepcion EstadoRecepcion { get; set; } = EstadoRecepcion.Pendiente;
     public DateOnly? FechaRecepcion { get; set; }

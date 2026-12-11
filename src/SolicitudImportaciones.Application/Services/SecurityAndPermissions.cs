@@ -76,6 +76,12 @@ public static class PasswordSecurity
     public static (string HashBase64, string SaltBase64) HashPassword(string password)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(password);
+        (bool valid, string message) = ValidateComplexity(password);
+        if (!valid)
+        {
+            throw new ArgumentException(message, nameof(password));
+        }
+
         byte[] salt = RandomNumberGenerator.GetBytes(SaltSize);
         byte[] hash = Rfc2898DeriveBytes.Pbkdf2(password, salt, Iterations, HashAlgorithmName.SHA256, HashSize);
         return (Convert.ToBase64String(hash), Convert.ToBase64String(salt));
@@ -110,6 +116,11 @@ public static class PasswordSecurity
         if (string.IsNullOrWhiteSpace(password) || password.Length < 8)
         {
             return (false, "La contraseña debe tener al menos 8 caracteres.");
+        }
+
+        if (password.Length > 256)
+        {
+            return (false, "La contraseña no puede superar 256 caracteres.");
         }
 
         bool hasLetter = password.Any(char.IsLetter);

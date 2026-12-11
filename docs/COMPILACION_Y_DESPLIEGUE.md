@@ -37,7 +37,7 @@ Ejecute en **PowerShell 7 (`pwsh`)** desde la raíz del repositorio:
 Este script ejecuta de forma determinista:
 1. Resolución automática del SDK **.NET 11** y compilador **Inno Setup 7 (`ISCC.exe`)**.
 2. Compilación limpia en **Debug** y **Release** con `TreatWarningsAsErrors=true`.
-3. Ejecución completa de las **41 pruebas automatizadas** en `Release`.
+3. Ejecución completa de las **43 pruebas automatizadas** en `Release`.
 4. Publicación `dotnet publish -c Release -r win-x64 --self-contained true`.
 5. Compilación de **`Instalador\SolicitudImportaciones_Setup_v1.3.1_x64_SelfContained.exe`** (el asistente consulta la ruta de destino predeterminada en `C:\Temp\SolicitudImportaciones\`).
 6. Empaquetado portable con bandera **`portable.flag`** en **`Instalador\SolicitudImportaciones_Portable_v1.3.1_win-x64.zip`**.
@@ -53,4 +53,6 @@ El ejecutable `SolicitudImportaciones.exe` soporta banderas CLI de mantenimiento
 - `--verify-portable`: Reporta si `portable.flag` está activo y muestra rutas de configuración, base y logs.
 - `--audit-mdb <ruta_mdb>`: Ejecuta auditoría no destructiva de `BDPañol.mdb` por consola.
 - `--import-mdb <ruta_mdb> [<ruta_sqlite>]`: Migra en lote un archivo Access hacia SQLite WAL v3.
-- `--capture-screenshots <carpeta_salida> [<ruta_sqlite>]`: Captura automáticamente imágenes PNG de los **8** módulos y diálogos (`Login` y `EntityPreviewDialog`).
+- `--capture-screenshots <carpeta_salida> [<ruta_sqlite>]`: Captura imágenes PNG de los **8** módulos y diálogos (`Login` y `EntityPreviewDialog`) usando una cuenta autenticada.
+
+Los comandos `--audit-mdb`, `--import-mdb` y `--capture-screenshots` requieren que el proceso reciba `SOLICITUD_IMPORTACIONES_ADMIN_USER` y `SOLICITUD_IMPORTACIONES_ADMIN_PASSWORD`. Inyecte estos valores desde un gestor de secretos; no los guarde en scripts versionados ni en argumentos de línea de comandos.

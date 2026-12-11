@@ -22,6 +22,7 @@ internal static class Program
         public required AuthSessionService Session { get; init; }
         public required ImportacionesAppService App { get; init; }
         public required string WalMode { get; init; }
+        public bool RequiresAdminSetup { get; set; }
 
         public void Dispose() => Repository.Dispose();
     }
@@ -108,6 +109,27 @@ internal static class Program
         {
             while (true)
             {
+                if (runtime.RequiresAdminSetup)
+                {
+                    using FirstAdminSetupDialog setup = new(runtime.Repository);
+                    if (setup.ShowDialog() != DialogResult.OK)
+                    {
+                        break;
+                    }
+
+                    settings.UltimoUsuario = setup.CreatedUsername;
+                    try
+                    {
+                        settingsStore.Save(settings);
+                    }
+                    catch (Exception ex)
+                    {
+                        AppLogger.Warn("No se pudo guardar el usuario para autocompletar el inicio de sesión: " + ex.Message);
+                    }
+
+                    runtime.RequiresAdminSetup = false;
+                }
+
                 RuntimeServices? pendingReplacement = null;
                 async Task OnDatabasePathChangedAsync(string newPath)
                 {
@@ -217,22 +239,32 @@ internal static class Program
     private static async Task<RuntimeServices> InitializeRuntimeAsync(string databasePath)
     {
         SqliteImportacionesRepository repo = new(databasePath);
-        await repo.InitializeAsync().ConfigureAwait(false);
-        string wal = await repo.GetJournalModeAsync().ConfigureAwait(false);
-
-        AuthSessionService session = new(repo);
-        MdbMigrationService mdb = new(repo);
-        ClosedXmlExportService exp = new();
-        ImportacionesAppService app = new(repo, repo, session, mdb, exp);
-
-        AppLogger.Info($"Runtime inicializado en '{databasePath}' (journal_mode={wal}).");
-        return new RuntimeServices
+        try
         {
-            Repository = repo,
-            Session = session,
-            App = app,
-            WalMode = wal
-        };
+            await repo.InitializeAsync().ConfigureAwait(false);
+            bool requiresAdminSetup = (await repo.GetUsuariosAsync().ConfigureAwait(false)).Count == 0;
+            string wal = await repo.GetJournalModeAsync().ConfigureAwait(false);
+
+            AuthSessionService session = new(repo);
+            MdbMigrationService mdb = new(repo);
+            ClosedXmlExportService exp = new();
+            ImportacionesAppService app = new(repo, repo, session, mdb, exp);
+
+            AppLogger.Info($"Runtime inicializado en '{databasePath}' (journal_mode={wal}).");
+            return new RuntimeServices
+            {
+                Repository = repo,
+                Session = session,
+                App = app,
+                WalMode = wal,
+                RequiresAdminSetup = requiresAdminSetup
+            };
+        }
+        catch
+        {
+            repo.Dispose();
+            throw;
+        }
     }
 
     private static async Task<int> RunCliCommandAsync(string cmd, string[] args, AppSettingsStore store, AppSettings settings)
@@ -273,7 +305,11 @@ internal static class Program
                 }
 
                 using RuntimeServices rt = await InitializeRuntimeAsync(settings.DatabasePath);
-                await rt.Session.LoginAsync("barriagada", "Cambias0");
+                if (!await AuthenticateCliAsync(rt))
+                {
+                    return 3;
+                }
+
                 MdbAuditReport rep = await rt.App.AuditMdbAsync(args[1]);
                 Console.WriteLine($"Motor={rep.ProveedorOleDb}; Tablas={rep.ConteoTablas.Count}; Huerfanos={rep.DetallePedidosHuerfanos}");
                 foreach (KeyValuePair<string, int> kv in rep.ConteoTablas)
@@ -292,7 +328,11 @@ internal static class Program
 
                 string targetDb = args.Length > 2 ? args[2] : settings.DatabasePath;
                 using RuntimeServices rt = await InitializeRuntimeAsync(targetDb);
-                await rt.Session.LoginAsync("barriagada", "Cambias0");
+                if (!await AuthenticateCliAsync(rt))
+                {
+                    return 3;
+                }
+
                 MdbMigrationSummary sum = await rt.App.ImportFromMdbAsync(args[1]);
                 Console.WriteLine($"Items={sum.ItemsImportados}; Pedidos={sum.PedidosImportados}; Detalles={sum.DetallesPedidoImportados}; Anomalias={sum.AnomaliasCorregidas}");
                 return 0;
@@ -307,6 +347,27 @@ internal static class Program
             default:
                 return 1;
         }
+    }
+
+    private static async Task<bool> AuthenticateCliAsync(RuntimeServices runtime)
+    {
+        string? username = Environment.GetEnvironmentVariable("SOLICITUD_IMPORTACIONES_ADMIN_USER");
+        string? password = Environment.GetEnvironmentVariable("SOLICITUD_IMPORTACIONES_ADMIN_PASSWORD");
+        if (string.IsNullOrWhiteSpace(username) || string.IsNullOrEmpty(password))
+        {
+            Console.Error.WriteLine(
+                "Configure SOLICITUD_IMPORTACIONES_ADMIN_USER y SOLICITUD_IMPORTACIONES_ADMIN_PASSWORD para autenticar este comando.");
+            return false;
+        }
+
+        LoginResult result = await runtime.Session.LoginAsync(username, password);
+        if (!result.Success)
+        {
+            Console.Error.WriteLine($"Autenticación CLI denegada: {result.Message}");
+            return false;
+        }
+
+        return true;
     }
 
     private static Task<int> CaptureScreenshotsAsync(string outDir, AppSettingsStore store, AppSettings settings, string dbPath)
@@ -324,10 +385,8 @@ internal static class Program
             {
                 settings.DatabasePath = dbPath;
                 using RuntimeServices rt = await InitializeRuntimeAsync(dbPath);
-                LoginResult loginRes = await rt.Session.LoginAsync("barriagada", "Cambias0");
-                if (!loginRes.Success)
+                if (!await AuthenticateCliAsync(rt))
                 {
-                    Console.Error.WriteLine($"No se pudo autenticar para captura: {loginRes.Message}");
                     exitCode = 3;
                     return;
                 }

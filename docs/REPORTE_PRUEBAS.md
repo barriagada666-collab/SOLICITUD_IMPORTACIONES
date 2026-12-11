@@ -1,5 +1,7 @@
 # Reporte de Pruebas y Auditoría de Calidad — v1.3.1
 
+> Este documento describe la baseline publicada `v1.3.1` (41 pruebas). La rama de auditoría actual ejecuta **43 pruebas** (se añadieron cobertura de alta inicial segura y de sincronización de catálogo con permiso), todas aprobadas en Debug y Release; esas cifras nuevas no forman parte de los artefactos publicados.
+
 ## 1. Cobertura de Pruebas Automatizadas (xUnit `.NET 11`)
 
 La solución ejecuta **41 pruebas automatizadas** (`Debug` y `Release`, `0` advertencias, `0` errores) distribuidas en 4 suites dentro de `tests/SolicitudImportaciones.Tests/`:

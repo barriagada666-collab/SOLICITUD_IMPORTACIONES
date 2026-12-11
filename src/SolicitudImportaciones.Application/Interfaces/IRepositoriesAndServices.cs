@@ -19,7 +19,7 @@ public sealed class AppSettings
     public string UltimaPlanta { get; set; } = "PE";
 
     /// <summary>Último usuario autenticado (recordar usuario).</summary>
-    public string UltimoUsuario { get; set; } = "barriagada";
+    public string UltimoUsuario { get; set; } = string.Empty;
 }
 
 /// <summary>Almacén de configuración local o portable (<c>portable.flag</c>).</summary>
@@ -68,6 +68,7 @@ public interface IImportacionesRepository : IDisposable
     Task<Cotizacion?> GetCotizacionCompletaAsync(int idCotizacion, CancellationToken ct = default);
     Task<int> GetNextCotizacionIdAsync(CancellationToken ct = default);
     Task<Cotizacion> SaveCotizacionAsync(Cotizacion cotizacion, string usuario, CancellationToken ct = default);
+    Task<Cotizacion> SaveCotizacionAsync(Cotizacion cotizacion, string usuario, bool syncCatalogItems, CancellationToken ct = default);
     Task DeleteCotizacionAsync(int idCotizacion, string usuario, CancellationToken ct = default);
 
     // Pedidos de Importación y Moderación CRUD
@@ -84,6 +85,7 @@ public interface IImportacionesRepository : IDisposable
     Task<PedidoImportacion?> GetPedidoCompletoAsync(string idPedido, CancellationToken ct = default);
     Task<string> GetNextPedidoIdAsync(PlantaCodigo planta, CancellationToken ct = default);
     Task<PedidoImportacion> SavePedidoAsync(PedidoImportacion pedido, bool esNuevo, string usuario, CancellationToken ct = default);
+    Task<PedidoImportacion> SavePedidoAsync(PedidoImportacion pedido, bool esNuevo, string usuario, bool syncCatalogItems, CancellationToken ct = default);
     Task UpdateEstadoPedidoAsync(string idPedido, EstadoPedido nuevoEstado, string motivo, string usuario, CancellationToken ct = default);
     Task AnularPedidoAsync(string idPedido, string usuario, CancellationToken ct = default);
     Task DeletePedidoControladoAsync(string idPedido, string usuario, CancellationToken ct = default);

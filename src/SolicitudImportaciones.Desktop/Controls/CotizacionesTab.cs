@@ -114,22 +114,22 @@ public sealed class CotizacionesTab : TabControlBase
         lineBarCard.Controls.Add(fBar);
 
         // Grilla editable
-        Panel gridCard = AppTheme.CreateCard("DETALLE DE REPUESTOS A COTIZAR (Edite Cantidad o Nombre Anexo directamente)");
+        Panel gridCard = AppTheme.CreateCard("DETALLE DE REPUESTOS A COTIZAR (Edite cualquier columna en grilla o clic derecho para modificar / reordenar)");
         gridCard.Dock = DockStyle.Fill;
         _grid = new DoubleBufferedDataGridView { Dock = DockStyle.Fill };
         AppTheme.StyleGrid(_grid, readOnly: false);
-        _grid.Columns.Add(new DataGridViewTextBoxColumn { DataPropertyName = "Posicion", HeaderText = "N°", Width = 48, ReadOnly = true });
-        _grid.Columns.Add(new DataGridViewTextBoxColumn { DataPropertyName = "CodSap", HeaderText = "Cod. SAP", Width = 120, ReadOnly = true });
-        _grid.Columns.Add(new DataGridViewTextBoxColumn { DataPropertyName = "CodProveedor", HeaderText = "Cod. Proveedor", Width = 135, ReadOnly = true });
-        _grid.Columns.Add(new DataGridViewTextBoxColumn { DataPropertyName = "Descripcion", HeaderText = "Descripción Repuesto", AutoSizeMode = DataGridViewAutoSizeColumnMode.Fill, MinimumWidth = 220, ReadOnly = true });
-        _grid.Columns.Add(new DataGridViewTextBoxColumn { DataPropertyName = "Cantidad", HeaderText = "Cantidad", Width = 95, ReadOnly = false });
+        _grid.Columns.Add(new DataGridViewTextBoxColumn { DataPropertyName = "Posicion", HeaderText = "N°", Width = 48, ReadOnly = false, DefaultCellStyle = new DataGridViewCellStyle { Alignment = DataGridViewContentAlignment.MiddleCenter } });
+        _grid.Columns.Add(new DataGridViewTextBoxColumn { DataPropertyName = "CodSap", HeaderText = "Cod. SAP", Width = 120, ReadOnly = false });
+        _grid.Columns.Add(new DataGridViewTextBoxColumn { DataPropertyName = "CodProveedor", HeaderText = "Cod. Proveedor", Width = 135, ReadOnly = false });
+        _grid.Columns.Add(new DataGridViewTextBoxColumn { DataPropertyName = "Descripcion", HeaderText = "Descripción Repuesto", AutoSizeMode = DataGridViewAutoSizeColumnMode.Fill, MinimumWidth = 220, ReadOnly = false });
+        _grid.Columns.Add(new DataGridViewTextBoxColumn { DataPropertyName = "Cantidad", HeaderText = "Cantidad", Width = 95, ReadOnly = false, DefaultCellStyle = new DataGridViewCellStyle { Format = "0.###", Alignment = DataGridViewContentAlignment.MiddleRight } });
         _grid.Columns.Add(new DataGridViewTextBoxColumn { DataPropertyName = "NombreAnexo", HeaderText = "Nombre Anexo", Width = 150, ReadOnly = false });
         _grid.Columns.Add(new DataGridViewTextBoxColumn { DataPropertyName = "RutaAnexo", HeaderText = "Ruta Anexo", Width = 210, ReadOnly = true });
-        _grid.CellEndEdit += (_, _) => MarkDirty();
+        _grid.CellEndEdit += (_, e) => OnQuoteCellEndEdit(e);
         _grid.DataError += (_, e) =>
         {
             e.ThrowException = false;
-            MessageBox.Show(this, "Ingrese una cantidad numérica válida.", "Error de Formato", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+            MessageBox.Show(this, "Ingrese un valor válido en la celda (ej: N° entero o Cantidad numérica).", "Error de Formato", MessageBoxButtons.OK, MessageBoxIcon.Warning);
         };
         gridCard.Controls.Add(_grid);
         _grid.BringToFront();
@@ -159,7 +159,10 @@ public sealed class CotizacionesTab : TabControlBase
             onRefresh: () => RunSafe(ActivateAsync),
             crudAndExtraActions:
             [
-                new ContextMenuEntry("Agregar Ítem del Catálogo...", IconKind.Search, AddFromPicker, () => _session.HasPermission(PermisoSistema.GestionarCotizaciones)),
+                new ContextMenuEntry("Subir Fila (↑)", IconKind.ArrowUp, () => MoveSelectedLine(-1), () => _session.HasPermission(PermisoSistema.GestionarCotizaciones) && GetSelectedLineIndex() > 0),
+                new ContextMenuEntry("Bajar Fila (↓)", IconKind.ArrowDown, () => MoveSelectedLine(1), () => _session.HasPermission(PermisoSistema.GestionarCotizaciones) && GetSelectedLineIndex() >= 0 && GetSelectedLineIndex() < _lines.Count - 1),
+                new ContextMenuEntry("Duplicar Línea", IconKind.Copy, DuplicateSelectedLine, () => _session.HasPermission(PermisoSistema.GestionarCotizaciones) && _grid.CurrentRow?.DataBoundItem is DetalleCotizacion),
+                new ContextMenuEntry("Agregar Ítem del Catálogo...", IconKind.Search, AddFromPicker, () => _session.HasPermission(PermisoSistema.GestionarCotizaciones), SeparatorBefore: true),
                 new ContextMenuEntry("Nuevo Ítem Maestro...", IconKind.Plus, AddNewManualItem, () => _session.HasPermission(PermisoSistema.GestionarCotizaciones)),
                 new ContextMenuEntry("Adjuntar Archivo Anexo...", IconKind.Link, AttachFile, () => _session.HasPermission(PermisoSistema.GestionarCotizaciones) && _grid.CurrentRow?.DataBoundItem is DetalleCotizacion),
                 new ContextMenuEntry("Quitar Línea(s) Seleccionada(s)", IconKind.Trash, RemoveSelectedLines, () => _session.HasPermission(PermisoSistema.GestionarCotizaciones) && _grid.SelectedRows.Count > 0),
@@ -236,10 +239,7 @@ public sealed class CotizacionesTab : TabControlBase
 
         foreach (DataGridViewColumn col in _grid.Columns)
         {
-            if (col.DataPropertyName is "Cantidad" or "NombreAnexo")
-            {
-                col.ReadOnly = !canQuote;
-            }
+            col.ReadOnly = col.DataPropertyName == "RutaAnexo" || !canQuote;
         }
 
         _btnNueva.Enabled = canQuote;
@@ -471,23 +471,91 @@ public sealed class CotizacionesTab : TabControlBase
         _isDirty = true;
     }
 
+    private void OnQuoteCellEndEdit(DataGridViewCellEventArgs e)
+    {
+        if (e.RowIndex < 0 || e.RowIndex >= _lines.Count) return;
+        DetalleCotizacion edited = _lines[e.RowIndex];
+        edited.Cantidad = Math.Round(Math.Max(0m, edited.Cantidad), 3, MidpointRounding.AwayFromZero);
+
+        if (e.ColumnIndex == 0)
+        {
+            int targetIdx = Math.Clamp(edited.Posicion - 1, 0, _lines.Count - 1);
+            if (targetIdx != e.RowIndex)
+            {
+                _lines.RemoveAt(e.RowIndex);
+                _lines.Insert(targetIdx, edited);
+                BeginInvoke(() => RebindLines(targetIdx));
+                MarkDirty();
+                return;
+            }
+
+            edited.Posicion = e.RowIndex + 1;
+        }
+
+        _grid.Refresh();
+        MarkDirty();
+    }
+
+    private int GetSelectedLineIndex()
+    {
+        if (_grid.CurrentRow?.DataBoundItem is not DetalleCotizacion det) return -1;
+        return _lines.IndexOf(det);
+    }
+
+    private void MoveSelectedLine(int delta)
+    {
+        int idx = GetSelectedLineIndex();
+        if (idx < 0) return;
+        int target = idx + delta;
+        if (target < 0 || target >= _lines.Count) return;
+
+        (_lines[idx], _lines[target]) = (_lines[target], _lines[idx]);
+        RebindLines(target);
+        _isDirty = true;
+    }
+
+    private void DuplicateSelectedLine()
+    {
+        int idx = GetSelectedLineIndex();
+        if (idx < 0 || idx >= _lines.Count) return;
+        DetalleCotizacion orig = _lines[idx];
+        _lines.Insert(idx + 1, new DetalleCotizacion
+        {
+            IdCotizacion = orig.IdCotizacion,
+            IdItem = orig.IdItem,
+            Posicion = idx + 2,
+            CodSap = orig.CodSap,
+            CodProveedor = orig.CodProveedor,
+            Descripcion = orig.Descripcion,
+            Cantidad = orig.Cantidad,
+            NombreAnexo = orig.NombreAnexo,
+            RutaAnexo = orig.RutaAnexo
+        });
+        RebindLines(idx + 1);
+        _isDirty = true;
+    }
+
     private void RemoveSelectedLines()
     {
-        List<int> toRemove = [];
+        List<DetalleCotizacion> sel = [];
         foreach (DataGridViewRow row in _grid.SelectedRows)
         {
             if (row.DataBoundItem is DetalleCotizacion det)
             {
-                toRemove.Add(det.IdItem);
+                sel.Add(det);
             }
         }
 
-        _lines.RemoveAll(l => toRemove.Contains(l.IdItem));
+        foreach (DetalleCotizacion det in sel)
+        {
+            _lines.Remove(det);
+        }
+
         RebindLines();
-        if (toRemove.Count > 0) _isDirty = true;
+        if (sel.Count > 0) _isDirty = true;
     }
 
-    private void RebindLines()
+    private void RebindLines(int selectRowIndex = -1)
     {
         for (int i = 0; i < _lines.Count; i++)
         {
@@ -496,6 +564,13 @@ public sealed class CotizacionesTab : TabControlBase
 
         _grid.DataSource = null;
         _grid.DataSource = _lines.ToList();
+        if (selectRowIndex >= 0 && selectRowIndex < _grid.Rows.Count)
+        {
+            _grid.ClearSelection();
+            _grid.Rows[selectRowIndex].Selected = true;
+            _grid.CurrentCell = _grid.Rows[selectRowIndex].Cells[0];
+        }
+
         _btnPasarAPedido.Enabled = _lines.Count > 0 && _session.HasPermission(PermisoSistema.CrearPedidos);
     }
 

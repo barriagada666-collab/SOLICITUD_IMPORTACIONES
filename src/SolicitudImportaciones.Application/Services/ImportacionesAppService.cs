@@ -183,7 +183,11 @@ public sealed class ImportacionesAppService(
             throw new ArgumentException("La cotización debe incluir al menos un repuesto.");
         }
 
-        return _repo.SaveCotizacionAsync(cotizacion, _session.CurrentUsername, ct);
+        return _repo.SaveCotizacionAsync(
+            cotizacion,
+            _session.CurrentUsername,
+            _session.HasPermission(PermisoSistema.EditarMaestroItems),
+            ct);
     }
 
     public Task DeleteCotizacionAsync(int idCotizacion, CancellationToken ct = default)
@@ -249,7 +253,12 @@ public sealed class ImportacionesAppService(
             pedido.CreadoPor = _session.CurrentUsername;
         }
 
-        return _repo.SavePedidoAsync(pedido, esNuevo, _session.CurrentUsername, ct);
+        return _repo.SavePedidoAsync(
+            pedido,
+            esNuevo,
+            _session.CurrentUsername,
+            _session.HasPermission(PermisoSistema.EditarMaestroItems),
+            ct);
     }
 
     public Task UpdateEstadoPedidoAsync(string idPedido, EstadoPedido nuevoEstado, string motivo, CancellationToken ct = default)
@@ -287,6 +296,9 @@ public sealed class ImportacionesAppService(
             TasaUsdEuro = orig.TasaUsdEuro,
             TasaClp = orig.TasaClp,
             IdConsulta = orig.IdConsulta,
+            DeRemitentes = orig.DeRemitentes,
+            ParaDestinatario = orig.ParaDestinatario,
+            CcDestinatario = orig.CcDestinatario,
             CreadoPor = _session.CurrentUsername,
             Detalles =
             [

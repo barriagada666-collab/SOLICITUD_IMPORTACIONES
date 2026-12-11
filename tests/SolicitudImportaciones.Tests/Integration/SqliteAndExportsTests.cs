@@ -245,6 +245,9 @@ public sealed class SqliteAndExportsTests
         Assert.Contains(PermisoSistema.ConsultarInformacion, custom.Permisos);
         Assert.Contains(PermisoSistema.AnularEliminarPedidos, custom.Permisos);
         Assert.Equal("Auditor externo SAP personalizado", custom.Descripcion);
+
+        Usuario legacyAdmin = Assert.IsType<Usuario>(await reopened.GetUsuarioByUsernameAsync("barriagada"));
+        Assert.True(legacyAdmin.DebeCambiarClave);
     }
 
     [Fact]
@@ -440,9 +443,9 @@ public sealed class SqliteAndExportsTests
             Assert.Equal(1, ws.PageSetup.PagesWide);
             Assert.True(ws.PageSetup.FirstRowToRepeatAtTop > 0);
 
-            // Cantidad entera sin coma decimal final ("#,##0"), fraccionaria con "#,##0.##"
+            // Cantidad entera sin coma decimal final ("#,##0"), fraccionaria con hasta 3 decimales ("#,##0.###")
             Assert.Equal("#,##0", ws.Cell(14, 7).Style.NumberFormat.Format);
-            Assert.Equal("#,##0.##", ws.Cell(15, 7).Style.NumberFormat.Format);
+            Assert.Equal("#,##0.###", ws.Cell(15, 7).Style.NumberFormat.Format);
 
             string allCells = string.Join(" | ", ws.CellsUsed().Select(c => c.GetFormattedString(CultureInfo.InvariantCulture)));
             Assert.Contains("10% DESCUENTO", allCells, StringComparison.OrdinalIgnoreCase);
@@ -460,6 +463,48 @@ public sealed class SqliteAndExportsTests
         Assert.Contains("0,92", pdfText, StringComparison.OrdinalIgnoreCase);
         Assert.Contains("950,00", pdfText, StringComparison.OrdinalIgnoreCase);
         Assert.Contains("1", pdfText, StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Fact]
+    public async Task SincronizacionCatalogoDesdePedidoSoloOcurreConPermisoExplicito()
+    {
+        using TestAppContext ctx = await TestAppContext.CreateAsync();
+        RepuestoItem item = await ctx.App.SaveItemAsync(new RepuestoItem
+        {
+            CodSap = "900001",
+            CodProveedor = "PROV-ORIGINAL",
+            Descripcion = "DESCRIPCIÓN ORIGINAL"
+        });
+
+        static PedidoImportacion BuildOrder(RepuestoItem source, string asunto) => new()
+        {
+            Planta = PlantaCodigo.PE,
+            AsuntoProveedor = asunto,
+            TasaClp = 1m,
+            Detalles =
+            [
+                new DetallePedido
+                {
+                    IdItem = source.IdItem,
+                    Posicion = 1,
+                    CodSap = "900001",
+                    CodProveedor = "PROV-EDITADO",
+                    Descripcion = "DESCRIPCIÓN EDITADA",
+                    Cantidad = 1m,
+                    CostoUnitario = 10m
+                }
+            ]
+        };
+
+        await ctx.Repository.SavePedidoAsync(BuildOrder(item, "SIN SINCRONIZAR"), esNuevo: true, "barriagada");
+        RepuestoItem unchanged = Assert.IsType<RepuestoItem>(await ctx.Repository.GetItemByIdAsync(item.IdItem));
+        Assert.Equal("PROV-ORIGINAL", unchanged.CodProveedor);
+        Assert.Equal("DESCRIPCIÓN ORIGINAL", unchanged.Descripcion);
+
+        await ctx.Repository.SavePedidoAsync(BuildOrder(item, "CON SINCRONIZAR"), esNuevo: true, "barriagada", syncCatalogItems: true);
+        RepuestoItem synced = Assert.IsType<RepuestoItem>(await ctx.Repository.GetItemByIdAsync(item.IdItem));
+        Assert.Equal("PROV-EDITADO", synced.CodProveedor);
+        Assert.Equal("DESCRIPCIÓN EDITADA", synced.Descripcion);
     }
 
     private static void AssertValidExcel(string path)

@@ -266,7 +266,10 @@ public sealed partial class SqliteImportacionesRepository : IImportacionesReposi
                     id_consulta INTEGER NOT NULL DEFAULT 1,
                     n_pedido_sap TEXT NOT NULL DEFAULT '',
                     creado_por TEXT NOT NULL DEFAULT '',
-                    actualizado_en_utc TEXT NOT NULL DEFAULT ''
+                    actualizado_en_utc TEXT NOT NULL DEFAULT '',
+                    de_remitentes TEXT NOT NULL DEFAULT '',
+                    para_destinatario TEXT NOT NULL DEFAULT '',
+                    cc_destinatario TEXT NOT NULL DEFAULT ''
                 );
                 CREATE INDEX IF NOT EXISTS idx_pedidos_planta_fecha ON pedidos(planta, fecha_pedido DESC);
                 CREATE INDEX IF NOT EXISTS idx_pedidos_estado_planta_fecha ON pedidos(estado_pedido COLLATE NOCASE, planta COLLATE NOCASE, fecha_pedido DESC, id_pedido DESC);
@@ -364,28 +367,6 @@ public sealed partial class SqliteImportacionesRepository : IImportacionesReposi
             }
         }
 
-        await using (SqliteCommand chkAdmin = conn.CreateCommand())
-        {
-            chkAdmin.Transaction = tx;
-            chkAdmin.CommandText = "SELECT COUNT(*) FROM usuarios WHERE LOWER(nombre_usuario) = 'barriagada'";
-            long adminCount = Convert.ToInt64(await chkAdmin.ExecuteScalarAsync(ct).ConfigureAwait(false), CultureInfo.InvariantCulture);
-            if (adminCount == 0)
-            {
-                (string hash, string salt) = PasswordSecurity.HashPassword("Cambias0");
-                await ExecuteTxAsync(
-                    conn,
-                    tx,
-                    """
-                    INSERT INTO usuarios(nombre_usuario, nombre_completo, perfil_id, password_hash, password_salt, activo, debe_cambiar_clave, intentos_fallidos, creado_en_utc)
-                    VALUES('barriagada', 'Boris Arriagada (Administrador)', 1, @h, @s, 1, 0, 0, @ts);
-                    """,
-                    ct,
-                    ("@h", hash),
-                    ("@s", salt),
-                    ("@ts", DateTime.UtcNow.ToString("O", CultureInfo.InvariantCulture))).ConfigureAwait(false);
-            }
-        }
-
         await ExecuteTxAsync(
             conn,
             tx,
@@ -409,7 +390,7 @@ public sealed partial class SqliteImportacionesRepository : IImportacionesReposi
             currentVersion = Convert.ToInt32(await verCmd.ExecuteScalarAsync(ct).ConfigureAwait(false), CultureInfo.InvariantCulture);
         }
 
-        if (currentVersion >= 5)
+        if (currentVersion >= 7)
         {
             return;
         }
@@ -490,9 +471,10 @@ public sealed partial class SqliteImportacionesRepository : IImportacionesReposi
                 ("@ts", DateTime.UtcNow.ToString("O", CultureInfo.InvariantCulture))).ConfigureAwait(false);
         }
 
-        // Migración v5: Depuración de permisos obsoletos de Consulta SAP (id 4) y actualización de descripciones de perfiles base
-        await using (SqliteTransaction v5Tx = conn.BeginTransaction())
+        if (currentVersion < 5)
         {
+            // Migración v5: Depuración de permisos obsoletos de Consulta SAP (id 4) y actualización de descripciones de perfiles base
+            await using SqliteTransaction v5Tx = conn.BeginTransaction();
             Dictionary<int, string> seededDescById = DefaultRoleProfiles.GetSeededProfiles()
                 .ToDictionary(p => p.Id, p => p.Descripcion);
 
@@ -561,6 +543,63 @@ public sealed partial class SqliteImportacionesRepository : IImportacionesReposi
                 ct,
                 ("@ts", DateTime.UtcNow.ToString("O", CultureInfo.InvariantCulture))).ConfigureAwait(false);
             await v5Tx.CommitAsync(ct).ConfigureAwait(false);
+        }
+
+        if (currentVersion < 6)
+        {
+            // Migración v6: Columnas editables DE / PARA / CC por solicitud de importación
+            HashSet<string> pedidosCols = new(StringComparer.OrdinalIgnoreCase);
+            await using (SqliteCommand colCmd = conn.CreateCommand())
+            {
+                colCmd.CommandText = "PRAGMA table_info(pedidos);";
+                await using SqliteDataReader colRdr = await colCmd.ExecuteReaderAsync(ct).ConfigureAwait(false);
+                while (await colRdr.ReadAsync(ct).ConfigureAwait(false))
+                {
+                    pedidosCols.Add(colRdr.GetString(1));
+                }
+            }
+
+            await using SqliteTransaction v6Tx = conn.BeginTransaction();
+            if (!pedidosCols.Contains("de_remitentes"))
+            {
+                await ExecuteTxAsync(conn, v6Tx, "ALTER TABLE pedidos ADD COLUMN de_remitentes TEXT NOT NULL DEFAULT '';", ct).ConfigureAwait(false);
+            }
+
+            if (!pedidosCols.Contains("para_destinatario"))
+            {
+                await ExecuteTxAsync(conn, v6Tx, "ALTER TABLE pedidos ADD COLUMN para_destinatario TEXT NOT NULL DEFAULT '';", ct).ConfigureAwait(false);
+            }
+
+            if (!pedidosCols.Contains("cc_destinatario"))
+            {
+                await ExecuteTxAsync(conn, v6Tx, "ALTER TABLE pedidos ADD COLUMN cc_destinatario TEXT NOT NULL DEFAULT '';", ct).ConfigureAwait(false);
+            }
+
+            await ExecuteTxAsync(
+                conn,
+                v6Tx,
+                "INSERT OR IGNORE INTO schema_migrations(version, description, applied_utc) VALUES (6, 'Remitentes DE / destinatarios PARA y CC por solicitud y sincronización catálogo', @ts);",
+                ct,
+                ("@ts", DateTime.UtcNow.ToString("O", CultureInfo.InvariantCulture))).ConfigureAwait(false);
+            await v6Tx.CommitAsync(ct).ConfigureAwait(false);
+        }
+
+        if (currentVersion < 7)
+        {
+            // Migración v7: exige rotar la clave de la cuenta inicial publicada anteriormente.
+            await using SqliteTransaction v7Tx = conn.BeginTransaction();
+            await ExecuteTxAsync(
+                conn,
+                v7Tx,
+                "UPDATE usuarios SET debe_cambiar_clave = 1 WHERE nombre_usuario = 'barriagada' COLLATE NOCASE;",
+                ct).ConfigureAwait(false);
+            await ExecuteTxAsync(
+                conn,
+                v7Tx,
+                "INSERT OR IGNORE INTO schema_migrations(version, description, applied_utc) VALUES (7, 'Alta inicial segura y rotación obligatoria de clave heredada', @ts);",
+                ct,
+                ("@ts", DateTime.UtcNow.ToString("O", CultureInfo.InvariantCulture))).ConfigureAwait(false);
+            await v7Tx.CommitAsync(ct).ConfigureAwait(false);
         }
     }
 

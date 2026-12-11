@@ -45,14 +45,19 @@ internal sealed class TestAppContext : IDisposable
         App = new ImportacionesAppService(Repository, Repository, Session, mdb, exp);
     }
 
-    public static async Task<TestAppContext> CreateAsync(bool loginAdmin = true)
+    public static async Task<TestAppContext> CreateAsync(bool loginAdmin = true, bool createAdmin = true)
     {
         string dir = Path.Combine(Path.GetTempPath(), "SolImpTests", Guid.NewGuid().ToString("N"));
         TestAppContext ctx = new(dir);
         await ctx.App.InitializeDatabaseAsync();
+        if (createAdmin)
+        {
+            await ctx.Repository.CreateInitialAdminAsync("barriagada", "Administrador de pruebas", "TestOnly_123!");
+        }
+
         if (loginAdmin)
         {
-            LoginResult res = await ctx.Session.LoginAsync("barriagada", "Cambias0");
+            LoginResult res = await ctx.Session.LoginAsync("barriagada", "TestOnly_123!");
             if (!res.Success)
             {
                 throw new InvalidOperationException($"Error al autenticar usuario admin en test: {res.Message}");
