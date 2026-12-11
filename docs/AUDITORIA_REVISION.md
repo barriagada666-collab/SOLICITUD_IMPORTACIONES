@@ -6,7 +6,7 @@
 
 ## Resumen
 
-Se implementó alta inicial segura, se añadió una migración no destructiva que exige rotar la clave heredada y se corrigieron dos permisos/validaciones adicionales detectados durante la revisión. La solución compila en Debug y Release con **0 errores y 0 advertencias**; las suites pasan **43/43 en Debug y 43/43 en Release**. El análisis NuGet no encontró paquetes vulnerables. No se ha publicado una versión nueva.
+Se implementó alta inicial segura, se añadió una migración no destructiva que exige rotar la clave heredada y se corrigieron dos permisos/validaciones adicionales detectados durante la revisión. La solución compila en Debug y Release con **0 errores y 0 advertencias**; las suites pasan **43/43 en Debug y 43/43 en Release**. El análisis NuGet no encontró paquetes vulnerables. La release **`v1.3.2`** fue publicada y verificada en GitHub.
 
 ## Hallazgos y acciones
 
@@ -36,8 +36,8 @@ Se implementó alta inicial segura, se añadió una migración no destructiva qu
 | Tests Debug | 43/43 aprobados |
 | Tests Release | 43/43 aprobados |
 | Paquetes vulnerables (`dotnet list package --vulnerable --include-transitive`) | Ninguno reportado en los 5 proyectos |
-| Checksums de artefactos v1.3.1 existentes | SHA-256 verificados: ambos coinciden |
-| `gh` / publicación | `gh` no instalado; sin credencial segura vigente. No se creó ni publicó release. |
+| Checksums de la release v1.3.2 | SHA-256 de Setup y Portable coinciden con los digests de la API de GitHub |
+| Workflows remotos (`v1.3.2`) | Release y CI en `main`/rama: todos exitosos |
 
 ## Credenciales
 
@@ -47,5 +47,4 @@ La contraseña heredada ya no se crea en bases nuevas ni aparece en los archivos
 
 - No se hizo validación visual manual en múltiples resoluciones/DPI ni perfilado de RAM/CPU.
 - No se probó la migración v7 sobre una copia de una base de producción real.
-- Los artefactos de distribución actuales siguen siendo los de `v1.3.1`; no se generó un instalador/ZIP nuevo ni una release.
-- La publicación en GitHub queda pendiente de una credencial nueva entregada de forma segura (`GH_TOKEN` en el entorno).
+- La release `v1.3.2` y sus artefactos fueron generados por GitHub Actions: https://github.com/barriagada666-collab/SOLICITUD_IMPORTACIONES/releases/tag/v1.3.2

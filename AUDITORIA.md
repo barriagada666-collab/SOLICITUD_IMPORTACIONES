@@ -2,7 +2,7 @@
 
 **Fecha:** 11-12-2026  
 **Rama base:** `main` @ `52b79d5` (`v1.3.1`)  
-**Estado final del código:** compila y pasa todas las pruebas; **sin release nueva**.
+**Estado final:** compila y pasa todas las pruebas; **`v1.3.2` publicada** con instalador, portable y checksums verificados.
 
 ## 1. Plataforma y estructura
 
@@ -42,11 +42,15 @@ dotnet test  -c Release -> 43/43 aprobadas
 dotnet list package --vulnerable --include-transitive -> sin paquetes vulnerables
 ```
 
-Se usó `--blame-hang-timeout 30s` para acotar bloqueos. Los artefactos v1.3.1 existentes conservan sus SHA-256 publicados y verificados; no se generaron binarios nuevos.
+Se usó `--blame-hang-timeout 30s` para acotar bloqueos. La release v1.3.2 se generó en GitHub Actions y sus SHA-256 se verificaron contra los digests de la API de GitHub. Los artefactos v1.3.1 anteriores quedan como históricos.
 
 ## 5. Alcance no cubierto
 
 - Validación visual manual de todos los formularios en distintas resoluciones/DPI.
 - Perfilado de RAM/CPU; no se dispone de métricas medidas.
 - Migración v7 sobre una copia de una base productiva real.
-- Publicación en GitHub: bloqueada sin `gh` y sin una credencial vigente entregada de forma segura.
+
+## Publicación
+
+- `v1.3.2` publicada en GitHub: https://github.com/barriagada666-collab/SOLICITUD_IMPORTACIONES/releases/tag/v1.3.2
+- Workflow de release exitoso: https://github.com/barriagada666-collab/SOLICITUD_IMPORTACIONES/actions/runs/48804025343

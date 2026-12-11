@@ -20,7 +20,7 @@
 
 **Solicitud de Importaciones v1.3.2** moderniza y reemplaza íntegramente la plataforma legacy basada en Excel VBA (`Generacion de pedidos Repuestos P020.xls`, `Recepcion De Importaciones P020.xls`) y Microsoft Access (`BDPañol.mdb`), consolidando toda la lógica operativa en **.NET 11 (`net11.0-windows` WinForms x64)** con persistencia transaccional **SQLite WAL v3**, **cero dependencias externas en el cliente**, **reportes Excel/PDF/Impresión GDI+ corporativos de alta precisión** y **menús contextuales de clic derecho completos en todos los formularios**.
 
-> **Estado:** `v1.3.2` se publica desde este árbol mediante el pipeline de GitHub Actions. Los artefactos y checksums de `v1.3.1` quedan como históricos. Véase [CHANGELOG.md](CHANGELOG.md), [AUDITORIA.md](AUDITORIA.md) e [INFORME_FINAL.md](INFORME_FINAL.md).
+> **Estado:** `v1.3.2` publicada el 11-12-2026 con instalador, portable y checksums generados por GitHub Actions. Los artefactos de `v1.3.1` quedan como históricos. Véase la [Release v1.3.2](https://github.com/barriagada666-collab/SOLICITUD_IMPORTACIONES/releases/tag/v1.3.2), [CHANGELOG.md](CHANGELOG.md), [AUDITORIA.md](AUDITORIA.md) e [INFORME_FINAL.md](INFORME_FINAL.md).
 
 ### Mejoras Clave (`v1.3.2`)
 

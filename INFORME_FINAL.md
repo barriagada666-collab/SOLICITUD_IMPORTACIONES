@@ -57,12 +57,20 @@ No se capturaron métricas de RAM/CPU ni tiempos de inicio con un perfilador. No
 
 ## Versión final
 
-- **Código:** cambios de auditoría sobre `v1.3.1`, aún **sin versión publicada** ni incremento de versión.
-- **Commit y tag:** rama `audit/integral-2026-12-11` publicada en GitHub con el commit `1ea2194` (verificado contra el remoto). No se creó tag ni release.
+- **Versión:** `v1.3.2`, publicada el 11-12-2026.
+- **Commit y tag:** `926bb73` / tag anotado `v1.3.2`, fusionado en `main` (fast-forward) y verificado en el remoto.
 - **Repositorio:** https://github.com/barriagada666-collab/SOLICITUD_IMPORTACIONES
-- **GitHub Release:** ninguna nueva. La última release publicada sigue siendo `v1.3.1`.
-- **Archivos publicados:** ninguno nuevo. Los artefactos de distribución existentes son los de `v1.3.1` (`Setup` EXE, Portable ZIP y `Instalador/checksums_sha256.txt` verificados).
+- **GitHub Release:** https://github.com/barriagada666-collab/SOLICITUD_IMPORTACIONES/releases/tag/v1.3.2
+- **Workflow de release (exitoso):** https://github.com/barriagada666-collab/SOLICITUD_IMPORTACIONES/actions/runs/48804025343
+- **CI en `main` (exitoso):** https://github.com/barriagada666-collab/SOLICITUD_IMPORTACIONES/actions/runs/48803688716
 
-## Bloqueo de publicación
+## Archivos publicados (verificados)
 
-No se realizó push ni release: falta `gh` y una credencial de GitHub vigente entregada de forma segura. El token compartido en el chat quedó expuesto y **no se usó**; debe revocarse y generarse uno nuevo con alcance mínimo, disponible como `GH_TOKEN` en el entorno. Una vez disponible, el cambio se puede publicar en una rama de auditoría y validar mediante CI antes de cualquier release.
+| Artefacto | SHA-256 |
+| --- | --- |
+| `SolicitudImportaciones_Setup_v1.3.2_x64_SelfContained.exe` (50.901.198 bytes) | `4f9ae061ed1f663be07288c60d9d497834bd86908ea40376160d8290a92a6d7d` |
+| `SolicitudImportaciones_Portable_v1.3.2_win-x64.zip` (71.038.167 bytes) | `7ec006f439504b99991e107e504d399551465b8132f260f5625856cc2764ff0f` |
+| `checksums_sha256.txt` | `8102b0af01fc6f30145f0985aa2b2a4e006a7f6615c0793844db4f5c820cf194` |
+| `README-v1.3.2.md` | `6b9916845f71e21dffd181f0459bbcd49afbf6b2ba71ae5b406eac9401ded1b8` |
+
+Los dos hashes de los binarios coinciden con los digests SHA-256 informados por la API de GitHub para los assets de la release.
