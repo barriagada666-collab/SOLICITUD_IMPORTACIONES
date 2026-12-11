@@ -9,7 +9,7 @@ namespace SolicitudImportaciones.Tests.Integration;
 public sealed class AuditRegressionRepositoryAndImportTests
 {
     [Fact]
-    public async Task ImportFromMdbAsyncRejectsFilesWithoutCoreTablesBeforeWritingHistory()
+    public async Task ImportFromMdbAsyncRejectsFilesWithoutCoreTablesAndRecordsFailedAttempt()
     {
         using TestAppContext ctx = await TestAppContext.CreateAsync();
         string mdbPath = Path.Combine(ctx.TempDirectory, "synthetic-invalid.mdb");
@@ -23,8 +23,31 @@ public sealed class AuditRegressionRepositoryAndImportTests
             ctx.Repository,
             (_, _, _) => Task.FromResult((tables, "synthetic-fixture")));
 
-        await Assert.ThrowsAsync<InvalidDataException>(() => migration.ImportFromMdbAsync(mdbPath, "test"));
-        Assert.Empty(await ctx.Repository.GetImportHistoryAsync());
+        InvalidOperationException error = await Assert.ThrowsAsync<InvalidOperationException>(() => migration.ImportFromMdbAsync(mdbPath, "test"));
+        Assert.Contains("tablas esenciales", error.Message, StringComparison.OrdinalIgnoreCase);
+        ImportHistoryEntry failed = Assert.Single(await ctx.Repository.GetImportHistoryAsync());
+        Assert.Equal("FALLIDA", failed.Estado);
+        Assert.Equal(0, failed.ImportadosNuevos);
+        Assert.Contains("tablas esenciales", failed.Observacion, StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Fact]
+    public async Task ImportFromMdbAsyncRecordsProviderFailureWithoutWritingBusinessRows()
+    {
+        using TestAppContext ctx = await TestAppContext.CreateAsync();
+        string mdbPath = Path.Combine(ctx.TempDirectory, "synthetic-provider-error.mdb");
+        await File.WriteAllBytesAsync(mdbPath, []);
+        MdbMigrationService migration = new(
+            ctx.Repository,
+            (_, _, _) => throw new InvalidOperationException("OLE DB x86: ISAM no instalable; ACE.OLEDB.16.0 no registrado."));
+
+        InvalidOperationException error = await Assert.ThrowsAsync<InvalidOperationException>(() => migration.ImportFromMdbAsync(mdbPath, "test"));
+        Assert.Contains("ACE.OLEDB.16.0", error.Message, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("Detalle técnico guardado en:", error.Message, StringComparison.Ordinal);
+        ImportHistoryEntry failed = Assert.Single(await ctx.Repository.GetImportHistoryAsync());
+        Assert.Equal("FALLIDA", failed.Estado);
+        Assert.Equal(0, failed.LeidosOrigen);
+        Assert.Empty(await ctx.Repository.SearchItemsAsync(CampoBusquedaItem.CodSap, "SYN-", 10));
     }
 
     [Fact]
@@ -106,7 +129,14 @@ public sealed class AuditRegressionRepositoryAndImportTests
         Assert.Equal(1, summary.PedidosImportados);
         Assert.Equal(1, summary.DetallesPedidoImportados);
         Assert.Equal(1, summary.RecepcionesImportadas);
+        Assert.Equal(12, summary.FilasLeidasOrigen);
+        Assert.Equal(12, summary.FilasImportadas);
+        Assert.Equal(0, summary.FilasOmitidas);
         Assert.Empty(summary.Advertencias);
+        ImportHistoryEntry successful = Assert.Single(await ctx.Repository.GetImportHistoryAsync());
+        Assert.Equal(12, successful.LeidosOrigen);
+        Assert.Equal(12, successful.ImportadosNuevos);
+        Assert.Equal(0, successful.Omitidos);
 
         RepuestoItem? item = await ctx.Repository.GetItemByIdAsync(7);
         Assert.Equal("SYN-007", item?.CodSap);
@@ -124,6 +154,89 @@ public sealed class AuditRegressionRepositoryAndImportTests
         Assert.Equal(2, order.ProformasAdicionales.Count);
         Assert.Equal(2m, order.Detalles.Single().Cantidad);
         Assert.Single(await ctx.Repository.GetRecepcionesItemAsync("PE-SYNTH-1", 7));
+    }
+
+    [Fact]
+    public async Task ImportFromMdbAsyncCountsOrphanRowsAsOmittedInsteadOfReportingZero()
+    {
+        using TestAppContext ctx = await TestAppContext.CreateAsync();
+        string mdbPath = Path.Combine(ctx.TempDirectory, "synthetic-orphan.mdb");
+        await File.WriteAllBytesAsync(mdbPath, []);
+        Dictionary<string, List<Dictionary<string, object?>>> tables = new(StringComparer.OrdinalIgnoreCase)
+        {
+            ["ITEM"] = [],
+            ["PEDIDOS"] = [],
+            ["DETALLE_PEDIDO"] =
+            [
+                new() { ["ID_PEDIDO"] = "PE-MISSING", ["ID_ITEM"] = 404, ["POSICION"] = 1 }
+            ]
+        };
+        MdbMigrationService migration = new(
+            ctx.Repository,
+            (_, _, _) => Task.FromResult((tables, "synthetic-fixture")));
+
+        MdbMigrationSummary result = await migration.ImportFromMdbAsync(mdbPath, "test");
+
+        Assert.Equal(1, result.AnomaliasCorregidas);
+        Assert.Equal(1, result.FilasLeidasOrigen);
+        Assert.Equal(0, result.FilasImportadas);
+        Assert.Equal(1, result.FilasOmitidas);
+        ImportHistoryEntry successful = Assert.Single(await ctx.Repository.GetImportHistoryAsync());
+        Assert.Equal("COMPLETADA", successful.Estado);
+        Assert.Equal(1, successful.LeidosOrigen);
+        Assert.Equal(0, successful.ImportadosNuevos);
+        Assert.Equal(1, successful.Omitidos);
+    }
+
+    [Fact]
+    public async Task ImportFromMdbAsyncRollsBackSqliteBatchAndRecordsFailure()
+    {
+        using TestAppContext ctx = await TestAppContext.CreateAsync();
+        string mdbPath = Path.Combine(ctx.TempDirectory, "synthetic-sqlite-failure.mdb");
+        await File.WriteAllBytesAsync(mdbPath, []);
+        await using (Microsoft.Data.Sqlite.SqliteConnection connection = new($"Data Source={ctx.DatabasePath}"))
+        {
+            await connection.OpenAsync();
+            await using Microsoft.Data.Sqlite.SqliteCommand command = connection.CreateCommand();
+            command.CommandText = """
+                CREATE TRIGGER fail_synthetic_order
+                BEFORE INSERT ON pedidos
+                BEGIN
+                    SELECT RAISE(ABORT, 'synthetic SQLite failure');
+                END;
+                """;
+            await command.ExecuteNonQueryAsync();
+        }
+
+        Dictionary<string, List<Dictionary<string, object?>>> tables = new(StringComparer.OrdinalIgnoreCase)
+        {
+            ["ITEM"] =
+            [
+                new() { ["ID_ITEM"] = 707, ["COD_SAP"] = "SYN-ROLLBACK", ["DESC_ITEM"] = "ITEM DE PRUEBA" }
+            ],
+            ["PEDIDOS"] =
+            [
+                new Dictionary<string, object?>(StringComparer.OrdinalIgnoreCase)
+                {
+                    ["ID_PEDIDO"] = "PE-ROLLBACK",
+                    ["PLANTA"] = "PE",
+                    ["ASUNTO_PEDIDO"] = "PRUEBA"
+                }
+            ],
+            ["DETALLE_PEDIDO"] = []
+        };
+        MdbMigrationService migration = new(
+            ctx.Repository,
+            (_, _, _) => Task.FromResult((tables, "synthetic-fixture")));
+
+        InvalidOperationException error = await Assert.ThrowsAsync<InvalidOperationException>(() => migration.ImportFromMdbAsync(mdbPath, "test"));
+
+        Assert.Contains("transacción completa se revirtió", error.Message, StringComparison.OrdinalIgnoreCase);
+        Assert.Null(await ctx.Repository.GetItemByIdAsync(707));
+        ImportHistoryEntry failed = Assert.Single(await ctx.Repository.GetImportHistoryAsync());
+        Assert.Equal("FALLIDA", failed.Estado);
+        Assert.Equal(2, failed.LeidosOrigen);
+        Assert.Equal(0, failed.ImportadosNuevos);
     }
 
     [Fact]

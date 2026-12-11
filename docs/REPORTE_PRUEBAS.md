@@ -1,20 +1,24 @@
-# Reporte de pruebas — rama `1.3.3`
+# Reporte de pruebas — preparación de Release `1.3.4`
 
-## Compilación y pruebas automatizadas
+## Reparaciones Access/SQLite y captura de errores (v1.3.4)
 
-Validación ejecutada después de los cambios al importador:
+Validación ejecutada con .NET SDK `11.0.100`; Node.js `v26.15.0` se usó como herramienta auxiliar para una inspección estática de los archivos modificados. Los builds y las suites Debug/Release se repitieron después del último ajuste de código.
 
 | Comando / configuración | Resultado |
 | --- | --- |
 | `dotnet build SolicitudImportaciones.sln -c Debug --no-restore` | Correcto; 0 advertencias, 0 errores |
 | `dotnet build SolicitudImportaciones.sln -c Release --no-restore` | Correcto; 0 advertencias, 0 errores |
-| `dotnet test SolicitudImportaciones.sln -c Debug --no-build` | 45 aprobadas, 0 fallidas, 0 omitidas |
-| `dotnet test SolicitudImportaciones.sln -c Release --no-build` | 45 aprobadas, 0 fallidas, 0 omitidas |
+| `dotnet test SolicitudImportaciones.sln -c Debug --no-build` | 49 aprobadas, 0 fallidas, 0 omitidas |
+| `dotnet test SolicitudImportaciones.sln -c Release --no-build` | 49 aprobadas, 0 fallidas, 0 omitidas |
+| Pruebas focalizadas de logger, migración y settings | 11 aprobadas, 0 fallidas, 0 omitidas |
 
-La suite cubre lógica de dominio y seguridad, persistencia SQLite, importación/exportación, flujos funcionales/concurrencia y controles de interfaz. Se añadieron dos pruebas focalizadas del importador Access:
+Las pruebas nuevas verifican archivos de error por fecha/categoría con credenciales redactadas, fuente Access inválida y error sintético de proveedor registrados como `FALLIDA`, conteos de filas omitidas y rollback completo de una transacción SQLite cuando falla un pedido.
 
-1. Una fuente sin las tablas esenciales `ITEM`, `PEDIDOS` y `DETALLE_PEDIDO` se rechaza antes de persistir, evitando un falso estado de migración completada.
-2. Un lote sintético válido valida el mapeo y la persistencia de ítems, grupos, destinos, costos, cotización, pedido, proformas y recepciones.
+No se abrió un MDB real: ACE/Jet OLE DB no se validó en una máquina con el proveedor instalado. Se encontró `ISCC.exe` 7.1.1 en la instalación local del usuario. En una carpeta temporal se generaron y verificaron un instalador y un ZIP portable; el instalador compiló, y el ZIP contenía 308 entradas, `portable.flag` y no incluía MDB/ACCDB, UDL ni entradas heredadas. Tamaños: instalador 50.786.758 bytes y ZIP 95.654.717 bytes. Los artefactos temporales se eliminaron tras verificarlos; no se conservaron sus hashes y no son una publicación. No se ejecutó el instalador. La validación no incluyó la extracción real desde Access.
+
+## Resultados de la Release publicada v1.3.3
+
+La suite de la Release v1.3.3 cubría lógica de dominio y seguridad, persistencia SQLite, importación/exportación, flujos funcionales/concurrencia y controles de interfaz.
 
 ## Límites de la validación Access
 

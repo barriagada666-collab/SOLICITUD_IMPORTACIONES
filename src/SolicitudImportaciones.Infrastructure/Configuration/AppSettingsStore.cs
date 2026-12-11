@@ -16,19 +16,24 @@ public sealed class AppSettingsStore : IAppSettingsStore
     public string LogsDirectory { get; }
 
     public AppSettingsStore(string? customSettingsPath = null)
+        : this(customSettingsPath, AppContext.BaseDirectory)
     {
+    }
+
+    internal AppSettingsStore(string? customSettingsPath, string applicationDirectory)
+    {
+        string exeDir = Path.GetFullPath(applicationDirectory);
         if (!string.IsNullOrWhiteSpace(customSettingsPath))
         {
             SettingsFilePath = Path.GetFullPath(customSettingsPath);
             _baseDir = Path.GetDirectoryName(SettingsFilePath) ?? AppContext.BaseDirectory;
             IsPortableMode = File.Exists(Path.Combine(_baseDir, "portable.flag")) ||
-                             File.Exists(Path.Combine(AppContext.BaseDirectory, "portable.flag"));
+                             File.Exists(Path.Combine(exeDir, "portable.flag"));
             DefaultDatabasePath = Path.Combine(_baseDir, "solicitud_importaciones.db");
             LogsDirectory = Path.Combine(_baseDir, "Logs");
             return;
         }
 
-        string exeDir = AppContext.BaseDirectory;
         IsPortableMode = File.Exists(Path.Combine(exeDir, "portable.flag"));
         if (IsPortableMode)
         {
@@ -45,7 +50,7 @@ public sealed class AppSettingsStore : IAppSettingsStore
                 "SolicitudImportaciones");
             SettingsFilePath = Path.Combine(_baseDir, "appsettings.json");
             DefaultDatabasePath = Path.Combine(_baseDir, "solicitud_importaciones.db");
-            LogsDirectory = Path.Combine(_baseDir, "Logs");
+            LogsDirectory = Path.Combine(exeDir, "Logs");
         }
     }
 

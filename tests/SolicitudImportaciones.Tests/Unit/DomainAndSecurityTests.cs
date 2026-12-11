@@ -173,8 +173,15 @@ public sealed class DomainAndSecurityTests
 
             AppSettingsStore store = new(settingsFile);
             Assert.True(store.IsPortableMode);
+            Assert.Equal(Path.Combine(dataDir, "Logs"), store.LogsDirectory);
             store.Save(new AppSettings { DatabasePath = Path.Combine(dataDir, "panol.db") });
             Assert.True(File.Exists(settingsFile));
+
+            string installedDir = Path.Combine(tempDir, "installed");
+            Directory.CreateDirectory(installedDir);
+            AppSettingsStore installedStore = new(null, installedDir);
+            Assert.False(installedStore.IsPortableMode);
+            Assert.Equal(Path.Combine(installedDir, "Logs"), installedStore.LogsDirectory);
 
             DatabaseProbeResult okProbe = SettingsDiagnosticsService.ValidateSqliteTargetPath(Path.Combine(dataDir, "panol.db"));
             Assert.True(okProbe.Ok);
