@@ -2,7 +2,7 @@
 
 Todas las modificaciones relevantes de **Solicitud de Importaciones** se documentan en este archivo siguiendo [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) y [Versionado Semántico](https://semver.org/lang/es/).
 
-## [Unreleased]
+## [1.3.4] - 11-12-2026
 
 ### Reparado
 - El importador MDB ahora diagnostica cada proveedor OLE DB x64/x86 y señala que ACE/Jet debe instalarse por separado; los fallos de extracción y validación se registran como `FALLIDA`, sin marcar un lote incompleto como completado.

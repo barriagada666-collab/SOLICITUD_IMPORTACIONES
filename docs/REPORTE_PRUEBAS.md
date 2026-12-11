@@ -1,6 +1,6 @@
-# Reporte de pruebas — verificación local y Release `1.3.3`
+# Reporte de pruebas — preparación de Release `1.3.4`
 
-## Reparaciones Access/SQLite y captura de errores (cambios sin publicar)
+## Reparaciones Access/SQLite y captura de errores (v1.3.4)
 
 Validación ejecutada con .NET SDK `11.0.100`; Node.js `v26.15.0` se usó como herramienta auxiliar para una inspección estática de los archivos modificados. Los builds y las suites Debug/Release se repitieron después del último ajuste de código.
 
