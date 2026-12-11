@@ -27,9 +27,15 @@ La extracción de un `.mdb` real no se validó: este entorno no tiene ACE/OLE DB
 | Tests Debug | 45/45 aprobados |
 | Tests Release | 45/45 aprobados |
 
-Estos resultados corresponden al código actual del worktree. El empaquetador produjo un Setup Inno Setup 7.1.1 de 50.892.006 bytes y un ZIP portable de 71.039.189 bytes (307 entradas). Se comprobó que el ZIP contiene la aplicación, dependencias administradas y `portable.flag`, no contiene MDB/ACCDB/UDL ni material `legacy`, y que su modo portable apunta a `Config`, `Data` y `Logs` locales. El ejecutable de distribución pasó un sondeo SQLite sintético (`JournalMode=wal; QuickCheck=ok`).
+Estos resultados corresponden al código actual. El empaquetador local produjo y verificó los paquetes; además, el workflow de GitHub publicó la Release `v1.3.3` correctamente. El Setup publicado mide 50.884.564 bytes y el ZIP portable 71.039.110 bytes (307 entradas). SHA-256 de los assets publicados: Setup `99bf1001fd46fae4f9e6400b04ae42a4b3c402677d94d96c1a0551f8a1bcf633`; ZIP `9acb0a2a7b4a4b6beabb40d30ac837fd30f5d2bbe73839adf15c20fd33f26ab9`. Se descargó el manifiesto de checksums y sus valores coinciden con los digests que informa GitHub.
 
-SHA-256: Setup `cc92c4aefd843dc3832124e8b8e61c6f8538057d59bd5487815a6296aafd5497`; ZIP `c0de40151f1e583c32f1fdb7798ef29d2beb4fe36bf7893cf28b6aa50e05a1dd`. La extracción contra MDB real sigue sin validarse. La ejecución del instalador no se probó. Este informe no confirma publicación de la Release.
+El ZIP contiene la aplicación, dependencias administradas y `portable.flag`, no contiene MDB/ACCDB/UDL ni material `legacy`, y su modo portable apunta a `Config`, `Data` y `Logs` locales. El ejecutable portable pasó un sondeo SQLite sintético (`JournalMode=wal; QuickCheck=ok`). La extracción desde un MDB real sigue sin validarse y el instalador no se ejecutó en modo instalación.
+
+Release: https://github.com/barriagada666-collab/SOLICITUD_IMPORTACIONES/releases/tag/v1.3.3<br>
+Workflow exitoso: https://github.com/barriagada666-collab/SOLICITUD_IMPORTACIONES/actions/runs/48818520873<br>
+Tag `v1.3.3`: commit `ec8d2cd1cad39305d50324b82a65a74a90f19745`.
+
+GitHub Actions emitió una anotación no bloqueante sobre la deprecación de Node.js 20 en `actions/checkout@v4` y `actions/setup-dotnet@v4`; el workflow completó todos sus pasos correctamente.
 
 ## Límites de auditoría
 
