@@ -1,4 +1,4 @@
-# Solicitud de Importaciones v1.3.1 — Cambiaso Hnos. S.A.C.
+# Solicitud de Importaciones v1.3.2 — Cambiaso Hnos. S.A.C.
 
 <div align="center">
 
@@ -10,7 +10,7 @@
 ![SQLite WAL v3](https://img.shields.io/badge/Database-SQLite%20WAL%20v3-0891B2?style=for-the-badge)
 ![Inno Setup 7](https://img.shields.io/badge/Installer-Inno%20Setup%207%20Zero--Dep-059669?style=for-the-badge)
 ![Tests](https://img.shields.io/badge/Automated%20Tests-43%2F43%20Passed-059669?style=for-the-badge)
-![Version](https://img.shields.io/badge/Release-v1.3.1-C9A46E?style=for-the-badge)
+![Version](https://img.shields.io/badge/Release-v1.3.2-C9A46E?style=for-the-badge)
 
 </div>
 
@@ -18,11 +18,17 @@
 
 ## Descripción General
 
-**Solicitud de Importaciones v1.3.1** moderniza y reemplaza íntegramente la plataforma legacy basada en Excel VBA (`Generacion de pedidos Repuestos P020.xls`, `Recepcion De Importaciones P020.xls`) y Microsoft Access (`BDPañol.mdb`), consolidando toda la lógica operativa en **.NET 11 (`net11.0-windows` WinForms x64)** con persistencia transaccional **SQLite WAL v3**, **cero dependencias externas en el cliente**, **reportes Excel/PDF/Impresión GDI+ corporativos de alta precisión** y **menús contextuales de clic derecho completos en todos los formularios**.
+**Solicitud de Importaciones v1.3.2** moderniza y reemplaza íntegramente la plataforma legacy basada en Excel VBA (`Generacion de pedidos Repuestos P020.xls`, `Recepcion De Importaciones P020.xls`) y Microsoft Access (`BDPañol.mdb`), consolidando toda la lógica operativa en **.NET 11 (`net11.0-windows` WinForms x64)** con persistencia transaccional **SQLite WAL v3**, **cero dependencias externas en el cliente**, **reportes Excel/PDF/Impresión GDI+ corporativos de alta precisión** y **menús contextuales de clic derecho completos en todos los formularios**.
 
-> **Estado de esta rama:** la base estable publicada es `v1.3.1`; el árbol de trabajo incluye mejoras de auditoría todavía no publicadas. El instalador/ZIP y checksums existentes son de `v1.3.1` y no contienen estos cambios. No se ha creado una release nueva.
->
-> La revisión actual pasa 43/43 pruebas en Debug y Release. Véase [CHANGELOG.md](CHANGELOG.md) y [AUDITORIA.md](AUDITORIA.md) para el alcance no publicado.
+> **Estado:** `v1.3.2` se publica desde este árbol mediante el pipeline de GitHub Actions. Los artefactos y checksums de `v1.3.1` quedan como históricos. Véase [CHANGELOG.md](CHANGELOG.md), [AUDITORIA.md](AUDITORIA.md) e [INFORME_FINAL.md](INFORME_FINAL.md).
+
+### Mejoras Clave (`v1.3.2`)
+
+- **Alta inicial segura:** bases nuevas arrancan sin usuarios y crean el primer administrador desde un asistente; la migración v7 fuerza la rotación de la clave heredada en instalaciones existentes.
+- **DE / PARA / CC editable por solicitud:** nuevo diálogo de remitentes/destinatarios con restauración desde la configuración de planta (esquema v6).
+- **Edición completa de líneas:** diálogo de detalle de pedido y edición/reordenamiento/duplicación de líneas en cotizaciones.
+- **Precisión de 3 decimales** y sincronización del catálogo protegida por el permiso `EditarMaestroItems`.
+- **Validación:** 43/43 pruebas en Debug y Release; compilación estricta con 0 advertencias y 0 errores.
 
 ### Mejoras Clave (`v1.3.1`)
 

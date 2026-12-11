@@ -15,7 +15,7 @@
 
 ```powershell
 # 1. Regenerar iconos, wordmark corporativo y banners Inno Setup desde installer/assets/cambiaso_brand_source.png
-dotnet run --project installer/AssetBuilder/AssetBuilder.csproj -c Release -- installer/assets v1.3.1
+dotnet run --project installer/AssetBuilder/AssetBuilder.csproj -c Release -- installer/assets v1.3.2
 
 # 2. Restaurar, compilar Debug y Release (0 advertencias, 0 errores) y ejecutar pruebas
 dotnet restore SolicitudImportaciones.sln
@@ -39,8 +39,8 @@ Este script ejecuta de forma determinista:
 2. Compilación limpia en **Debug** y **Release** con `TreatWarningsAsErrors=true`.
 3. Ejecución completa de las **43 pruebas automatizadas** en `Release`.
 4. Publicación `dotnet publish -c Release -r win-x64 --self-contained true`.
-5. Compilación de **`Instalador\SolicitudImportaciones_Setup_v1.3.1_x64_SelfContained.exe`** (el asistente consulta la ruta de destino predeterminada en `C:\Temp\SolicitudImportaciones\`).
-6. Empaquetado portable con bandera **`portable.flag`** en **`Instalador\SolicitudImportaciones_Portable_v1.3.1_win-x64.zip`**.
+5. Compilación de **`Instalador\SolicitudImportaciones_Setup_v1.3.2_x64_SelfContained.exe`** (el asistente consulta la ruta de destino predeterminada en `C:\Temp\SolicitudImportaciones\`).
+6. Empaquetado portable con bandera **`portable.flag`** en **`Instalador\SolicitudImportaciones_Portable_v1.3.2_win-x64.zip`**.
 7. Generación de **`Instalador\checksums_sha256.txt`**.
 
 ---

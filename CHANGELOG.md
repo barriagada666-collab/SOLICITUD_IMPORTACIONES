@@ -2,7 +2,14 @@
 
 Todas las modificaciones relevantes de **Solicitud de Importaciones** se documentan en este archivo siguiendo [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) y [Versionado Semántico](https://semver.org/lang/es/).
 
-## [No publicado]
+## [1.3.2] - 11-12-2026
+
+### Agregado
+- **Alta inicial segura:** asistente `FirstAdminSetupDialog` para crear el primer administrador en bases nuevas, sin usuarios ni claves sembradas.
+- **DE / PARA / CC por solicitud:** remitentes y destinatarios editables con `RemitentesDestinatariosDialog`, restauración desde la configuración de planta y persistencia en el pedido (esquema v6).
+- **Edición completa de líneas:** `DetallePedidoDialog` para modificar posición, códigos, denominación, destino, proforma, cantidad, valor y moneda; en cotizaciones se pueden editar columnas, reordenar y duplicar filas.
+- **Precisión de 3 decimales** en cálculos, exportaciones XLSX/PDF, impresión y grillas.
+- **Sincronización de catálogo** desde solicitudes y cotizaciones, condicionada al permiso `EditarMaestroItems`.
 
 ### Seguridad
 - Eliminada la cuenta administradora con contraseña fija de la inicialización de bases nuevas; el primer administrador se crea desde un asistente con validación de complejidad, transacción serializable y registro de auditoría.
