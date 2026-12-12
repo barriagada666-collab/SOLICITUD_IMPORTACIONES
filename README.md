@@ -1,5 +1,8 @@
 # Solicitud de Importaciones v1.3.6 — Cambiaso Hnos. S.A.C.
 
+[![CI](https://img.shields.io/github/actions/workflow/status/barriagada666-collab/SOLICITUD_IMPORTACIONES/ci.yml?branch=main&label=CI&logo=github&style=for-the-badge&labelColor=24292f)](https://github.com/barriagada666-collab/SOLICITUD_IMPORTACIONES/actions/workflows/ci.yml) [![Plataformas](https://img.shields.io/badge/Plataformas-Windows-f97316?style=for-the-badge&logoColor=white&labelColor=9a3412)](https://github.com/barriagada666-collab) [![Licencia](https://img.shields.io/badge/Licencia-MIT-ca8a04?style=for-the-badge&logoColor=white&logo=gnu&labelColor=713f12)](https://github.com/barriagada666-collab)
+
+
 <div align="center">
 
 <img src="installer/assets/app_logo.png" alt="Logo Solicitud de Importaciones" width="112" />
