@@ -1,19 +1,12 @@
 # Solicitud de Importaciones v1.3.6 — Cambiaso Hnos. S.A.C.
 
-[![CI](https://img.shields.io/github/actions/workflow/status/barriagada666-collab/SOLICITUD_IMPORTACIONES/ci.yml?branch=main&label=CI&logo=github&style=for-the-badge&labelColor=24292f)](https://github.com/barriagada666-collab/SOLICITUD_IMPORTACIONES/actions/workflows/ci.yml) [![Plataformas](https://img.shields.io/badge/Plataformas-Windows-f97316?style=for-the-badge&logoColor=white&labelColor=9a3412)](https://github.com/barriagada666-collab) [![Licencia](https://img.shields.io/badge/Licencia-MIT-ca8a04?style=for-the-badge&logoColor=white&logo=gnu&labelColor=713f12)](https://github.com/barriagada666-collab)
-
-
 <div align="center">
 
 <img src="installer/assets/app_logo.png" alt="Logo Solicitud de Importaciones" width="112" />
 
 **Sistema Corporativo Prioritario de Solicitudes PE/TE, Moderación e Informes, Cotizaciones, Recepción Bodega y Catálogos**
 
-![.NET 11](https://img.shields.io/badge/.NET-11.0%20WinForms%20x64-512bd4?style=for-the-badge&labelColor=2d1b69&logoColor=white)
-![SQLite WAL v3](https://img.shields.io/badge/Database-SQLite%20WAL%20v3-0d9488?style=for-the-badge&labelColor=115e59&logoColor=white)
-![Inno Setup 7](https://img.shields.io/badge/Installer-Inno%20Setup%207%20Zero--Dep-0891b2?style=for-the-badge&labelColor=164e63&logoColor=white)
-![Tests](https://img.shields.io/badge/Automated%20Tests-52%2F52%20Passed-059669?style=for-the-badge&labelColor=064e3b&logoColor=white)
-![Version](https://img.shields.io/badge/Release-v1.3.6-8b5cf6?style=for-the-badge&labelColor=4c1d95&logoColor=white)
+[![CI](https://img.shields.io/github/actions/workflow/status/barriagada666-collab/SOLICITUD_IMPORTACIONES/ci.yml?branch=main&label=CI&logo=github&style=for-the-badge&labelColor=24292f)](https://github.com/barriagada666-collab/SOLICITUD_IMPORTACIONES/actions/workflows/ci.yml) ![Version](https://img.shields.io/badge/Release-v1.3.6-8b5cf6?style=for-the-badge&labelColor=4c1d95&logoColor=white) ![.NET 11](https://img.shields.io/badge/.NET-11.0%20WinForms%20x64-512bd4?style=for-the-badge&labelColor=2d1b69&logoColor=white) ![SQLite WAL v3](https://img.shields.io/badge/Database-SQLite%20WAL%20v3-0d9488?style=for-the-badge&labelColor=115e59&logoColor=white) ![Inno Setup 7](https://img.shields.io/badge/Installer-Inno%20Setup%207%20Zero--Dep-0891b2?style=for-the-badge&labelColor=164e63&logoColor=white) [![Plataformas](https://img.shields.io/badge/Plataformas-Windows-f97316?style=for-the-badge&logoColor=white&labelColor=9a3412)](https://github.com/barriagada666-collab) [![Licencia](https://img.shields.io/badge/Licencia-MIT-ca8a04?style=for-the-badge&logoColor=white&logo=gnu&labelColor=713f12)](https://github.com/barriagada666-collab) ![Tests](https://img.shields.io/badge/Automated%20Tests-52%2F52%20Passed-059669?style=for-the-badge&labelColor=064e3b&logoColor=white)
 
 </div>
 
