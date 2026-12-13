@@ -2,6 +2,15 @@
 
 Todas las modificaciones relevantes de **Solicitud de Importaciones** se documentan en este archivo siguiendo [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) y [Versionado Semántico](https://semver.org/lang/es/).
 
+## [1.3.7] - 13-12-2026
+
+### Actualizado
+- Dependencias NuGet a su última versión estable: `Microsoft.Data.Sqlite` 11.0.1, `System.Data.OleDb` 11.0.1, `iTextSharp.LGPLv2.Core` 3.8.9, `Microsoft.NET.Test.Sdk` 18.13.0, `xunit.runner.visualstudio` 4.0.2 y `coverlet.collector` 10.1.1 (`ClosedXML` 0.105.1 y `xunit` 2.9.3 ya estaban al máximo).
+- Solución completa compilada con 0 errores y 0 advertencias bajo `TreatWarningsAsErrors` + analizadores `latest-recommended`.
+
+### Eliminado
+- `RemitentesDestinatariosDialog`: código muerto nunca invocado; la configuración de destinatarios se edita en Catálogos y los campos del pedido se conservan.
+
 ## [1.3.6] - 11-12-2026
 
 ### Mejorado
