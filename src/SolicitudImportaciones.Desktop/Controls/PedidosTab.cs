@@ -60,6 +60,7 @@ public sealed class PedidosTab : TabControlBase
     private readonly Button _btnDeParaCc;
     private readonly Button _btnGuardar;
     private readonly Button _btnPrevisualizar;
+    private readonly Button _btnPrevisualizarFicha;
     private readonly Button _btnImprimir;
     private readonly Button _btnExcel;
     private readonly Button _btnPdf;
@@ -71,6 +72,7 @@ public sealed class PedidosTab : TabControlBase
     private string _deRemitentes = string.Empty;
     private string _paraDestinatario = string.Empty;
     private string _ccDestinatario = string.Empty;
+    private IReadOnlyList<PlantaConfiguracion> _plantasCache = [];
     private bool _suppressEvents;
     private bool _isDirty;
 
@@ -324,14 +326,15 @@ public sealed class PedidosTab : TabControlBase
         bottomCard.Margin = new Padding(0, 6, 0, 0);
 
         FlowLayoutPanel fBot = new() { Dock = DockStyle.Top, AutoSize = true, WrapContents = true };
-        _btnGuardar = AppTheme.CreateButton("Guardar Solicitud", IconKind.Save, ButtonVariant.Success, (_, _) => RunSafe(() => SavePedidoAsync(), _btnGuardar), "Guardar pedido en SQLite WAL v3", ToolTipControl);
-        _btnPrevisualizar = AppTheme.CreateButton("Previsualizar", IconKind.Report, ButtonVariant.Secondary, (_, _) => RunSafe(PreviewDraftPedidoAsync, _btnPrevisualizar), "Previsualizar el documento oficial tal como está en pantalla antes de guardar o exportar", ToolTipControl);
+        _btnGuardar = AppTheme.CreateButton("Guardar Solicitud", IconKind.Save, ButtonVariant.Success, (_, _) => RunSafe(() => SavePedidoAsync(), _btnGuardar), "Guardar solicitud en SQLite WAL v3", ToolTipControl);
+        _btnPrevisualizar = AppTheme.CreateButton("Prev. Solicitud", IconKind.Order, ButtonVariant.Primary, (_, _) => RunSafe(PreviewDraftPedidoAsync, _btnPrevisualizar), "Previsualizar la solicitud oficial tal como está en pantalla antes de guardar o exportar", ToolTipControl);
+        _btnPrevisualizarFicha = AppTheme.CreateButton("Prev. Ficha", IconKind.Report, ButtonVariant.Secondary, (_, _) => PreviewDraftFicha(), "Visualizar y previsualizar la ficha resumen de la solicitud sin guardar", ToolTipControl);
         _btnImprimir = AppTheme.CreateButton("Imprimir", IconKind.Print, ButtonVariant.Secondary, (_, _) => RunSafe(PrintPedidoAsync, _btnImprimir), "Vista previa e impresión directa del documento", ToolTipControl);
-        _btnExcel = AppTheme.CreateButton("Exportar Excel", IconKind.Excel, ButtonVariant.Primary, (_, _) => RunSafe(() => ExportPedidoAsync(false), _btnExcel), "Generar planilla oficial Planta PE/TE (.xlsx)", ToolTipControl);
-        _btnPdf = AppTheme.CreateButton("Exportar PDF", IconKind.Pdf, ButtonVariant.Danger, (_, _) => RunSafe(() => ExportPedidoAsync(true), _btnPdf), "Generar comprobante PDF corporativo", ToolTipControl);
-        _btnAnular = AppTheme.CreateButton("Anular Pedido", IconKind.Ban, ButtonVariant.Warning, (_, _) => RunSafe(AnularPedidoAsync, _btnAnular), "Anular solicitud manteniendo historial", ToolTipControl);
-        _btnEliminar = AppTheme.CreateButton("Eliminar Pedido", IconKind.Trash, ButtonVariant.Danger, (_, _) => RunSafe(DeletePedidoAsync, _btnEliminar), "Eliminar solicitud sin recepciones en bodega", ToolTipControl);
-        fBot.Controls.AddRange([_btnGuardar, _btnPrevisualizar, _btnImprimir, _btnExcel, _btnPdf, _btnAnular, _btnEliminar]);
+        _btnExcel = AppTheme.CreateButton("Excel", IconKind.Excel, ButtonVariant.Primary, (_, _) => RunSafe(() => ExportPedidoAsync(false), _btnExcel), "Generar planilla oficial Planta PE/TE (.xlsx)", ToolTipControl);
+        _btnPdf = AppTheme.CreateButton("PDF", IconKind.Pdf, ButtonVariant.Danger, (_, _) => RunSafe(() => ExportPedidoAsync(true), _btnPdf), "Generar comprobante PDF corporativo", ToolTipControl);
+        _btnAnular = AppTheme.CreateButton("Anular", IconKind.Ban, ButtonVariant.Warning, (_, _) => RunSafe(AnularPedidoAsync, _btnAnular), "Anular solicitud manteniendo historial", ToolTipControl);
+        _btnEliminar = AppTheme.CreateButton("Eliminar", IconKind.Trash, ButtonVariant.Danger, (_, _) => RunSafe(DeletePedidoAsync, _btnEliminar), "Eliminar solicitud sin recepciones en bodega", ToolTipControl);
+        fBot.Controls.AddRange([_btnGuardar, _btnPrevisualizar, _btnPrevisualizarFicha, _btnImprimir, _btnExcel, _btnPdf, _btnAnular, _btnEliminar]);
         bottomCard.Controls.Add(fBot);
 
         ContextMenuHelper.AttachGridMenu(
@@ -348,7 +351,8 @@ public sealed class PedidosTab : TabControlBase
             },
             crudAndExtraActions:
             [
-                new ContextMenuEntry("Previsualizar Solicitud (Sin Guardar)...", IconKind.Report, () => RunSafe(PreviewDraftPedidoAsync, _btnPrevisualizar)),
+                new ContextMenuEntry("Previsualizar Solicitud Oficial (Sin Guardar)...", IconKind.Order, () => RunSafe(PreviewDraftPedidoAsync, _btnPrevisualizar)),
+                new ContextMenuEntry("Visualizar / Previsualizar Ficha de Solicitud...", IconKind.Info, PreviewDraftFicha),
                 new ContextMenuEntry("Imprimir Solicitud Oficial Directo...", IconKind.Print, () => RunSafe(() => PrintPedidoAsync(directPrint: true))),
                 new ContextMenuEntry("Editar Línea Completa...", IconKind.Edit, EditSelectedLine, () => CanWriteCurrentOrder() && _grid.CurrentRow?.DataBoundItem is DetallePedido, SeparatorBefore: true),
                 new ContextMenuEntry("Subir Línea (↑)", IconKind.ArrowUp, () => MoveSelectedLine(-1), () => CanWriteCurrentOrder() && _grid.CurrentRow?.DataBoundItem is DetallePedido),
@@ -371,12 +375,12 @@ public sealed class PedidosTab : TabControlBase
 
         ContextMenuEntry[] headerOrderActions =
         [
-            new ContextMenuEntry("Nueva Solicitud PE/TE", IconKind.Plus, TriggerNewOrderFromMenu, () => _session.HasPermission(PermisoSistema.CrearPedidos)),
+            new ContextMenuEntry("Previsualizar Solicitud Oficial (Sin Guardar)...", IconKind.Order, () => RunSafe(PreviewDraftPedidoAsync, _btnPrevisualizar)),
+            new ContextMenuEntry("Imprimir Solicitud Oficial Directo...", IconKind.Print, () => RunSafe(() => PrintPedidoAsync(directPrint: true))),
+            new ContextMenuEntry("Nueva Solicitud PE/TE", IconKind.Plus, TriggerNewOrderFromMenu, () => _session.HasPermission(PermisoSistema.CrearPedidos), SeparatorBefore: true),
             new ContextMenuEntry("Revisar / Editar DE, PARA y CC...", IconKind.Edit, () => RunSafe(EditPartiesAsync), () => CanWriteCurrentOrder()),
             new ContextMenuEntry("Guardar Solicitud", IconKind.Save, () => RunSafe(() => SavePedidoAsync(), _btnGuardar), () => CanWriteCurrentOrder()),
-            new ContextMenuEntry("Previsualizar Solicitud Oficial...", IconKind.Report, () => RunSafe(() => PrintPedidoAsync(directPrint: false))),
-            new ContextMenuEntry("Imprimir Solicitud Oficial Directo...", IconKind.Print, () => RunSafe(() => PrintPedidoAsync(directPrint: true))),
-            new ContextMenuEntry("Exportar Excel Oficial", IconKind.Excel, () => RunSafe(() => ExportPedidoAsync(false), _btnExcel)),
+            new ContextMenuEntry("Exportar Excel Oficial", IconKind.Excel, () => RunSafe(() => ExportPedidoAsync(false), _btnExcel), SeparatorBefore: true),
             new ContextMenuEntry("Exportar PDF Corporativo", IconKind.Pdf, () => RunSafe(() => ExportPedidoAsync(true), _btnPdf)),
             new ContextMenuEntry("Anular Solicitud", IconKind.Ban, () => RunSafe(AnularPedidoAsync, _btnAnular), () => CanAnularCurrentOrder(), SeparatorBefore: true),
             new ContextMenuEntry("Eliminar Solicitud", IconKind.Trash, () => RunSafe(DeletePedidoAsync, _btnEliminar), () => CanDeleteCurrentOrder())
@@ -517,6 +521,7 @@ public sealed class PedidosTab : TabControlBase
         _btnDeParaCc.Enabled = canWrite;
         _btnGuardar.Enabled = canWrite;
         _btnPrevisualizar.Enabled = hasSelectedOrder;
+        _btnPrevisualizarFicha.Enabled = hasSelectedOrder;
         _btnAnular.Enabled = canAnular;
         _btnEliminar.Enabled = canDelete;
         if (isAnulado && _rbEditar.Checked)
@@ -1020,8 +1025,8 @@ public sealed class PedidosTab : TabControlBase
 
     private async Task LoadDefaultPartiesForPlantaAsync(PlantaCodigo planta)
     {
-        IReadOnlyList<PlantaConfiguracion> plantas = await _app.GetPlantasConfigAsync();
-        PlantaConfiguracion cfg = plantas.FirstOrDefault(p => p.Planta == planta) ?? new PlantaConfiguracion { Planta = planta };
+        _plantasCache = await _app.GetPlantasConfigAsync();
+        PlantaConfiguracion cfg = _plantasCache.FirstOrDefault(p => p.Planta == planta) ?? new PlantaConfiguracion { Planta = planta };
         _deRemitentes = DomainNormalizer.BuildDefaultDeRemitentes(cfg);
         _paraDestinatario = cfg.DestinatarioPara;
         _ccDestinatario = cfg.DestinatarioCc;
@@ -1249,9 +1254,22 @@ public sealed class PedidosTab : TabControlBase
     private async Task PreviewDraftPedidoAsync()
     {
         PedidoImportacion draft = BuildDraftPedidoFromUi();
-        IReadOnlyList<PlantaConfiguracion> plantas = await _app.GetPlantasConfigAsync();
-        PlantaConfiguracion cfg = plantas.FirstOrDefault(p => p.Planta == draft.Planta) ?? new PlantaConfiguracion { Planta = draft.Planta };
+        _plantasCache = await _app.GetPlantasConfigAsync();
+        PlantaConfiguracion cfg = _plantasCache.FirstOrDefault(p => p.Planta == draft.Planta) ?? new PlantaConfiguracion { Planta = draft.Planta };
         DirectPrintService.ShowPrintPreviewPedido(this, draft, cfg);
+    }
+
+    private void PreviewDraftFicha()
+    {
+        PedidoImportacion draft = BuildDraftPedidoFromUi();
+        PlantaConfiguracion cfg = _plantasCache.FirstOrDefault(p => p.Planta == draft.Planta) ?? new PlantaConfiguracion { Planta = draft.Planta };
+        using Forms.EntityPreviewDialog dlg = new(
+            $"Ficha de Solicitud {draft.IdPedido} ({draft.Planta})",
+            string.IsNullOrWhiteSpace(draft.AsuntoProveedor) ? "Borrador en edición" : draft.AsuntoProveedor,
+            BuildCurrentOrderSummaryFields(),
+            _grid,
+            () => DirectPrintService.CreatePedidoPrintDocument(draft, cfg));
+        dlg.ShowDialog(this);
     }
 
     private Task PrintPedidoAsync() => PrintPedidoAsync(directPrint: false);

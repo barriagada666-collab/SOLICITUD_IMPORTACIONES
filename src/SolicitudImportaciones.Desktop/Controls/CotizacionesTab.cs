@@ -169,7 +169,8 @@ public sealed class CotizacionesTab : TabControlBase
                 new ContextMenuEntry("Nueva Cotización", IconKind.Plus, () => RunSafe(ConfirmAndStartNewQuoteAsync, _btnNueva), () => _session.HasPermission(PermisoSistema.GestionarCotizaciones), SeparatorBefore: true),
                 new ContextMenuEntry("Guardar Cotización", IconKind.Save, () => RunSafe(() => SaveQuoteAsync(), _btnGuardar), () => _session.HasPermission(PermisoSistema.GestionarCotizaciones)),
                 new ContextMenuEntry("Eliminar Cotización", IconKind.Trash, () => RunSafe(DeleteQuoteAsync, _btnEliminar), () => _editingCotId > 0 && _session.HasPermission(PermisoSistema.GestionarCotizaciones)),
-                new ContextMenuEntry("Imprimir Cotización Directo...", IconKind.Print, () => PrintCotizacion(directPrint: true), SeparatorBefore: true),
+                new ContextMenuEntry("Previsualizar Cotización Oficial...", IconKind.Order, () => PrintCotizacion(directPrint: false), SeparatorBefore: true),
+                new ContextMenuEntry("Imprimir Cotización Directo...", IconKind.Print, () => PrintCotizacion(directPrint: true)),
                 new ContextMenuEntry("Exportar Excel", IconKind.Excel, () => RunSafe(() => ExportQuoteAsync(false), _btnExcel)),
                 new ContextMenuEntry("Exportar PDF", IconKind.Pdf, () => RunSafe(() => ExportQuoteAsync(true), _btnPdf)),
                 new ContextMenuEntry("Pasar a Nuevo Pedido PE/TE", IconKind.Move, TransferToNewOrder, () => _lines.Count > 0 && _session.HasPermission(PermisoSistema.CrearPedidos))

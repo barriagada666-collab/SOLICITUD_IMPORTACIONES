@@ -18,6 +18,7 @@ public sealed class EntityPreviewDialog : Form
     private readonly Func<PrintDocument>? _customPrintDocFactory;
 
     private readonly Button _btnPreview;
+    private readonly Button? _btnPreviewDoc;
     private readonly Button _btnPrint;
     private readonly Button _btnCopy;
     private readonly Button _btnClose;
@@ -76,9 +77,17 @@ public sealed class EntityPreviewDialog : Form
         FlowLayoutPanel bar = new() { Dock = DockStyle.Fill, FlowDirection = FlowDirection.RightToLeft, WrapContents = false };
         _btnClose = AppTheme.CreateButton("Cerrar", IconKind.Close, ButtonVariant.Secondary, (_, _) => Close(), "Cerrar visor", _tip);
         _btnCopy = AppTheme.CreateButton("Copiar Texto", IconKind.Copy, ButtonVariant.Secondary, (_, _) => CopySummary(), "Copiar todos los campos al portapapeles", _tip);
-        _btnPrint = AppTheme.CreateButton("Imprimir", IconKind.Print, ButtonVariant.Gold, (_, _) => PrintNow(), "Enviar directamente a impresora", _tip);
-        _btnPreview = AppTheme.CreateButton("Previsualizar", IconKind.Report, ButtonVariant.Primary, (_, _) => PreviewPrint(), "Abrir vista previa de impresión", _tip);
-        bar.Controls.AddRange([_btnClose, _btnCopy, _btnPrint, _btnPreview]);
+        _btnPrint = AppTheme.CreateButton("Imprimir Ficha", IconKind.Print, ButtonVariant.Gold, (_, _) => PrintNow(), "Enviar ficha directamente a impresora", _tip);
+        _btnPreview = AppTheme.CreateButton("Previsualizar Ficha", IconKind.Report, ButtonVariant.Primary, (_, _) => PreviewPrint(), "Abrir vista previa de la ficha", _tip);
+        if (_customPrintDocFactory is not null)
+        {
+            _btnPreviewDoc = AppTheme.CreateButton("Previsualizar Documento", IconKind.Order, ButtonVariant.Primary, (_, _) => PreviewCustomDoc(), "Abrir vista previa del documento oficial", _tip);
+            bar.Controls.AddRange([_btnClose, _btnCopy, _btnPrint, _btnPreview, _btnPreviewDoc]);
+        }
+        else
+        {
+            bar.Controls.AddRange([_btnClose, _btnCopy, _btnPrint, _btnPreview]);
+        }
         barPanel.Controls.Add(bar);
 
         Controls.Add(host);
@@ -118,17 +127,20 @@ public sealed class EntityPreviewDialog : Form
 
     private void PreviewPrint()
     {
-        using PrintDocument doc = _customPrintDocFactory is not null
-            ? _customPrintDocFactory()
-            : DirectPrintService.CreateFichaPrintDocument(_titulo, _subtitulo, _campos, _sourceGrid);
-        DirectPrintService.ShowPreviewDialog(this, doc, $"Vista Previa — {_titulo}");
+        using PrintDocument doc = DirectPrintService.CreateFichaPrintDocument(_titulo, _subtitulo, _campos, _sourceGrid);
+        DirectPrintService.ShowPreviewDialog(this, doc, $"Vista Previa Ficha — {_titulo}");
+    }
+
+    private void PreviewCustomDoc()
+    {
+        if (_customPrintDocFactory is null) return;
+        using PrintDocument doc = _customPrintDocFactory();
+        DirectPrintService.ShowPreviewDialog(this, doc, $"Vista Previa Documento — {_titulo}");
     }
 
     private void PrintNow()
     {
-        using PrintDocument doc = _customPrintDocFactory is not null
-            ? _customPrintDocFactory()
-            : DirectPrintService.CreateFichaPrintDocument(_titulo, _subtitulo, _campos, _sourceGrid);
+        using PrintDocument doc = DirectPrintService.CreateFichaPrintDocument(_titulo, _subtitulo, _campos, _sourceGrid);
         DirectPrintService.PrintWithDialog(this, doc);
     }
 

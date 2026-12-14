@@ -138,7 +138,9 @@ public sealed class DashboardTab : TabControlBase
             onRefresh: () => RunSafe(ActivateAsync),
             crudAndExtraActions:
             [
-                new ContextMenuEntry("Nueva Solicitud PE/TE", IconKind.Plus, () => _nav.NavigateTo(1), () => _session.HasPermission(PermisoSistema.CrearPedidos)),
+                new ContextMenuEntry("Previsualizar Solicitud Oficial...", IconKind.Order, () => RunSafe(PreviewSelectedOrderDocAsync), () => _gridRecientes.CurrentRow?.DataBoundItem is PedidoImportacion),
+                new ContextMenuEntry("Imprimir Solicitud Oficial Directo...", IconKind.Print, () => RunSafe(PrintSelectedOrderDocAsync), () => _gridRecientes.CurrentRow?.DataBoundItem is PedidoImportacion),
+                new ContextMenuEntry("Nueva Solicitud PE/TE", IconKind.Plus, () => _nav.NavigateTo(1), () => _session.HasPermission(PermisoSistema.CrearPedidos), SeparatorBefore: true),
                 new ContextMenuEntry("Editar en Solicitudes PE/TE", IconKind.Edit, () =>
                 {
                     if (_gridRecientes.CurrentRow?.DataBoundItem is PedidoImportacion p) _nav.OpenOrderInEditor(p.IdPedido);
@@ -244,5 +246,26 @@ public sealed class DashboardTab : TabControlBase
 
         _gridRecientes.DataSource = res.PedidosRecientes;
         SetStatus($"Tablero actualizado: {res.TotalPedidosActivos:N0} pedidos activos, {res.TotalItemsMaestro:N0} repuestos.");
+    }
+
+    private Task PreviewSelectedOrderDocAsync() => PrintSelectedOrderDocAsync(directPrint: false);
+
+    private Task PrintSelectedOrderDocAsync() => PrintSelectedOrderDocAsync(directPrint: true);
+
+    private async Task PrintSelectedOrderDocAsync(bool directPrint)
+    {
+        if (_gridRecientes.CurrentRow?.DataBoundItem is not PedidoImportacion sel) return;
+        PedidoImportacion? full = await _app.GetPedidoCompletoAsync(sel.IdPedido);
+        if (full is null) return;
+        IReadOnlyList<PlantaConfiguracion> plantas = await _app.GetPlantasConfigAsync();
+        PlantaConfiguracion cfg = plantas.FirstOrDefault(p => p.Planta == full.Planta) ?? new PlantaConfiguracion { Planta = full.Planta };
+        if (directPrint)
+        {
+            DirectPrintService.PrintPedidoDirect(this, full, cfg);
+        }
+        else
+        {
+            DirectPrintService.ShowPrintPreviewPedido(this, full, cfg);
+        }
     }
 }

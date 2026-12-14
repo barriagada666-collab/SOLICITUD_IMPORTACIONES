@@ -443,8 +443,8 @@ internal static class Program
                         ("Proveedor / Asunto", "AMUTEC"),
                         ("Trámite", "Repuesto"),
                         ("Moneda Principal", "EURO"),
-                        ("Sub-Total Origen", "414,00"),
-                        ("Total Pesos CLP", "$ 466.893"),
+                        ("Sub-Total Origen", "414,000"),
+                        ("Total Pesos CLP", "$ 466.893,000"),
                         ("Estado", "Activo")
                     ]))
                 {

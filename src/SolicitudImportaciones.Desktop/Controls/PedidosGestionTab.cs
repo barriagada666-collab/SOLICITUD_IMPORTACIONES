@@ -270,7 +270,9 @@ public sealed class PedidosGestionTab : TabControlBase
             onRefresh: () => RunSafe(LoadSelectedOrderDetailAsync),
             crudAndExtraActions:
             [
-                new ContextMenuEntry("Editar Solicitud en PE/TE", IconKind.Edit, OpenSelectedInEditor, () => GetSelectedOrder() is not null),
+                new ContextMenuEntry("Previsualizar Solicitud Oficial...", IconKind.Order, () => RunSafe(() => PrintSelectedOrderAsync(directPrint: false)), () => GetSelectedOrder() is not null),
+                new ContextMenuEntry("Imprimir Solicitud Oficial Directo...", IconKind.Print, () => RunSafe(() => PrintSelectedOrderAsync(directPrint: true)), () => GetSelectedOrder() is not null),
+                new ContextMenuEntry("Editar Solicitud en PE/TE", IconKind.Edit, OpenSelectedInEditor, () => GetSelectedOrder() is not null, SeparatorBefore: true),
                 new ContextMenuEntry("Ir a Recepción Bodega", IconKind.Package, OpenSelectedInReception, () => GetSelectedOrder() is not null && _session.HasPermission(PermisoSistema.GestionarRecepciones))
             ]);
 

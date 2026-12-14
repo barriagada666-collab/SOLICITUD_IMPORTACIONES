@@ -46,35 +46,48 @@ public static class ContextMenuHelper
                 EntityPreviewDialog.ShowRowPreview(owner, grid.CurrentRow, docTitle(), docSubtitle(), customDocFactory);
             }
         });
-        ToolStripMenuItem miPrev = CreateItem("Previsualizar Impresión...", IconKind.Report, () =>
+        ToolStripMenuItem miPrevFicha = CreateItem("Previsualizar Ficha...", IconKind.Report, () =>
         {
-            if (customDocFactory is not null)
+            if (grid.CurrentRow is null || grid.CurrentRow.IsNewRow) return;
+            IReadOnlyList<(string Campo, string Valor)> fields = EntityPreviewDialog.ExtractFieldsFromRow(grid.CurrentRow);
+            DirectPrintService.ShowPrintPreviewFicha(owner, docTitle(), docSubtitle(), fields, grid);
+        });
+        ToolStripMenuItem miPrintFicha = CreateItem("Imprimir Ficha Directo...", IconKind.Print, () =>
+        {
+            if (grid.CurrentRow is null || grid.CurrentRow.IsNewRow) return;
+            IReadOnlyList<(string Campo, string Valor)> fields = EntityPreviewDialog.ExtractFieldsFromRow(grid.CurrentRow);
+            DirectPrintService.PrintFichaDirect(owner, docTitle(), docSubtitle(), fields, grid);
+        });
+        ToolStripMenuItem miPrevGrid = CreateItem("Previsualizar Tabla / Grilla...", IconKind.Report, () =>
+            DirectPrintService.ShowPrintPreviewGrid(owner, grid, docTitle(), docSubtitle()));
+        ToolStripMenuItem miPrintGrid = CreateItem("Imprimir Tabla / Grilla Directo...", IconKind.Print, () =>
+            DirectPrintService.PrintGridDirect(owner, grid, docTitle(), docSubtitle()));
+
+        menu.Items.Add(miVis);
+        menu.Items.Add(miPrevFicha);
+        menu.Items.Add(miPrintFicha);
+        dynamicItems.Add((miVis, () => grid.CurrentRow is not null && !grid.CurrentRow.IsNewRow));
+        dynamicItems.Add((miPrevFicha, () => grid.CurrentRow is not null && !grid.CurrentRow.IsNewRow));
+        dynamicItems.Add((miPrintFicha, () => grid.CurrentRow is not null && !grid.CurrentRow.IsNewRow));
+
+        if (customDocFactory is not null)
+        {
+            ToolStripMenuItem miPrevDoc = CreateItem("Previsualizar Documento Oficial...", IconKind.Order, () =>
             {
                 using PrintDocument doc = customDocFactory();
                 DirectPrintService.ShowPreviewDialog(owner, doc, $"Vista Previa — {docTitle()}");
-            }
-            else
-            {
-                DirectPrintService.ShowPrintPreviewGrid(owner, grid, docTitle(), docSubtitle());
-            }
-        });
-        ToolStripMenuItem miPrint = CreateItem("Imprimir Directo...", IconKind.Print, () =>
-        {
-            if (customDocFactory is not null)
+            });
+            ToolStripMenuItem miPrintDoc = CreateItem("Imprimir Documento Oficial Directo...", IconKind.Print, () =>
             {
                 using PrintDocument doc = customDocFactory();
                 DirectPrintService.PrintWithDialog(owner, doc);
-            }
-            else
-            {
-                DirectPrintService.PrintGridDirect(owner, grid, docTitle(), docSubtitle());
-            }
-        });
+            });
+            menu.Items.Add(miPrevDoc);
+            menu.Items.Add(miPrintDoc);
+        }
 
-        menu.Items.Add(miVis);
-        menu.Items.Add(miPrev);
-        menu.Items.Add(miPrint);
-        dynamicItems.Add((miVis, () => grid.CurrentRow is not null && !grid.CurrentRow.IsNewRow));
+        menu.Items.Add(miPrevGrid);
+        menu.Items.Add(miPrintGrid);
 
         if (crudAndExtraActions.Length > 0)
         {
@@ -160,32 +173,26 @@ public static class ContextMenuHelper
             using EntityPreviewDialog dlg = new(title, subtitle(), fields, null, customDocFactory);
             dlg.ShowDialog(owner);
         });
-        ToolStripMenuItem miPrev = CreateItem("Previsualizar Impresión...", IconKind.Report, () =>
+        ToolStripMenuItem miPrevFicha = CreateItem("Previsualizar Ficha...", IconKind.Report, () =>
+            DirectPrintService.ShowPrintPreviewFicha(owner, title, subtitle(), fieldsProvider()));
+        ToolStripMenuItem miPrintFicha = CreateItem("Imprimir Ficha Directo...", IconKind.Print, () =>
+            DirectPrintService.PrintFichaDirect(owner, title, subtitle(), fieldsProvider()));
+
+        menu.Items.AddRange([miVis, miPrevFicha, miPrintFicha]);
+        if (customDocFactory is not null)
         {
-            if (customDocFactory is not null)
+            ToolStripMenuItem miPrevDoc = CreateItem("Previsualizar Documento Oficial...", IconKind.Order, () =>
             {
                 using PrintDocument doc = customDocFactory();
                 DirectPrintService.ShowPreviewDialog(owner, doc, $"Vista Previa — {title}");
-            }
-            else
-            {
-                DirectPrintService.ShowPrintPreviewFicha(owner, title, subtitle(), fieldsProvider());
-            }
-        });
-        ToolStripMenuItem miPrint = CreateItem("Imprimir...", IconKind.Print, () =>
-        {
-            if (customDocFactory is not null)
+            });
+            ToolStripMenuItem miPrintDoc = CreateItem("Imprimir Documento Oficial Directo...", IconKind.Print, () =>
             {
                 using PrintDocument doc = customDocFactory();
                 DirectPrintService.PrintWithDialog(owner, doc);
-            }
-            else
-            {
-                DirectPrintService.PrintFichaDirect(owner, title, subtitle(), fieldsProvider());
-            }
-        });
-
-        menu.Items.AddRange([miVis, miPrev, miPrint]);
+            });
+            menu.Items.AddRange([miPrevDoc, miPrintDoc]);
+        }
 
         if (crudAndExtraActions.Length > 0)
         {

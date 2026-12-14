@@ -343,7 +343,7 @@ public sealed class DesktopUiAuditTests
         Assert.True(menu is not null, $"Falta menú contextual en {ownerName}");
         List<string> labels = menu.Items.OfType<ToolStripMenuItem>().Select(i => i.Text ?? string.Empty).ToList();
         Assert.True(labels.Any(l => l.Contains("Visualizar", StringComparison.OrdinalIgnoreCase)), $"Falta opción Visualizar en {ownerName}");
-        Assert.True(labels.Any(l => l.Contains("Previsualizar", StringComparison.OrdinalIgnoreCase)), $"Falta opción Previsualizar en {ownerName}");
+        Assert.True(labels.Any(l => l.Contains("Previsualizar Ficha", StringComparison.OrdinalIgnoreCase)), $"Falta opción Previsualizar Ficha en {ownerName}");
         Assert.True(labels.Any(l => l.Contains("Imprimir", StringComparison.OrdinalIgnoreCase)), $"Falta opción Imprimir en {ownerName}");
         foreach (ToolStripMenuItem mi in menu.Items.OfType<ToolStripMenuItem>())
         {

@@ -2,6 +2,14 @@
 
 Todas las modificaciones relevantes de **Solicitud de Importaciones** se documentan en este archivo siguiendo [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) y [Versionado Semántico](https://semver.org/lang/es/).
 
+## [1.4.3] - 14-12-2026
+
+### Mejorado
+- **Separación explícita entre `Previsualizar Solicitud Oficial` y `Previsualizar Ficha` en todo el sistema:**
+  - `DirectPrintService.CreatePedidoPrintDocument` ahora renderiza el formato oficial completo de la Solicitud de Importación (tabla de cabecera de 5 filas con `DE / PARA / CC`, grilla de detalle con bordes y envoltura multilínea, tabla FX de 3 columnas a 3 decimales con resaltado CLP, firmas centradas y pie paginado).
+  - En `PedidosTab`, los botones **`Prev. Solicitud`** y **`Prev. Ficha`** permiten previsualizar sin guardar ambos formatos de manera independiente; `EntityPreviewDialog` incorpora **`Previsualizar Ficha`**, **`Imprimir Ficha`** y **`Previsualizar Documento`** cuando aplica documento oficial.
+  - Menús contextuales de clic derecho actualizados globalmente (`ContextMenuHelper`, `PedidosTab`, `PedidosGestionTab`, `DashboardTab`, `RecepcionesTab`, `CotizacionesTab`, `CatalogosTab`, `MigracionMdbTab`, `SeguridadAuditoriaTab` y diálogos) separando claramente **Visualizar Ficha**, **Previsualizar Ficha**, **Imprimir Ficha**, **Previsualizar Documento Oficial** y **Previsualizar Tabla / Grilla**.
+
 ## [1.4.2] - 14-12-2026
 
 ### Agregado

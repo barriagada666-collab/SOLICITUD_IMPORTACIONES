@@ -3,6 +3,7 @@ using SolicitudImportaciones.Application.Interfaces;
 using SolicitudImportaciones.Application.Services;
 using SolicitudImportaciones.Desktop.Forms;
 using SolicitudImportaciones.Desktop.Helpers;
+using SolicitudImportaciones.Desktop.Printing;
 using SolicitudImportaciones.Desktop.Theme;
 using SolicitudImportaciones.Domain.Entities;
 using SolicitudImportaciones.Domain.Enums;
@@ -154,6 +155,8 @@ public sealed class RecepcionesTab : TabControlBase
                 new ContextMenuEntry("Registrar Ingreso Bodega...", IconKind.Package, () => RunSafe(OpenIngresoDialogAsync, _btnIngreso), () => CanModifyCurrentReception() && GetSelectedDetail() is not null),
                 new ContextMenuEntry("Marcar 100% Recibido", IconKind.Check, () => RunSafe(() => SetManualStatusAsync(EstadoRecepcion.Recibido), _btnRecibido), () => CanModifyCurrentReception() && GetSelectedDetail() is not null),
                 new ContextMenuEntry("Volver a Pendiente", IconKind.Refresh, () => RunSafe(() => SetManualStatusAsync(EstadoRecepcion.Pendiente), _btnPendiente), () => CanModifyCurrentReception() && GetSelectedDetail() is not null),
+                new ContextMenuEntry("Previsualizar Solicitud Oficial...", IconKind.Order, () => RunSafe(() => PrintCurrentPedidoAsync(directPrint: false)), () => _currentPedido is not null),
+                new ContextMenuEntry("Imprimir Solicitud Oficial Directo...", IconKind.Print, () => RunSafe(() => PrintCurrentPedidoAsync(directPrint: true)), () => _currentPedido is not null),
                 new ContextMenuEntry("Guardar N° Pedido SAP", IconKind.Save, () => RunSafe(SaveSapNumberAsync, _btnGuardarSap), () => CanModifyCurrentReception() && _currentPedido is not null, SeparatorBefore: true),
                 new ContextMenuEntry("Exportar Recepción Excel (.xlsx)", IconKind.Excel, () => RunSafe(ExportExcelAsync, _btnExcel), () => _currentPedido is not null)
             ]);
@@ -172,7 +175,9 @@ public sealed class RecepcionesTab : TabControlBase
                 ("N° Pedido SAP", _txtNumeroSap.Text.Trim())
             ],
             null,
-            new ContextMenuEntry("Guardar N° Pedido SAP", IconKind.Save, () => RunSafe(SaveSapNumberAsync, _btnGuardarSap), () => CanModifyCurrentReception() && _currentPedido is not null),
+            new ContextMenuEntry("Previsualizar Solicitud Oficial...", IconKind.Order, () => RunSafe(() => PrintCurrentPedidoAsync(directPrint: false)), () => _currentPedido is not null),
+            new ContextMenuEntry("Imprimir Solicitud Oficial Directo...", IconKind.Print, () => RunSafe(() => PrintCurrentPedidoAsync(directPrint: true)), () => _currentPedido is not null),
+            new ContextMenuEntry("Guardar N° Pedido SAP", IconKind.Save, () => RunSafe(SaveSapNumberAsync, _btnGuardarSap), () => CanModifyCurrentReception() && _currentPedido is not null, SeparatorBefore: true),
             new ContextMenuEntry("Exportar Recepción Excel", IconKind.Excel, () => RunSafe(ExportExcelAsync, _btnExcel), () => _currentPedido is not null));
     }
 
@@ -427,5 +432,20 @@ public sealed class RecepcionesTab : TabControlBase
             _settings,
             _settingsStore,
             filePath => Task.Run(() => _app.ExportRecepcionAsync(idPedido, filePath)));
+    }
+
+    private async Task PrintCurrentPedidoAsync(bool directPrint)
+    {
+        if (_currentPedido is null) return;
+        IReadOnlyList<PlantaConfiguracion> plantas = await _app.GetPlantasConfigAsync();
+        PlantaConfiguracion cfg = plantas.FirstOrDefault(p => p.Planta == _currentPedido.Planta) ?? new PlantaConfiguracion { Planta = _currentPedido.Planta };
+        if (directPrint)
+        {
+            DirectPrintService.PrintPedidoDirect(this, _currentPedido, cfg);
+        }
+        else
+        {
+            DirectPrintService.ShowPrintPreviewPedido(this, _currentPedido, cfg);
+        }
     }
 }
