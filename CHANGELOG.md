@@ -2,6 +2,14 @@
 
 Todas las modificaciones relevantes de **Solicitud de Importaciones** se documentan en este archivo siguiendo [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) y [Versionado Semántico](https://semver.org/lang/es/).
 
+## [1.4.1] - 14-12-2026
+
+### Optimizado y Reparado
+- **Lector Dual Access x64/x32 Zero-Dependencias (`MdbMigrationService`):**
+  - Mantiene ambos lectores integrados: **OLE DB 64-bit nativo** (`ACE 16/12`, `Jet 4.0`) y **lector 32-bit SysWOW64** (`Jet 4.0` incluido en Windows), informando de forma limpia el motor activo sin falsos avisos de excepción cuando el lector de 32 bits opera con éxito.
+  - Reescritura del extractor 32-bit con escritor JSON **streaming** (`StreamWriter` + `Columns/Rows`) libre de reflexión `PSObject` y sobrecarga de `ConvertTo-Json`, acelerando la extracción de `BDPañol.mdb` (14 tablas, ~8.984 ítems, 1.316 pedidos, 7.910 detalles, 9.360 anomalías reparadas en ~28 s sobre red UNC).
+  - Redondeo uniforme a **3 decimales** en importes migrados (`Subtotal`, `ValorCostoA1..4`, `Total`, `TotalPesos`, `CostoUnitario`) para total coherencia con `v1.4.x`.
+
 ## [1.4.0] - 14-12-2026
 
 ### Agregado

@@ -442,7 +442,7 @@ public sealed class MdbMigrationService : IMdbImportService
                     CodSap = sap,
                     Fecha = DomainNormalizer.ParseLegacyDate(GetObj(r, "FECHA", "fecha")),
                     Moneda = DomainNormalizer.ParseMoneda(GetStr(r, "MONEDA", "moneda")),
-                    CostoUnitario = DomainNormalizer.ParseFlexibleDecimal(GetObj(r, "COSTO_ITEM", "costo_item"))
+                    CostoUnitario = Math.Round(DomainNormalizer.ParseFlexibleDecimal(GetObj(r, "COSTO_ITEM", "costo_item")), 3, MidpointRounding.AwayFromZero)
                 });
             }
         }
@@ -500,8 +500,8 @@ public sealed class MdbMigrationService : IMdbImportService
                 string idp = GetStr(r, "Id_Pedido", "id_pedido");
                 if (string.IsNullOrEmpty(idp)) continue;
 
-                decimal subtotal = DomainNormalizer.ParseFlexibleDecimal(GetObj(r, "subtotal"));
-                decimal total = DomainNormalizer.ParseFlexibleDecimal(GetObj(r, "total"));
+                decimal subtotal = Math.Round(DomainNormalizer.ParseFlexibleDecimal(GetObj(r, "subtotal")), 3, MidpointRounding.AwayFromZero);
+                decimal total = Math.Round(DomainNormalizer.ParseFlexibleDecimal(GetObj(r, "total")), 3, MidpointRounding.AwayFromZero);
                 decimal rawDkk = DomainNormalizer.ParseFlexibleDecimal(GetObj(r, "DKK_USD_observado", "dkk_usd_observado"));
                 decimal rawEur = DomainNormalizer.ParseFlexibleDecimal(GetObj(r, "usd_euro_observado"));
                 decimal rawClp = DomainNormalizer.ParseFlexibleDecimal(GetObj(r, "USD_CLP_observado", "usd_clp_observado"));
@@ -509,6 +509,7 @@ public sealed class MdbMigrationService : IMdbImportService
 
                 (decimal dkk, decimal eur, decimal clp, decimal totPesos, bool swapped) =
                     DomainNormalizer.NormalizeLegacyOrderRates(total, rawDkk, rawEur, rawClp, rawTotPesos);
+                totPesos = Math.Round(totPesos, 3, MidpointRounding.AwayFromZero);
                 if (swapped)
                 {
                     anomalias++;
@@ -531,13 +532,13 @@ public sealed class MdbMigrationService : IMdbImportService
                     AsuntoProveedor = GetStr(r, "asunto_pedido"),
                     Subtotal = subtotal,
                     DescCostoA1 = GetStr(r, "desc_costo_a1"),
-                    ValorCostoA1 = DomainNormalizer.ParseFlexibleDecimal(GetObj(r, "valor_costo_a1")),
+                    ValorCostoA1 = Math.Round(DomainNormalizer.ParseFlexibleDecimal(GetObj(r, "valor_costo_a1")), 3, MidpointRounding.AwayFromZero),
                     DescCostoA2 = GetStr(r, "desc_costo_a2"),
-                    ValorCostoA2 = DomainNormalizer.ParseFlexibleDecimal(GetObj(r, "valor_costo_a2")),
+                    ValorCostoA2 = Math.Round(DomainNormalizer.ParseFlexibleDecimal(GetObj(r, "valor_costo_a2")), 3, MidpointRounding.AwayFromZero),
                     DescCostoA3 = GetStr(r, "desc_costo_a3"),
-                    ValorCostoA3 = DomainNormalizer.ParseFlexibleDecimal(GetObj(r, "valor_costo_a3")),
+                    ValorCostoA3 = Math.Round(DomainNormalizer.ParseFlexibleDecimal(GetObj(r, "valor_costo_a3")), 3, MidpointRounding.AwayFromZero),
                     DescCostoA4 = GetStr(r, "desc_costo_a4"),
-                    ValorCostoA4 = DomainNormalizer.ParseFlexibleDecimal(GetObj(r, "valor_costo_a4")),
+                    ValorCostoA4 = Math.Round(DomainNormalizer.ParseFlexibleDecimal(GetObj(r, "valor_costo_a4")), 3, MidpointRounding.AwayFromZero),
                     Total = total,
                     TasaDkkLibraUsd = dkk,
                     TasaUsdEuro = eur,
@@ -596,7 +597,7 @@ public sealed class MdbMigrationService : IMdbImportService
                     Proforma = GetStr(r, "PROFORMA", "proforma"),
                     PathProforma = GetStr(r, "PATH_PROFORMA", "path_proforma"),
                     Cantidad = DomainNormalizer.ParseFlexibleDecimal(GetObj(r, "CANTIDAD", "cantidad")),
-                    CostoUnitario = DomainNormalizer.ParseFlexibleDecimal(GetObj(r, "COSTO_ITEM", "costo_item")),
+                    CostoUnitario = Math.Round(DomainNormalizer.ParseFlexibleDecimal(GetObj(r, "COSTO_ITEM", "costo_item")), 3, MidpointRounding.AwayFromZero),
                     Moneda = moneda,
                     EstadoRecepcion = DomainNormalizer.ParseEstadoRecepcion(GetStr(r, "ESTADO_RECEPCION", "estado_recepcion")),
                     FechaRecepcion = fechaRec
@@ -739,12 +740,15 @@ public sealed class MdbMigrationService : IMdbImportService
         {
             try
             {
-                return await ExtractNativeOleDbAsync(mdbPath, ct).ConfigureAwait(false);
+                (Dictionary<string, List<Dictionary<string, object?>>> nativeData, string nativeProvider) =
+                    await ExtractNativeOleDbAsync(mdbPath, ct).ConfigureAwait(false);
+                warnings.Add($"Lector dual x64/x32: extracción en modo solo lectura vía {nativeProvider} (64-bit nativo).");
+                return (nativeData, nativeProvider);
             }
             catch (Exception ex) when (ex is not OperationCanceledException)
             {
                 nativeFailure = ex;
-                warnings.Add($"Extractor OLEDB x64 no disponible ({ex.Message}); usando puente seguro PowerShell 32 bits (SysWOW64).");
+                AppLogger.Info($"Lector OLE DB x64 no disponible ({ex.Message}); cambiando a lector 32-bit SysWOW64.");
             }
         }
 
@@ -861,6 +865,44 @@ public sealed class MdbMigrationService : IMdbImportService
         string tempJson = Path.Combine(Path.GetTempPath(), $"sol_imp_mdb_{Guid.NewGuid():N}.json");
         const string script = """
             $ErrorActionPreference = 'Stop'
+            $inv = [System.Globalization.CultureInfo]::InvariantCulture
+            function Write-JsonStr([System.IO.TextWriter]$w, [string]$s) {
+                $w.Write('"')
+                if (-not [string]::IsNullOrEmpty($s)) {
+                    for ($k = 0; $k -lt $s.Length; $k++) {
+                        $ch = $s[$k]
+                        $code = [int]$ch
+                        if ($ch -eq '"') { $w.Write('\"') }
+                        elseif ($ch -eq '\') { $w.Write('\\') }
+                        elseif ($ch -eq "`r") { $w.Write('\r') }
+                        elseif ($ch -eq "`n") { $w.Write('\n') }
+                        elseif ($ch -eq "`t") { $w.Write('\t') }
+                        elseif ($code -lt 32) { $w.Write(('\u{0:x4}' -f $code)) }
+                        else { $w.Write($ch) }
+                    }
+                }
+                $w.Write('"')
+            }
+            function Write-JsonVal([System.IO.TextWriter]$w, $val) {
+                if ($null -eq $val -or $val -is [DBNull]) { $w.Write('null'); return }
+                if ($val -is [bool]) { $w.Write($(if ($val) { 'true' } else { 'false' })); return }
+                if ($val -is [DateTime]) { Write-JsonStr $w $val.ToString('yyyy-MM-dd HH:mm:ss', $inv); return }
+                if ($val -is [double]) {
+                    if ([double]::IsNaN($val) -or [double]::IsInfinity($val)) { $w.Write('null') }
+                    else { $w.Write($val.ToString('R', $inv)) }
+                    return
+                }
+                if ($val -is [float]) {
+                    if ([float]::IsNaN($val) -or [float]::IsInfinity($val)) { $w.Write('null') }
+                    else { $w.Write($val.ToString('R', $inv)) }
+                    return
+                }
+                if ($val -is [int] -or $val -is [long] -or $val -is [int16] -or $val -is [byte] -or $val -is [decimal]) {
+                    $w.Write([System.Convert]::ToString($val, $inv))
+                    return
+                }
+                Write-JsonStr $w ([System.Convert]::ToString($val, $inv))
+            }
             $mdbPath = $env:SOL_IMP_MDB_PATH
             $outJson = $env:SOL_IMP_OUT_JSON
             $ext = [System.IO.Path]::GetExtension($mdbPath)
@@ -893,35 +935,54 @@ public sealed class MdbMigrationService : IMdbImportService
                 $schema = $conn.GetSchema('Tables')
                 $existing = New-Object System.Collections.Generic.HashSet[string]([System.StringComparer]::OrdinalIgnoreCase)
                 foreach ($r in $schema.Rows) { [void]$existing.Add([string]$r['TABLE_NAME']) }
-                $data = @{}
-                foreach ($t in $tables) {
-                    if (-not $existing.Contains($t)) { continue }
-                    $cmd = $conn.CreateCommand()
-                    try {
-                        $cmd.CommandText = "SELECT * FROM [$t]"
-                        $cmd.CommandTimeout = 120
-                        $rdr = $cmd.ExecuteReader()
+                $utf8NoBom = New-Object System.Text.UTF8Encoding($false)
+                $sw = New-Object System.IO.StreamWriter($outJson, $false, $utf8NoBom, 65536)
+                try {
+                    $sw.Write('{"Provider":')
+                    Write-JsonStr $sw $used
+                    $sw.Write(',"Data":{')
+                    $firstTbl = $true
+                    foreach ($t in $tables) {
+                        if (-not $existing.Contains($t)) { continue }
+                        if (-not $firstTbl) { $sw.Write(',') }
+                        $firstTbl = $false
+                        Write-JsonStr $sw $t
+                        $sw.Write(':{"Columns":[')
+                        $cmd = $conn.CreateCommand()
                         try {
-                            $rows = New-Object System.Collections.Generic.List[object]
-                            while ($rdr.Read()) {
-                                $obj = [ordered]@{}
-                                for ($i = 0; $i -lt $rdr.FieldCount; $i++) {
-                                    $val = $rdr.GetValue($i)
-                                    if ($val -is [DBNull]) { $obj[$rdr.GetName($i)] = $null }
-                                    elseif ($val -is [DateTime]) { $obj[$rdr.GetName($i)] = $val.ToString('yyyy-MM-dd HH:mm:ss', [System.Globalization.CultureInfo]::InvariantCulture) }
-                                    else { $obj[$rdr.GetName($i)] = $val }
+                            $cmd.CommandText = "SELECT * FROM [$t]"
+                            $cmd.CommandTimeout = 120
+                            $rdr = $cmd.ExecuteReader()
+                            try {
+                                $fc = $rdr.FieldCount
+                                for ($i = 0; $i -lt $fc; $i++) {
+                                    if ($i -gt 0) { $sw.Write(',') }
+                                    Write-JsonStr $sw $rdr.GetName($i)
                                 }
-                                $rows.Add($obj)
+                                $sw.Write('],"Rows":[')
+                                $firstRow = $true
+                                while ($rdr.Read()) {
+                                    if (-not $firstRow) { $sw.Write(',') }
+                                    $firstRow = $false
+                                    $sw.Write('[')
+                                    for ($i = 0; $i -lt $fc; $i++) {
+                                        if ($i -gt 0) { $sw.Write(',') }
+                                        Write-JsonVal $sw $rdr.GetValue($i)
+                                    }
+                                    $sw.Write(']')
+                                }
+                                $sw.Write(']}')
+                            } finally {
+                                $rdr.Dispose()
                             }
-                            $data[$t] = $rows
                         } finally {
-                            $rdr.Dispose()
+                            $cmd.Dispose()
                         }
-                    } finally {
-                        $cmd.Dispose()
                     }
+                    $sw.Write('}}')
+                } finally {
+                    $sw.Dispose()
                 }
-                @{ Provider = $used; Data = $data } | ConvertTo-Json -Depth 6 -Compress | Set-Content -Path $outJson -Encoding UTF8
             } catch {
                 @{ Error = "Error durante la lectura de tablas Access: $($_.Exception.Message)"; Providers = @($providers); ProviderErrors = @($providerErrors.ToArray()) } |
                     ConvertTo-Json -Depth 4 -Compress | Set-Content -Path $outJson -Encoding UTF8
@@ -1009,8 +1070,18 @@ public sealed class MdbMigrationService : IMdbImportService
 
             if (doc.RootElement.TryGetProperty("Provider", out JsonElement provEl))
             {
-                warnings.Add($"Extracción Access ejecutada con éxito vía {provEl.GetString()} (32-bit).");
+                warnings.Add($"Lector dual x64/x32: extracción en modo solo lectura vía {provEl.GetString()} (32-bit SysWOW64, sin requerir proveedor x64).");
             }
+
+            static object? ReadJsonValue(JsonElement v) => v.ValueKind switch
+            {
+                JsonValueKind.Null or JsonValueKind.Undefined => null,
+                JsonValueKind.String => v.GetString(),
+                JsonValueKind.Number => v.TryGetInt64(out long lv) ? lv : v.GetDecimal(),
+                JsonValueKind.True => true,
+                JsonValueKind.False => false,
+                _ => v.ToString()
+            };
 
             Dictionary<string, List<Dictionary<string, object?>>> result = new(StringComparer.OrdinalIgnoreCase);
             if (doc.RootElement.TryGetProperty("Data", out JsonElement dataEl) && dataEl.ValueKind == JsonValueKind.Object)
@@ -1018,22 +1089,35 @@ public sealed class MdbMigrationService : IMdbImportService
                 foreach (JsonProperty tbl in dataEl.EnumerateObject())
                 {
                     List<Dictionary<string, object?>> list = [];
-                    if (tbl.Value.ValueKind == JsonValueKind.Array)
+                    if (tbl.Value.ValueKind == JsonValueKind.Object &&
+                        tbl.Value.TryGetProperty("Columns", out JsonElement colsEl) &&
+                        tbl.Value.TryGetProperty("Rows", out JsonElement rowsEl) &&
+                        colsEl.ValueKind == JsonValueKind.Array &&
+                        rowsEl.ValueKind == JsonValueKind.Array)
+                    {
+                        string[] cols = colsEl.EnumerateArray().Select(c => c.GetString() ?? string.Empty).ToArray();
+                        foreach (JsonElement rowEl in rowsEl.EnumerateArray())
+                        {
+                            if (rowEl.ValueKind != JsonValueKind.Array) continue;
+                            Dictionary<string, object?> dict = new(cols.Length, StringComparer.OrdinalIgnoreCase);
+                            int idx = 0;
+                            foreach (JsonElement cellEl in rowEl.EnumerateArray())
+                            {
+                                if (idx >= cols.Length) break;
+                                dict[cols[idx++]] = ReadJsonValue(cellEl);
+                            }
+
+                            list.Add(dict);
+                        }
+                    }
+                    else if (tbl.Value.ValueKind == JsonValueKind.Array)
                     {
                         foreach (JsonElement rowEl in tbl.Value.EnumerateArray())
                         {
                             Dictionary<string, object?> dict = new(StringComparer.OrdinalIgnoreCase);
                             foreach (JsonProperty col in rowEl.EnumerateObject())
                             {
-                                dict[col.Name] = col.Value.ValueKind switch
-                                {
-                                    JsonValueKind.Null or JsonValueKind.Undefined => null,
-                                    JsonValueKind.String => col.Value.GetString(),
-                                    JsonValueKind.Number => col.Value.TryGetInt64(out long lv) ? lv : col.Value.GetDecimal(),
-                                    JsonValueKind.True => true,
-                                    JsonValueKind.False => false,
-                                    _ => col.Value.ToString()
-                                };
+                                dict[col.Name] = ReadJsonValue(col.Value);
                             }
 
                             list.Add(dict);
