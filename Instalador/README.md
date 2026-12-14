@@ -1,6 +1,6 @@
-# Release v1.4.3 — Solicitud de Importaciones
+# Release v1.4.4 — Solicitud de Importaciones
 
-**Versión:** `v1.4.3`<br>
+**Versión:** `v1.4.4`<br>
 **Fecha de Lanzamiento:** `14-12-2026`<br>
 **Organización:** Cambiaso Hnos. S.A.C. — Departamento de Mantención e Importaciones<br>
 **Plataforma Objetivo:** Windows 10 / Windows 11 x64 (`net11.0-windows`, Self-Contained Zero Dependencias)
@@ -9,45 +9,39 @@
 
 ## Paquetes de Distribución
 
-Los artefactos se generan automáticamente por GitHub Actions al publicar el tag `v1.4.3`:
+Los artefactos se generan automáticamente por GitHub Actions al publicar el tag `v1.4.4`:
 
 | Artefacto | Tipo | Tamaño | SHA-256 |
 | :--- | :--- | ---: | :--- |
-| **`SolicitudImportaciones_Setup_v1.4.3_x64_SelfContained.exe`** | Instalador Inno Setup 7 (Zero Dependencias) | 48,59 MB | `336237d5f6c50a9688f35d29efc300680c36cd3028a41db40ef70983f5cdb740` |
-| **`SolicitudImportaciones_Portable_v1.4.3_win-x64.zip`** | Paquete Portable Autónomo (`portable.flag`) | 67,83 MB | `259c53eca595e5fcc763a528c8428da383760f46a35dcea52bf4887071452969` |
+| **`SolicitudImportaciones_Setup_v1.4.4_x64_SelfContained.exe`** | Instalador Inno Setup 7 (Zero Dependencias) | 48,61 MB | `942c6aba75e643cf9b4123ca6fd6e5fbfc75cc7b5817d48f47ad27031533c50e` |
+| **`SolicitudImportaciones_Portable_v1.4.4_win-x64.zip`** | Paquete Portable Autónomo (`portable.flag`) | 67,85 MB | `ea54958d0ba81011a65bc6f1a74e327b9ac19cd9763af1b2ca19a9c7039100c2` |
 | **`checksums_sha256.txt`** | Sumas de verificación SHA-256 | — | — |
 
 ---
 
 ## Instalación Zero-Dependencias (Sin .NET ni Excel Instalado)
 
-1. Descargue **`SolicitudImportaciones_Setup_v1.4.3_x64_SelfContained.exe`** desde la sección [GitHub Releases](https://github.com/barriagada666-collab/SOLICITUD_IMPORTACIONES/releases).
+1. Descargue **`SolicitudImportaciones_Setup_v1.4.4_x64_SelfContained.exe`** desde la sección [GitHub Releases](https://github.com/barriagada666-collab/SOLICITUD_IMPORTACIONES/releases).
 2. Verifique opcionalmente la integridad en PowerShell:
    ```powershell
-   Get-FileHash .\SolicitudImportaciones_Setup_v1.4.3_x64_SelfContained.exe -Algorithm SHA256
+   Get-FileHash .\SolicitudImportaciones_Setup_v1.4.4_x64_SelfContained.exe -Algorithm SHA256
    ```
 3. Ejecute el instalador: el asistente preguntará siempre la carpeta de destino (por defecto **`C:\Temp\SolicitudImportaciones\`**), sin requerir permisos de administrador elevados.
 4. **Alta inicial:** en una base nueva, cree el primer administrador con usuario y contraseña propios. No existe credencial predeterminada. En bases existentes, la primera entrada después de actualizar solicita cambiar la clave de la cuenta heredada `barriagada`.
 
 ## Uso del Paquete Portable
 
-1. Descomprima **`SolicitudImportaciones_Portable_v1.4.3_win-x64.zip`** en una carpeta local o unidad USB/red con permiso de escritura.
+1. Descomprima **`SolicitudImportaciones_Portable_v1.4.4_win-x64.zip`** en una carpeta local o unidad de red/USB con permiso de escritura.
 2. Ejecute **`SolicitudImportaciones.exe`**. La presencia de **`portable.flag`** mantiene `Config\`, `Data\solicitud_importaciones.db` (SQLite WAL) y `Logs\` dentro de la carpeta portable.
 
 ---
 
-## Novedades Destacadas de `v1.4.3`
+## Novedades Destacadas de `v1.4.4`
 
-- **Separación entre `Previsualizar Solicitud Oficial` y `Previsualizar Ficha` en todo el proyecto:**
-  - La vista previa e impresión oficial (`DirectPrintService`) renderiza la hoja institucional completa de Solicitud PE/TE (cabecera de 5 filas con `DE/PARA/CC`, detalle con bordes y envoltura multilínea, tabla FX a 3 decimales, firmas centradas y pie paginado).
-  - En `PedidosTab`, los botones **`Prev. Solicitud`** y **`Prev. Ficha`** permiten previsualizar sin guardar ambos formatos de forma independiente.
-  - Todos los menús contextuales de clic derecho (`ContextMenuHelper` en módulos y diálogos) separan claramente **Visualizar Ficha**, **Previsualizar Ficha**, **Imprimir Ficha**, **Previsualizar Documento Oficial** y **Previsualizar Tabla / Grilla**.
-
-- **Lector Dual Access x64/x32 Zero-Dependencias optimizado:** soporta **OLE DB x64 nativo** y **lector 32-bit SysWOW64** (`Jet 4.0` incluido en Windows) con escritor JSON streaming de alto rendimiento y reparación automática de anomalías históricas a 3 decimales.
-
-- **CRUD completo y reordenamiento de líneas PE/TE:** edición directa en grilla o mediante `DetallePedidoDialog` para N°, Cód. SAP, Cód. Proveedor, Destino, Proforma, Denominación, Cantidad, Valor y Moneda; botones y menú contextual para **Subir**, **Bajar** y **Duplicar Línea**, con sincronización automática hacia el catálogo maestro `ITEM`.
-- **Bloque `DE / PARA / CC` editable por solicitud:** diálogo `RemitentesDestinatariosDialog` con valores predeterminados por planta y persistencia por pedido (esquema SQLite v6).
-- **Precisión de 3 decimales (`0,000` / `$ #,##0.000`)** en todos los cálculos, grillas, KPIs, Excel, PDF e Impresión Directa GDI+ (sin bloques heredados de consulta).
-- **55/55 pruebas automatizadas** aprobadas en `Debug` y `Release`; `0` advertencias y `0` errores con `WarningLevel=9999` y `TreatWarningsAsErrors=true`.
+- **Administración CRUD Completa de Usuarios (`SeguridadAuditoriaTab`):** creación, edición de nombre de usuario/nombre completo/perfil RBAC, cambio o generación segura de contraseña PBKDF2-SHA256 con botón **Ver / Generar**, activación, cambio forzado, **Desbloquear** bloqueo temporal, filtro por estado/texto, **Eliminar** protegido (bloquea auto-eliminación y retiro del último Administrador activo) y menú contextual CRUD.
+- **Nuevo Módulo 9 — Análisis e Informe de Proformas (`ProformasTab`, `Ctrl+9`):** seguimiento de proformas vinculadas a solicitudes PE/TE por fecha, planta, estado y adjunto, con grillas maestra-detalle, KPIs a 3 decimales, salto a la solicitud PE/TE, apertura de archivo adjunto, vista previa/impresión GDI+ y exportación corporativa a **Excel** y **PDF**.
+- **Separación entre `Prev. Solicitud` y `Prev. Ficha` (`v1.4.3`)** y previsualización sin guardar en Solicitudes PE/TE (`v1.4.2`).
+- **Lector Dual Access x64/x32 Zero-Dependencias optimizado (`v1.4.1`)**, **CRUD completo con reordenamiento y `DE / PARA / CC` (`v1.4.0`)** y precisión de **3 decimales (`0,000` / `$ #,##0.000`)** en todos los cálculos, exportes e impresión directa.
+- **57/57 pruebas automatizadas** aprobadas en `Debug` y `Release`; `0` advertencias y `0` errores con `WarningLevel=9999` y `TreatWarningsAsErrors=true`.
 
 Consulte el [CHANGELOG completo](https://github.com/barriagada666-collab/SOLICITUD_IMPORTACIONES/blob/main/CHANGELOG.md) y la [auditoría](https://github.com/barriagada666-collab/SOLICITUD_IMPORTACIONES/blob/main/AUDITORIA.md).

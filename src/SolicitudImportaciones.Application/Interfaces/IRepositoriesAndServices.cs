@@ -90,6 +90,14 @@ public interface IImportacionesRepository : IDisposable
     Task AnularPedidoAsync(string idPedido, string usuario, CancellationToken ct = default);
     Task DeletePedidoControladoAsync(string idPedido, string usuario, CancellationToken ct = default);
     Task UpdateNumeroPedidoSapAsync(string idPedido, string numeroPedidoSap, string usuario, CancellationToken ct = default);
+    Task<IReadOnlyList<ProformaAnalisisItem>> GetProformasAnalisisAsync(
+        PlantaCodigo? planta = null,
+        EstadoPedido? estado = null,
+        DateOnly? desde = null,
+        DateOnly? hasta = null,
+        string? filtro = null,
+        bool soloConArchivo = false,
+        CancellationToken ct = default);
 
     // Recepción en Bodega
     Task<IReadOnlyList<RecepcionItem>> GetRecepcionesItemAsync(string idPedido, int idItem, CancellationToken ct = default);
@@ -134,6 +142,8 @@ public interface IAuthRepository
     Task<Usuario?> GetUsuarioByUsernameAsync(string username, CancellationToken ct = default);
     Task<IReadOnlyList<Usuario>> GetUsuariosAsync(CancellationToken ct = default);
     Task<Usuario> SaveUsuarioAsync(Usuario usuario, string? plainPassword, string actor, CancellationToken ct = default);
+    Task DeleteUsuarioAsync(int userId, string actor, CancellationToken ct = default);
+    Task UnlockUsuarioAsync(int userId, string actor, CancellationToken ct = default);
     Task UpdatePasswordAsync(int userId, string hash, string salt, bool debeCambiarClave, string actor, CancellationToken ct = default);
     Task RegisterLoginSuccessAsync(int userId, CancellationToken ct = default);
     Task RegisterLoginFailureAsync(int userId, int intentos, DateTime? bloqueadoHastaUtc, CancellationToken ct = default);
@@ -164,4 +174,6 @@ public interface IExportService
     string ExportAuditoriaExcel(string filePath, IReadOnlyList<AuditEntry> entradas);
     string ExportInformePedidosExcel(string filePath, IReadOnlyList<PedidoImportacion> pedidos, string tituloFiltro);
     string ExportInformePedidosPdf(string filePath, IReadOnlyList<PedidoImportacion> pedidos, string tituloFiltro);
+    string ExportInformeProformasExcel(string filePath, IReadOnlyList<ProformaAnalisisItem> proformas, string tituloFiltro);
+    string ExportInformeProformasPdf(string filePath, IReadOnlyList<ProformaAnalisisItem> proformas, string tituloFiltro);
 }

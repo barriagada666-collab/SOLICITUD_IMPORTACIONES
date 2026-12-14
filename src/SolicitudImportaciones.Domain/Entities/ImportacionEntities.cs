@@ -193,3 +193,26 @@ public sealed class DashboardResumen
     public decimal MontoTotalPesosActivos { get; set; }
     public List<PedidoImportacion> PedidosRecientes { get; set; } = [];
 }
+
+/// <summary>Proyección consolidada de análisis de proformas asociadas a solicitudes PE / TE.</summary>
+public sealed class ProformaAnalisisItem
+{
+    public string Proforma { get; set; } = string.Empty;
+    public string IdPedido { get; set; } = string.Empty;
+    public PlantaCodigo Planta { get; set; } = PlantaCodigo.PE;
+    public DateOnly FechaPedido { get; set; }
+    public EstadoPedido EstadoPedido { get; set; } = EstadoPedido.Activo;
+    public TipoTramite Tramite { get; set; } = TipoTramite.Repuesto;
+    public string AsuntoProveedor { get; set; } = string.Empty;
+    public string NumeroPedidoSap { get; set; } = string.Empty;
+    public MonedaCodigo MonedaPrincipal { get; set; } = MonedaCodigo.EURO;
+    public int LineasAsociadas { get; set; }
+    public decimal CantidadTotal { get; set; }
+    public decimal MontoProforma { get; set; }
+    public decimal MontoClpEstimado { get; set; }
+    public string DestinosResumen { get; set; } = string.Empty;
+    public string PathProforma { get; set; } = string.Empty;
+    public bool TieneArchivoAdjunto => !string.IsNullOrWhiteSpace(PathProforma);
+    public string CreadoPor { get; set; } = string.Empty;
+    public List<DetallePedido> Lineas { get; set; } = [];
+}

@@ -677,6 +677,117 @@ public sealed partial class ClosedXmlExportService : SolicitudImportaciones.Appl
         return filePath;
     }
 
+    public string ExportInformeProformasExcel(string filePath, IReadOnlyList<ProformaAnalisisItem> proformas, string tituloFiltro)
+    {
+        ArgumentNullException.ThrowIfNull(proformas);
+        EnsureDirectory(filePath);
+        using XLWorkbook wb = new();
+        IXLWorksheet ws = wb.Worksheets.Add("Analisis_Proformas");
+        ConfigurePageSetup(ws, XLPageOrientation.Landscape, fitWidth: 1, fitHeight: 0);
+
+        double[] widths = [16, 14, 7.5, 11.5, 10.5, 28, 12.5, 7.5, 7.5, 14, 17, 26];
+        for (int i = 0; i < widths.Length; i++)
+        {
+            ws.Column(i + 1).Width = widths[i];
+        }
+
+        string sub = string.IsNullOrWhiteSpace(tituloFiltro)
+            ? $"Todas las proformas ({proformas.Count} registros)"
+            : $"{tituloFiltro} ({proformas.Count} registros)";
+        WriteCorporateBanner(ws, 12, "INFORME Y ANÁLISIS DE PROFORMAS", sub, wordmarkEndCol: 2);
+
+        WriteTableHeaderRow(
+            ws,
+            4,
+            ["N° Proforma", "N° Solicitud", "Pl.", "Fecha", "Estado", "Proveedor / Asunto", "Pedido SAP", "Líneas", "Mon.", "Monto Orig.", "Monto CLP", "Archivo Adjunto"],
+            PetrolDark,
+            23);
+        ws.SheetView.FreezeRows(4);
+        ws.PageSetup.SetRowsToRepeatAtTop(1, 4);
+
+        int r = 5;
+        decimal sumClp = 0m;
+        for (int i = 0; i < proformas.Count; i++)
+        {
+            ProformaAnalisisItem item = proformas[i];
+            ws.Cell(r, 1).Value = item.Proforma;
+            ws.Cell(r, 2).Value = item.IdPedido;
+            ws.Cell(r, 3).Value = item.Planta.ToString();
+            ws.Cell(r, 4).Value = item.FechaPedido.ToString("dd-MM-yyyy", CultureInfo.InvariantCulture);
+            ws.Cell(r, 5).Value = item.EstadoPedido.ToString();
+            ws.Cell(r, 6).Value = item.AsuntoProveedor;
+            ws.Cell(r, 7).Value = item.NumeroPedidoSap;
+            ws.Cell(r, 8).Value = item.LineasAsociadas;
+            ws.Cell(r, 9).Value = item.MonedaPrincipal.ToString();
+            ws.Cell(r, 10).Value = (double)item.MontoProforma;
+            ws.Cell(r, 11).Value = (double)item.MontoClpEstimado;
+            ws.Cell(r, 12).Value = string.IsNullOrWhiteSpace(item.PathProforma) ? "Sin archivo" : item.PathProforma;
+
+            ws.Cell(r, 1).Style.Alignment.Horizontal = XLAlignmentHorizontalValues.Left;
+            ws.Cell(r, 2).Style.Alignment.Horizontal = XLAlignmentHorizontalValues.Center;
+            ws.Cell(r, 3).Style.Alignment.Horizontal = XLAlignmentHorizontalValues.Center;
+            ws.Cell(r, 4).Style.Alignment.Horizontal = XLAlignmentHorizontalValues.Center;
+            ws.Cell(r, 5).Style.Alignment.Horizontal = XLAlignmentHorizontalValues.Center;
+            ws.Cell(r, 6).Style.Alignment.WrapText = true;
+            ws.Cell(r, 7).Style.Alignment.Horizontal = XLAlignmentHorizontalValues.Center;
+            ws.Cell(r, 8).Style.NumberFormat.Format = "#,##0";
+            ws.Cell(r, 8).Style.Alignment.Horizontal = XLAlignmentHorizontalValues.Center;
+            ws.Cell(r, 9).Style.Alignment.Horizontal = XLAlignmentHorizontalValues.Center;
+            ws.Cell(r, 10).Style.NumberFormat.Format = "#,##0.000";
+            ws.Cell(r, 10).Style.Alignment.Horizontal = XLAlignmentHorizontalValues.Right;
+            ws.Cell(r, 11).Style.NumberFormat.Format = "$ #,##0.000";
+            ws.Cell(r, 11).Style.Alignment.Horizontal = XLAlignmentHorizontalValues.Right;
+            ws.Cell(r, 12).Style.Alignment.WrapText = true;
+
+            ApplyDetailRowStyle(ws.Range(r, 1, r, 12), isAlt: i % 2 == 1);
+            ws.Row(r).Height = CalculateWrappedRowHeight((item.AsuntoProveedor, 28.0), (item.PathProforma, 26.0));
+
+            if (item.EstadoPedido != EstadoPedido.Anulado)
+            {
+                sumClp += item.MontoClpEstimado;
+            }
+
+            r++;
+        }
+
+        if (proformas.Count > 0)
+        {
+            r++;
+            ws.Cell(r, 7).Value = "TOTAL PROFORMADO ACTIVO CLP :";
+            IXLRange totLbl = ws.Range(r, 7, r, 10).Merge();
+            totLbl.Style.Font.Bold = true;
+            totLbl.Style.Font.FontColor = XLColor.White;
+            totLbl.Style.Fill.BackgroundColor = PetrolDark;
+            totLbl.Style.Alignment.Horizontal = XLAlignmentHorizontalValues.Right;
+            totLbl.Style.Alignment.Vertical = XLAlignmentVerticalValues.Center;
+
+            ws.Cell(r, 11).Value = (double)sumClp;
+            ws.Cell(r, 11).Style.Font.Bold = true;
+            ws.Cell(r, 11).Style.Font.FontColor = BannerNavy;
+            ws.Cell(r, 11).Style.NumberFormat.Format = "$ #,##0.000";
+            ws.Cell(r, 11).Style.Fill.BackgroundColor = GoldSoftFill;
+            ws.Cell(r, 11).Style.Alignment.Horizontal = XLAlignmentHorizontalValues.Right;
+            ws.Cell(r, 11).Style.Alignment.Vertical = XLAlignmentVerticalValues.Center;
+
+            IXLRange totRng = ws.Range(r, 7, r, 11);
+            totRng.Style.Border.OutsideBorder = XLBorderStyleValues.Medium;
+            totRng.Style.Border.OutsideBorderColor = GoldAccent;
+            ws.Row(r).Height = 24;
+        }
+        else
+        {
+            ws.Cell(r, 1).Value = "No existen proformas para los filtros indicados.";
+            IXLRange emptyRng = ws.Range(r, 1, r, 12).Merge();
+            emptyRng.Style.Font.Italic = true;
+            emptyRng.Style.Alignment.Horizontal = XLAlignmentHorizontalValues.Center;
+            ApplyDetailRowStyle(emptyRng, isAlt: false);
+            ws.Row(r).Height = 22;
+        }
+
+        wb.SaveAs(filePath);
+        return filePath;
+    }
+
     private static void ConfigurePageSetup(IXLWorksheet ws, XLPageOrientation orientation, int fitWidth, int fitHeight)
     {
         ws.Style.Font.FontName = "Segoe UI";

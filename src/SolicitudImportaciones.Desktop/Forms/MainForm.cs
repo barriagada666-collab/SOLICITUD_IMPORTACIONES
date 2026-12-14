@@ -168,7 +168,8 @@ public sealed class MainForm : Form, INavigationBridge
             new RecepcionesTab(_app, _session, _settings, _settingsStore),
             new CatalogosTab(_app, _session),
             new MigracionMdbTab(_app, _session, _settingsStore, _settings),
-            new SeguridadAuditoriaTab(_app, _session, _settings, _settingsStore)
+            new SeguridadAuditoriaTab(_app, _session, _settings, _settingsStore),
+            new ProformasTab(_app, _session, _settings, this, _settingsStore)
         ];
 
         for (int i = 0; i < _modules.Length; i++)
@@ -187,7 +188,8 @@ public sealed class MainForm : Form, INavigationBridge
             (4, "Recepción Bodega", IconKind.Package, PermisoSistema.ConsultarInformacion, "Ingresos parciales y N° Pedido SAP (Ctrl+5)"),
             (5, "Catálogos y Plantas", IconKind.Catalog, PermisoSistema.ConsultarInformacion, "Repuestos, grupos, destinos y firmantes (Ctrl+6)"),
             (6, "Migración Access", IconKind.Database, PermisoSistema.MigrarBaseDatos, "Auditoría y migración desde BDPañol.mdb (Ctrl+7)"),
-            (7, "Seguridad y Auditoría", IconKind.Shield, PermisoSistema.AdministrarSeguridad, "Usuarios, perfiles RBAC y bitácora (Ctrl+8)")
+            (7, "Seguridad y Auditoría", IconKind.Shield, PermisoSistema.AdministrarSeguridad, "Usuarios, perfiles RBAC y bitácora (Ctrl+8)"),
+            (8, "Análisis Proformas", IconKind.Link, PermisoSistema.ConsultarInformacion, "Informe y seguimiento de proformas asociadas a solicitudes (Ctrl+9)")
         ];
 
         // Se agregan en orden inverso para DockStyle.Top ordenado de arriba hacia abajo
@@ -458,7 +460,7 @@ public sealed class MainForm : Form, INavigationBridge
             return;
         }
 
-        if (e.Control && e.KeyCode >= Keys.D1 && e.KeyCode <= Keys.D8)
+        if (e.Control && e.KeyCode >= Keys.D1 && e.KeyCode <= Keys.D9)
         {
             e.SuppressKeyPress = true;
             int idx = e.KeyCode - Keys.D1;

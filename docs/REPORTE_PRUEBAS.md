@@ -1,4 +1,17 @@
-# Reporte de pruebas — preparación de Release `1.4.0`
+# Reporte de pruebas — preparación de Release `1.4.4`
+
+## Validación Administración CRUD de Usuarios y Módulo Análisis de Proformas (`v1.4.4`)
+
+Entorno: Windows x64, .NET SDK `11.0.101`, `TreatWarningsAsErrors=true`, `AnalysisLevel=latest-recommended`, Inno Setup `7.1.1`.
+
+| Comando / configuración | Resultado |
+| --- | --- |
+| `dotnet build SolicitudImportaciones.sln -c Debug --no-restore` | Correcto; 0 advertencias, 0 errores |
+| `dotnet build SolicitudImportaciones.sln -c Release --no-restore` | Correcto; 0 advertencias, 0 errores |
+| `dotnet test SolicitudImportaciones.sln -c Debug --no-build --blame-hang-timeout 180s` | 57 aprobadas, 0 fallidas, 0 omitidas (19 s) |
+| `dotnet test SolicitudImportaciones.sln -c Release --no-build --blame-hang-timeout 120s` | 57 aprobadas, 0 fallidas, 0 omitidas (20 s) |
+| Pruebas específicas `v1.4.4` (`UsuariosCrudCompletoYAnalisisProformasConExportesFuncionan`, `SeguridadAdminCrudYModuloProformasUiFuncionanCorrectamente`) | Aprobadas en Debug y Release |
+| `.\scripts\Build-Release.ps1` (Inno Setup 7 + Portable ZIP) | Instalador (`48,61 MB`) y Portable (`67,85 MB`) generados con `checksums_sha256.txt` |
 
 ## Validación CRUD completo, 3 decimales y DE/PARA/CC (v1.4.0)
 

@@ -2,6 +2,21 @@
 
 Todas las modificaciones relevantes de **Solicitud de Importaciones** se documentan en este archivo siguiendo [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) y [Versionado Semántico](https://semver.org/lang/es/).
 
+## [1.4.4] - 14-12-2026
+
+### Agregado
+- **Administración CRUD Completa de Usuarios (`SeguridadAuditoriaTab`):**
+  - Búsqueda en vivo (`_txtBuscarUsuario`) y filtro por estado (`Todos`, `Activos`, `Inactivos`, `Bloqueados`).
+  - Edición completa de cuentas incluyendo `NombreUsuario` (validando duplicados), `NombreCompleto`, `PerfilId`, activación/desactivación, cambio forzado de clave, contraseña PBKDF2-SHA256 con botón **Ver** y **Generar** (`RandomNumberGenerator`), **Desbloquear** intentos fallidos y **Eliminar** protegido (bloquea auto-eliminación y desactivación/retiro del último Administrador activo).
+  - Menú contextual de clic derecho ampliado sobre grilla y panel de formulario.
+- **Nuevo Módulo 9 — Análisis e Informe de Proformas (`ProformasTab`, `Ctrl+9`):**
+  - Consulta maestra-detalle de proformas vinculadas a solicitudes PE/TE filtrable por Planta (`PE`/`TE`), Estado, rango de fechas, solo con archivo adjunto y búsqueda de texto.
+  - KPIs en tiempo real, apertura directa de la Solicitud PE/TE en `Ctrl+2`, apertura de archivo/carpeta adjunta, vista previa e impresión directa GDI+ (`DirectPrintService`) y exportación corporativa a **Excel (`.xlsx`)** y **PDF** con precisión de **3 decimales**.
+  - Menú contextual completo de clic derecho en grillas maestra y detalle.
+
+### Pruebas
+- Nueva prueba de integración `UsuariosCrudCompletoYAnalisisProformasConExportesFuncionan` y nueva prueba UI `SeguridadAdminCrudYModuloProformasUiFuncionanCorrectamente`.
+
 ## [1.4.3] - 14-12-2026
 
 ### Mejorado

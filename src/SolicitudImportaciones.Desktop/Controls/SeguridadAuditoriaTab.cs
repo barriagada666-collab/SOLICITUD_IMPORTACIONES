@@ -1,3 +1,4 @@
+using System.Security.Cryptography;
 using SolicitudImportaciones.Application.Interfaces;
 using SolicitudImportaciones.Application.Services;
 using SolicitudImportaciones.Desktop.Helpers;
@@ -19,16 +20,24 @@ public sealed class SeguridadAuditoriaTab : TabControlBase
     private bool _suppressSelection;
 
     // Tab 1: Usuarios
+    private readonly TextBox _txtBuscarUsuario;
+    private readonly ComboBox _cbEstadoUsuario;
     private readonly DoubleBufferedDataGridView _gridUsuarios;
     private readonly TextBox _txtUsername;
     private readonly TextBox _txtFullName;
     private readonly ComboBox _cbPerfil;
     private readonly TextBox _txtPassword;
+    private readonly Button _btnVerClave;
+    private readonly Button _btnGenerarClave;
     private readonly CheckBox _chkActivo;
     private readonly CheckBox _chkCambiarClave;
+    private readonly Label _lblInfoBloqueo;
     private readonly Button _btnNuevoUsuario;
     private readonly Button _btnGuardarUsuario;
+    private readonly Button _btnDesbloquearUsuario;
+    private readonly Button _btnEliminarUsuario;
     private int _selectedUserId;
+    private List<Usuario> _allUsuarios = [];
     private List<PerfilRol> _perfiles = [];
 
     // Tab 2: Perfiles RBAC
@@ -64,43 +73,69 @@ public sealed class SeguridadAuditoriaTab : TabControlBase
         uLayout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 60));
         uLayout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 40));
 
-        Panel uCard = AppTheme.CreateCard("USUARIOS REGISTRADOS"); uCard.Dock = DockStyle.Fill; uCard.Padding = new Padding(6);
+        Panel uCard = AppTheme.CreateCard("USUARIOS REGISTRADOS (Doble clic para editar)"); uCard.Dock = DockStyle.Fill; uCard.Padding = new Padding(6);
+        TableLayoutPanel uLeftTbl = new() { Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 2 };
+        uLeftTbl.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+        uLeftTbl.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
+
+        FlowLayoutPanel uFilterBar = new() { Dock = DockStyle.Fill, AutoSize = true, WrapContents = true, Margin = new Padding(0, 2, 0, 6) };
+        _txtBuscarUsuario = AppTheme.CreateTextBox(190, "Buscar usuario, nombre o perfil...");
+        _txtBuscarUsuario.TextChanged += (_, _) => ApplyUsuarioFilter();
+        _cbEstadoUsuario = AppTheme.CreateComboBox(115);
+        _cbEstadoUsuario.Items.AddRange(["Todos", "Activos", "Inactivos", "Bloqueados"]);
+        _cbEstadoUsuario.SelectedIndex = 0;
+        _cbEstadoUsuario.SelectedIndexChanged += (_, _) => ApplyUsuarioFilter();
+        uFilterBar.Controls.Add(new Label { Text = "Filtrar:", Font = AppTheme.FontSmallBold, AutoSize = true, Margin = new Padding(0, 7, 4, 0) });
+        uFilterBar.Controls.Add(_txtBuscarUsuario);
+        uFilterBar.Controls.Add(new Label { Text = "Estado:", Font = AppTheme.FontSmallBold, AutoSize = true, Margin = new Padding(8, 7, 4, 0) });
+        uFilterBar.Controls.Add(_cbEstadoUsuario);
+
         _gridUsuarios = new DoubleBufferedDataGridView { Dock = DockStyle.Fill, MultiSelect = false };
         AppTheme.StyleGrid(_gridUsuarios, readOnly: true);
-        _gridUsuarios.Columns.Add(new DataGridViewTextBoxColumn { Name = "Id", HeaderText = "ID", Width = 50 });
-        _gridUsuarios.Columns.Add(new DataGridViewTextBoxColumn { Name = "User", HeaderText = "Usuario", Width = 115 });
-        _gridUsuarios.Columns.Add(new DataGridViewTextBoxColumn { Name = "Nombre", HeaderText = "Nombre Completo", Width = 185 });
-        _gridUsuarios.Columns.Add(new DataGridViewTextBoxColumn { Name = "Perfil", HeaderText = "Perfil RBAC", Width = 145 });
-        _gridUsuarios.Columns.Add(new DataGridViewTextBoxColumn { Name = "Activo", HeaderText = "Estado", Width = 80 });
-        _gridUsuarios.Columns.Add(new DataGridViewTextBoxColumn { Name = "Ultimo", HeaderText = "Último Acceso", Width = 135 });
+        _gridUsuarios.Columns.Add(new DataGridViewTextBoxColumn { Name = "Id", HeaderText = "ID", Width = 44 });
+        _gridUsuarios.Columns.Add(new DataGridViewTextBoxColumn { Name = "User", HeaderText = "Usuario", Width = 105 });
+        _gridUsuarios.Columns.Add(new DataGridViewTextBoxColumn { Name = "Nombre", HeaderText = "Nombre Completo", AutoSizeMode = DataGridViewAutoSizeColumnMode.Fill, MinimumWidth = 155 });
+        _gridUsuarios.Columns.Add(new DataGridViewTextBoxColumn { Name = "Perfil", HeaderText = "Perfil RBAC", Width = 128 });
+        _gridUsuarios.Columns.Add(new DataGridViewTextBoxColumn { Name = "Activo", HeaderText = "Estado", Width = 84 });
+        _gridUsuarios.Columns.Add(new DataGridViewTextBoxColumn { Name = "Ultimo", HeaderText = "Último Acceso", Width = 142 });
         _gridUsuarios.SelectionChanged += (_, _) => OnUsuarioSelected();
-        uCard.Controls.Add(_gridUsuarios);
-        _gridUsuarios.BringToFront();
+        _gridUsuarios.CellDoubleClick += (_, e) => { if (e.RowIndex >= 0) FocusUserEditor(); };
+        uLeftTbl.Controls.Add(uFilterBar, 0, 0);
+        uLeftTbl.Controls.Add(_gridUsuarios, 0, 1);
+        uCard.Controls.Add(uLeftTbl);
+        uLeftTbl.BringToFront();
 
-        Panel uForm = AppTheme.CreateCard("CREDENCIALES Y ROL DE USUARIO"); uForm.Dock = DockStyle.Fill;
+        Panel uForm = AppTheme.CreateCard("CREDENCIALES Y ROL DE USUARIO (CRUD COMPLETO)"); uForm.Dock = DockStyle.Fill;
         FlowLayoutPanel uf = new() { Dock = DockStyle.Fill, FlowDirection = FlowDirection.TopDown, WrapContents = false, AutoScroll = true, Padding = new Padding(4, 10, 4, 4) };
         uf.Controls.Add(new Label { Text = "Nombre de Usuario :", Font = AppTheme.FontBodyBold, AutoSize = true });
-        _txtUsername = AppTheme.CreateTextBox(300, "ej. jperez"); uf.Controls.Add(_txtUsername);
+        _txtUsername = AppTheme.CreateTextBox(310, "ej. jperez"); uf.Controls.Add(_txtUsername);
 
         uf.Controls.Add(new Label { Text = "Nombre Completo :", Font = AppTheme.FontBodyBold, AutoSize = true, Margin = new Padding(0, 8, 0, 0) });
-        _txtFullName = AppTheme.CreateTextBox(300, "Nombre y Apellido"); uf.Controls.Add(_txtFullName);
+        _txtFullName = AppTheme.CreateTextBox(310, "Nombre y Apellido"); uf.Controls.Add(_txtFullName);
 
         uf.Controls.Add(new Label { Text = "Perfil / Rol RBAC :", Font = AppTheme.FontBodyBold, AutoSize = true, Margin = new Padding(0, 8, 0, 0) });
-        _cbPerfil = AppTheme.CreateComboBox(300); uf.Controls.Add(_cbPerfil);
+        _cbPerfil = AppTheme.CreateComboBox(310); uf.Controls.Add(_cbPerfil);
 
         uf.Controls.Add(new Label { Text = "Contraseña (vacía para conservar) :", Font = AppTheme.FontBodyBold, AutoSize = true, Margin = new Padding(0, 8, 0, 0) });
-        _txtPassword = AppTheme.CreateTextBox(300, "Mín. 8 caracteres, letras y números");
+        FlowLayoutPanel pwdRow = new() { AutoSize = true, WrapContents = true, Margin = new Padding(0, 2, 0, 0) };
+        _txtPassword = AppTheme.CreateTextBox(190, "Mín. 8 caracteres, letras y números");
         _txtPassword.UseSystemPasswordChar = true;
-        uf.Controls.Add(_txtPassword);
+        _btnVerClave = AppTheme.CreateButton("Ver", IconKind.Search, ButtonVariant.Secondary, (_, _) => TogglePasswordVisibility(), "Mostrar u ocultar la contraseña ingresada", ToolTipControl, height: 28);
+        _btnGenerarClave = AppTheme.CreateButton("Generar", IconKind.Refresh, ButtonVariant.Secondary, (_, _) => GenerateStrongPassword(), "Generar contraseña aleatoria segura y mostrarla", ToolTipControl, height: 28);
+        pwdRow.Controls.AddRange([_txtPassword, _btnVerClave, _btnGenerarClave]);
+        uf.Controls.Add(pwdRow);
 
         _chkActivo = new CheckBox { Text = "Cuenta Activa", Checked = true, Font = AppTheme.FontBodyBold, AutoSize = true, Margin = new Padding(0, 8, 0, 0) };
-        _chkCambiarClave = new CheckBox { Text = "Exigir cambio de clave en próximo inicio", Font = AppTheme.FontSmallBold, AutoSize = true, Margin = new Padding(0, 4, 0, 10) };
-        uf.Controls.AddRange([_chkActivo, _chkCambiarClave]);
+        _chkCambiarClave = new CheckBox { Text = "Exigir cambio de clave en próximo inicio", Font = AppTheme.FontSmallBold, AutoSize = true, Margin = new Padding(0, 4, 0, 4) };
+        _lblInfoBloqueo = new Label { Text = "Estado de seguridad: Normal", Font = AppTheme.FontSmall, ForeColor = AppTheme.TextSecondary, AutoSize = true, Margin = new Padding(0, 2, 0, 10) };
+        uf.Controls.AddRange([_chkActivo, _chkCambiarClave, _lblInfoBloqueo]);
 
         FlowLayoutPanel uBtns = new() { AutoSize = true, WrapContents = true };
-        _btnNuevoUsuario = AppTheme.CreateButton("Nuevo Usuario", IconKind.Plus, ButtonVariant.Secondary, (_, _) => ClearUserForm(), "Prepara el formulario para crear un usuario nuevo", ToolTipControl);
-        _btnGuardarUsuario = AppTheme.CreateButton("Guardar Usuario", IconKind.Save, ButtonVariant.Success, (_, _) => RunSafe(SaveUsuarioAsync, _btnGuardarUsuario), "Crea o actualiza usuario y contraseña PBKDF2", ToolTipControl);
-        uBtns.Controls.AddRange([_btnNuevoUsuario, _btnGuardarUsuario]);
+        _btnNuevoUsuario = AppTheme.CreateButton("Nuevo", IconKind.Plus, ButtonVariant.Secondary, (_, _) => ClearUserForm(), "Prepara el formulario para crear un usuario nuevo", ToolTipControl);
+        _btnGuardarUsuario = AppTheme.CreateButton("Guardar", IconKind.Save, ButtonVariant.Success, (_, _) => RunSafe(SaveUsuarioAsync, _btnGuardarUsuario), "Crea o actualiza usuario y contraseña PBKDF2", ToolTipControl);
+        _btnDesbloquearUsuario = AppTheme.CreateButton("Desbloquear", IconKind.Check, ButtonVariant.Primary, (_, _) => RunSafe(UnlockSelectedUsuarioAsync, _btnDesbloquearUsuario), "Reinicia intentos fallidos y desbloquea la cuenta", ToolTipControl);
+        _btnEliminarUsuario = AppTheme.CreateButton("Eliminar", IconKind.Trash, ButtonVariant.Danger, (_, _) => RunSafe(DeleteSelectedUsuarioAsync, _btnEliminarUsuario), "Elimina permanentemente la cuenta seleccionada", ToolTipControl);
+        uBtns.Controls.AddRange([_btnNuevoUsuario, _btnGuardarUsuario, _btnDesbloquearUsuario, _btnEliminarUsuario]);
         uf.Controls.Add(uBtns);
         uForm.Controls.Add(uf);
         uf.BringToFront();
@@ -226,8 +261,33 @@ public sealed class SeguridadAuditoriaTab : TabControlBase
             crudAndExtraActions:
             [
                 new ContextMenuEntry("Nuevo Usuario", IconKind.Plus, ClearUserForm, () => _session.HasPermission(PermisoSistema.AdministrarSeguridad)),
-                new ContextMenuEntry("Guardar Usuario Actual", IconKind.Save, () => RunSafe(SaveUsuarioAsync, _btnGuardarUsuario), () => _session.HasPermission(PermisoSistema.AdministrarSeguridad))
+                new ContextMenuEntry("Guardar Cambios del Usuario", IconKind.Save, () => RunSafe(SaveUsuarioAsync, _btnGuardarUsuario), () => _session.HasPermission(PermisoSistema.AdministrarSeguridad)),
+                new ContextMenuEntry("Generar Nueva Contraseña Segura", IconKind.Refresh, GenerateStrongPassword, () => _session.HasPermission(PermisoSistema.AdministrarSeguridad) && _selectedUserId > 0, SeparatorBefore: true),
+                new ContextMenuEntry("Activar / Desactivar Cuenta", IconKind.Edit, () => RunSafe(ToggleActiveSelectedUsuarioAsync), () => _session.HasPermission(PermisoSistema.AdministrarSeguridad) && _selectedUserId > 0),
+                new ContextMenuEntry("Desbloquear Cuenta / Reset Intentos", IconKind.Check, () => RunSafe(UnlockSelectedUsuarioAsync, _btnDesbloquearUsuario), () => _session.HasPermission(PermisoSistema.AdministrarSeguridad) && _selectedUserId > 0),
+                new ContextMenuEntry("Eliminar Usuario...", IconKind.Trash, () => RunSafe(DeleteSelectedUsuarioAsync, _btnEliminarUsuario), () => _session.HasPermission(PermisoSistema.AdministrarSeguridad) && _selectedUserId > 0, SeparatorBefore: true)
             ]);
+
+        ContextMenuHelper.AttachContainerMenu(
+            uForm,
+            this,
+            "Gestión de Usuario y Credenciales",
+            () => _selectedUserId > 0 ? $"Usuario #{_selectedUserId}: {_txtUsername.Text.Trim()}" : "Nuevo Usuario",
+            () =>
+            [
+                ("ID", _selectedUserId > 0 ? _selectedUserId.ToString(System.Globalization.CultureInfo.InvariantCulture) : "Nuevo"),
+                ("Usuario", _txtUsername.Text.Trim()),
+                ("Nombre Completo", _txtFullName.Text.Trim()),
+                ("Perfil RBAC", (_cbPerfil.SelectedItem as PerfilRol)?.Nombre ?? "—"),
+                ("Cuenta Activa", _chkActivo.Checked ? "Sí" : "No"),
+                ("Exigir Cambio Clave", _chkCambiarClave.Checked ? "Sí" : "No"),
+                ("Estado Seguridad", _lblInfoBloqueo.Text)
+            ],
+            null,
+            new ContextMenuEntry("Nuevo Usuario", IconKind.Plus, ClearUserForm, () => _session.HasPermission(PermisoSistema.AdministrarSeguridad)),
+            new ContextMenuEntry("Guardar Usuario", IconKind.Save, () => RunSafe(SaveUsuarioAsync, _btnGuardarUsuario), () => _session.HasPermission(PermisoSistema.AdministrarSeguridad)),
+            new ContextMenuEntry("Desbloquear Cuenta", IconKind.Check, () => RunSafe(UnlockSelectedUsuarioAsync, _btnDesbloquearUsuario), () => _session.HasPermission(PermisoSistema.AdministrarSeguridad) && _selectedUserId > 0),
+            new ContextMenuEntry("Eliminar Usuario...", IconKind.Trash, () => RunSafe(DeleteSelectedUsuarioAsync, _btnEliminarUsuario), () => _session.HasPermission(PermisoSistema.AdministrarSeguridad) && _selectedUserId > 0));
 
         ContextMenuHelper.AttachGridMenu(
             _gridPerfiles,
@@ -270,13 +330,15 @@ public sealed class SeguridadAuditoriaTab : TabControlBase
     public override void RefreshPermissions()
     {
         bool canSec = _session.HasPermission(PermisoSistema.AdministrarSeguridad);
-        EnsureAdminOrWarn(_session, PermisoSistema.AdministrarSeguridad, _btnNuevoUsuario, _btnGuardarUsuario, _btnNuevoPerfil, _btnGuardarPerfil, _btnBuscarAudit, _btnExportAudit);
-        _txtUsername.ReadOnly = !canSec || _selectedUserId > 0;
+        EnsureAdminOrWarn(_session, PermisoSistema.AdministrarSeguridad, _btnNuevoUsuario, _btnGuardarUsuario, _btnVerClave, _btnGenerarClave, _btnNuevoPerfil, _btnGuardarPerfil, _btnBuscarAudit, _btnExportAudit);
+        _txtUsername.ReadOnly = !canSec;
         _txtFullName.ReadOnly = !canSec;
         _cbPerfil.Enabled = canSec;
         _txtPassword.ReadOnly = !canSec;
         _chkActivo.Enabled = canSec;
         _chkCambiarClave.Enabled = canSec;
+        _btnDesbloquearUsuario.Enabled = canSec && _selectedUserId > 0;
+        _btnEliminarUsuario.Enabled = canSec && _selectedUserId > 0;
         _txtPerfilNombre.ReadOnly = !canSec;
         _txtPerfilDesc.ReadOnly = !canSec;
         _chkPermisos.Enabled = canSec;
@@ -337,11 +399,34 @@ public sealed class SeguridadAuditoriaTab : TabControlBase
 
     private async Task LoadUsuariosAsync(int? selectId = null)
     {
-        IReadOnlyList<Usuario> users = await _app.GetUsuariosAsync();
-        DataGridViewRow[] rows = new DataGridViewRow[users.Count];
-        for (int i = 0; i < users.Count; i++)
+        _allUsuarios = [.. await _app.GetUsuariosAsync()];
+        ApplyUsuarioFilter(selectId);
+    }
+
+    private void ApplyUsuarioFilter(int? selectId = null)
+    {
+        string q = _txtBuscarUsuario.Text.Trim();
+        int stateMode = _cbEstadoUsuario.SelectedIndex;
+        DateTime nowUtc = DateTime.UtcNow;
+
+        List<Usuario> filtered = _allUsuarios.Where(u =>
         {
-            Usuario u = users[i];
+            bool locked = u.BloqueadoHastaUtc.HasValue && u.BloqueadoHastaUtc.Value > nowUtc;
+            if (stateMode == 1 && !u.Activo) return false;
+            if (stateMode == 2 && u.Activo) return false;
+            if (stateMode == 3 && !locked) return false;
+            if (string.IsNullOrEmpty(q)) return true;
+            return u.NombreUsuario.Contains(q, StringComparison.OrdinalIgnoreCase)
+                || u.NombreCompleto.Contains(q, StringComparison.OrdinalIgnoreCase)
+                || u.NombrePerfil.Contains(q, StringComparison.OrdinalIgnoreCase);
+        }).ToList();
+
+        DataGridViewRow[] rows = new DataGridViewRow[filtered.Count];
+        for (int i = 0; i < filtered.Count; i++)
+        {
+            Usuario u = filtered[i];
+            bool locked = u.BloqueadoHastaUtc.HasValue && u.BloqueadoHastaUtc.Value > nowUtc;
+            string estadoText = locked ? "Bloqueado" : u.Activo ? "Activo" : "Inactivo";
             rows[i] = AppTheme.CreateStyledRow(
                 _gridUsuarios,
                 u,
@@ -349,7 +434,7 @@ public sealed class SeguridadAuditoriaTab : TabControlBase
                 u.NombreUsuario,
                 u.NombreCompleto,
                 u.NombrePerfil,
-                u.Activo ? "Activo" : "Inactivo",
+                estadoText,
                 string.IsNullOrWhiteSpace(u.UltimoAccesoUtc) ? "—" : u.UltimoAccesoUtc);
         }
 
@@ -389,6 +474,8 @@ public sealed class SeguridadAuditoriaTab : TabControlBase
         _txtPassword.Clear();
         _chkActivo.Checked = true;
         _chkCambiarClave.Checked = true;
+        _lblInfoBloqueo.Text = "Creando nueva cuenta de usuario.";
+        RefreshPermissions();
         _txtUsername.Focus();
     }
 
@@ -402,11 +489,18 @@ public sealed class SeguridadAuditoriaTab : TabControlBase
 
         _selectedUserId = u.Id;
         _txtUsername.Text = u.NombreUsuario;
-        _txtUsername.ReadOnly = true;
+        _txtUsername.ReadOnly = !_session.HasPermission(PermisoSistema.AdministrarSeguridad);
         _txtFullName.Text = u.NombreCompleto;
         _txtPassword.Clear();
         _chkActivo.Checked = u.Activo;
         _chkCambiarClave.Checked = u.DebeCambiarClave;
+
+        bool locked = u.BloqueadoHastaUtc.HasValue && u.BloqueadoHastaUtc.Value > DateTime.UtcNow;
+        _lblInfoBloqueo.Text = locked
+            ? $"Bloqueado temporalmente ({u.IntentosFallidos} intentos fallidos)."
+            : u.IntentosFallidos > 0
+                ? $"Intentos fallidos recientes: {u.IntentosFallidos}"
+                : "Estado de seguridad: Normal";
 
         for (int i = 0; i < _cbPerfil.Items.Count; i++)
         {
@@ -416,6 +510,72 @@ public sealed class SeguridadAuditoriaTab : TabControlBase
                 break;
             }
         }
+
+        RefreshPermissions();
+    }
+
+    private void FocusUserEditor() => _txtFullName.Focus();
+
+    private void TogglePasswordVisibility()
+    {
+        _txtPassword.UseSystemPasswordChar = !_txtPassword.UseSystemPasswordChar;
+        _btnVerClave.Text = _txtPassword.UseSystemPasswordChar ? "Ver" : "Ocultar";
+    }
+
+    private void GenerateStrongPassword()
+    {
+        const string upper = "ABCDEFGHJKLMNPQRSTUVWXYZ";
+        const string lower = "abcdefghijkmnopqrstuvwxyz";
+        const string digits = "23456789";
+        const string all = upper + lower + digits;
+        char[] chars = new char[12];
+        chars[0] = upper[RandomNumberGenerator.GetInt32(upper.Length)];
+        chars[1] = lower[RandomNumberGenerator.GetInt32(lower.Length)];
+        chars[2] = digits[RandomNumberGenerator.GetInt32(digits.Length)];
+        for (int i = 3; i < chars.Length; i++)
+        {
+            chars[i] = all[RandomNumberGenerator.GetInt32(all.Length)];
+        }
+
+        RandomNumberGenerator.Shuffle(chars.AsSpan());
+        _txtPassword.Text = new string(chars);
+        _txtPassword.UseSystemPasswordChar = false;
+        _btnVerClave.Text = "Ocultar";
+        SetStatus("Contraseña segura generada en pantalla; pulse Guardar para aplicarla.");
+    }
+
+    private async Task UnlockSelectedUsuarioAsync()
+    {
+        if (_selectedUserId <= 0) return;
+        await Task.Run(() => _app.UnlockUsuarioAsync(_selectedUserId));
+        SetStatus($"Cuenta #{_selectedUserId} desbloqueada correctamente.");
+        await LoadUsuariosAsync(_selectedUserId);
+    }
+
+    private async Task ToggleActiveSelectedUsuarioAsync()
+    {
+        if (_gridUsuarios.SelectedRows.Count == 0 || _gridUsuarios.SelectedRows[0].Tag is not Usuario u) return;
+        _chkActivo.Checked = !u.Activo;
+        await SaveUsuarioAsync();
+    }
+
+    private async Task DeleteSelectedUsuarioAsync()
+    {
+        if (_gridUsuarios.SelectedRows.Count == 0 || _gridUsuarios.SelectedRows[0].Tag is not Usuario u) return;
+        if (MessageBox.Show(
+                this,
+                $"¿Eliminar permanentemente al usuario '{u.NombreUsuario}' ({u.NombreCompleto})?",
+                "Confirmar Eliminación de Usuario",
+                MessageBoxButtons.YesNo,
+                MessageBoxIcon.Warning) != DialogResult.Yes)
+        {
+            return;
+        }
+
+        await Task.Run(() => _app.DeleteUsuarioAsync(u.Id));
+        ClearUserForm();
+        SetStatus($"Usuario '{u.NombreUsuario}' eliminado.");
+        await LoadUsuariosAsync();
     }
 
     private async Task SaveUsuarioAsync()

@@ -325,6 +325,97 @@ public static class DirectPrintService
         PrintWithDialog(owner, doc);
     }
 
+    public static void ShowPrintPreviewInformeProformas(IWin32Window owner, IReadOnlyList<ProformaAnalisisItem> proformas, string tituloFiltro)
+    {
+        using PrintDocument doc = CreateInformeProformasPrintDocument(proformas, tituloFiltro);
+        ShowPreviewDialog(owner, doc, "Vista Previa — Informe y Análisis de Proformas");
+    }
+
+    public static void PrintInformeProformasDirect(IWin32Window owner, IReadOnlyList<ProformaAnalisisItem> proformas, string tituloFiltro)
+    {
+        using PrintDocument doc = CreateInformeProformasPrintDocument(proformas, tituloFiltro);
+        PrintWithDialog(owner, doc);
+    }
+
+    public static PrintDocument CreateInformeProformasPrintDocument(IReadOnlyList<ProformaAnalisisItem> proformas, string tituloFiltro)
+    {
+        int rowCursor = 0;
+        decimal totalActivo = proformas.Where(p => p.EstadoPedido != EstadoPedido.Anulado).Sum(p => p.MontoClpEstimado);
+
+        PrintDocument doc = new() { DocumentName = "Informe_Analisis_Proformas" };
+        doc.DefaultPageSettings.Landscape = true;
+        doc.DefaultPageSettings.Margins = new Margins(36, 36, 36, 38);
+        doc.BeginPrint += (_, _) => rowCursor = 0;
+
+        doc.PrintPage += (_, e) =>
+        {
+            Graphics g = e.Graphics!;
+            RectangleF bounds = e.MarginBounds;
+            string sub = string.IsNullOrWhiteSpace(tituloFiltro)
+                ? $"Total proformas: {proformas.Count}"
+                : $"{tituloFiltro} ({proformas.Count} proformas)";
+            float y = DrawHeader(g, bounds, "INFORME Y ANÁLISIS DE PROFORMAS (PE / TE)", sub);
+
+            if (rowCursor < proformas.Count)
+            {
+                float[] cols = [108f, 82f, 40f, 74f, 64f, 180f, 44f, 46f, 82f, 92f];
+                cols[5] = Math.Max(130f, bounds.Width - (cols[0] + cols[1] + cols[2] + cols[3] + cols[4] + cols[6] + cols[7] + cols[8] + cols[9]));
+                string[] hdrs = ["N° Proforma", "Solicitud", "Pl.", "Fecha", "Estado", "Proveedor / Asunto", "Lín.", "Mon.", "Monto Orig.", "Monto CLP"];
+                y = DrawTableHeader(g, bounds.Left, y, cols, hdrs);
+
+                using Font fRow = new("Segoe UI", 7.8f);
+                using SolidBrush bCell = new(AppTheme.TextPrimary);
+                using SolidBrush bAlt = new(AppTheme.GridAltRow);
+                using Pen borderPen = new(AppTheme.CardBorder, 0.7f);
+
+                while (rowCursor < proformas.Count)
+                {
+                    if (y + 19f > bounds.Bottom - 34f)
+                    {
+                        e.HasMorePages = true;
+                        return;
+                    }
+
+                    ProformaAnalisisItem p = proformas[rowCursor];
+                    if (rowCursor % 2 == 1)
+                    {
+                        g.FillRectangle(bAlt, bounds.Left, y, bounds.Width, 19f);
+                    }
+
+                    string[] vals =
+                    [
+                        p.Proforma,
+                        p.IdPedido,
+                        p.Planta.ToString(),
+                        p.FechaPedido.ToString("dd-MM-yyyy", CultureInfo.InvariantCulture),
+                        p.EstadoPedido.ToString(),
+                        p.AsuntoProveedor,
+                        p.LineasAsociadas.ToString(CultureInfo.InvariantCulture),
+                        p.MonedaPrincipal.ToString(),
+                        p.MontoProforma.ToString("N3", ClCulture),
+                        $"$ {p.MontoClpEstimado.ToString("N3", ClCulture)}"
+                    ];
+                    DrawTableRow(g, bounds.Left, y, 19f, cols, vals, fRow, bCell, borderPen, rightAlignFromCol: 8);
+                    y += 19f;
+                    rowCursor++;
+                }
+            }
+
+            if (y + 28f > bounds.Bottom)
+            {
+                e.HasMorePages = true;
+                return;
+            }
+
+            using Font fFoot = new("Segoe UI", 9f, FontStyle.Bold);
+            using SolidBrush bNavy = new(AppTheme.SidebarDark);
+            g.DrawString($"TOTAL PROFORMADO ACTIVO FILTRADO: $ {totalActivo.ToString("N3", ClCulture)} CLP", fFoot, bNavy, bounds.Left, y + 10f);
+            e.HasMorePages = false;
+        };
+
+        return doc;
+    }
+
     public static void ShowPrintPreviewCotizacion(IWin32Window owner, Cotizacion cotizacion)
     {
         using PrintDocument doc = CreateCotizacionPrintDocument(cotizacion);

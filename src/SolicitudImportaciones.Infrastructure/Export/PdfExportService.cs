@@ -301,6 +301,70 @@ public sealed partial class ClosedXmlExportService
         return filePath;
     }
 
+    public string ExportInformeProformasPdf(string filePath, IReadOnlyList<ProformaAnalisisItem> proformas, string tituloFiltro)
+    {
+        ArgumentNullException.ThrowIfNull(proformas);
+        EnsureDirectory(filePath);
+        using FileStream fs = new(filePath, FileMode.Create, FileAccess.Write, FileShare.None);
+        using Document doc = new(PageSize.Letter.Rotate(), 24, 24, 22, 34);
+        PdfWriter writer = PdfWriter.GetInstance(doc, fs);
+        writer.PageEvent = new CorporatePdfPageEvents();
+        doc.Open();
+
+        string sub = string.IsNullOrWhiteSpace(tituloFiltro)
+            ? $"Todas las proformas ({proformas.Count} registros)"
+            : $"{tituloFiltro} ({proformas.Count} registros)";
+        AddPdfHeader(doc, "INFORME Y ANÁLISIS DE PROFORMAS PE / TE", sub, landscape: true);
+
+        PdfPTable tbl = new(10) { WidthPercentage = 100, SpacingBefore = 4f, HeaderRows = 1, SplitLate = false };
+        tbl.SetWidths([13f, 10f, 5f, 8.5f, 8f, 22.5f, 6f, 5.5f, 10f, 11.5f]);
+        AddPdfTableHeaders(tbl, ["N° Proforma", "Solicitud", "Pl.", "Fecha", "Estado", "Proveedor / Asunto", "Lín.", "Mon.", "Monto Orig.", "Monto CLP"]);
+
+        decimal totalClp = 0m;
+        for (int i = 0; i < proformas.Count; i++)
+        {
+            ProformaAnalisisItem p = proformas[i];
+            BaseColor bg = i % 2 == 0 ? PdfWhite : PdfZebra;
+            AddPdfCell(tbl, p.Proforma, bg, Element.ALIGN_LEFT, bold: true);
+            AddPdfCell(tbl, p.IdPedido, bg, Element.ALIGN_CENTER);
+            AddPdfCell(tbl, p.Planta.ToString(), bg, Element.ALIGN_CENTER);
+            AddPdfCell(tbl, p.FechaPedido.ToString("dd-MM-yyyy", CultureInfo.InvariantCulture), bg, Element.ALIGN_CENTER);
+            AddPdfCell(tbl, p.EstadoPedido.ToString(), bg, Element.ALIGN_CENTER);
+            AddPdfCell(tbl, p.AsuntoProveedor, bg, Element.ALIGN_LEFT);
+            AddPdfCell(tbl, p.LineasAsociadas.ToString(CultureInfo.InvariantCulture), bg, Element.ALIGN_CENTER);
+            AddPdfCell(tbl, p.MonedaPrincipal.ToString(), bg, Element.ALIGN_CENTER);
+            AddPdfCell(tbl, p.MontoProforma.ToString("N3", ClCulture), bg, Element.ALIGN_RIGHT);
+            AddPdfCell(tbl, $"$ {p.MontoClpEstimado.ToString("N3", ClCulture)}", bg, Element.ALIGN_RIGHT);
+
+            if (p.EstadoPedido != EstadoPedido.Anulado)
+            {
+                totalClp += p.MontoClpEstimado;
+            }
+        }
+
+        if (proformas.Count == 0)
+        {
+            PdfPCell empty = new(new Phrase("No existen proformas para los filtros indicados.", PdfFontCell))
+            {
+                Colspan = 10,
+                HorizontalAlignment = Element.ALIGN_CENTER,
+                Padding = 8f,
+                BorderColor = PdfBorder
+            };
+            tbl.AddCell(empty);
+        }
+
+        doc.Add(tbl);
+
+        PdfPTable totTbl = new(3) { WidthPercentage = 48, HorizontalAlignment = Element.ALIGN_RIGHT, SpacingBefore = 10f, KeepTogether = true };
+        totTbl.SetWidths([54f, 14f, 32f]);
+        AddSummaryRow(totTbl, "TOTAL PROFORMADO ACTIVO (CLP):", "CLP", $"$ {totalClp.ToString("N3", ClCulture)}", bold: true, hi: true);
+        doc.Add(totTbl);
+
+        doc.Close();
+        return filePath;
+    }
+
     private static void AddPdfHeader(Document doc, string titulo, string subtitulo, bool landscape)
     {
         PdfPTable hdr = new(2) { WidthPercentage = 100, SpacingAfter = 8f };

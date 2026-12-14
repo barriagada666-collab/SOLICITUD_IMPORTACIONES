@@ -89,7 +89,7 @@ public sealed class DesktopUiAuditTests
             System.Windows.Forms.Application.DoEvents();
 
             AuditButtons(main, requireContextMenus: false);
-            Assert.Equal(8, main.Modules.Count);
+            Assert.Equal(9, main.Modules.Count);
 
             for (int tab = 0; tab < main.Modules.Count; tab++)
             {
@@ -162,6 +162,27 @@ public sealed class DesktopUiAuditTests
             using (PrintDocument gridDoc = DirectPrintService.CreateGridPrintDocument(anyGrid, "Grilla Auditada", "Prueba GDI+"))
             {
                 Assert.NotEmpty(RenderPrintPreviewPages(gridDoc));
+            }
+
+            using (PrintDocument profDoc = DirectPrintService.CreateInformeProformasPrintDocument(
+                [
+                    new ProformaAnalisisItem
+                    {
+                        Proforma = "PF-UI-01",
+                        IdPedido = "PE-9001",
+                        Planta = PlantaCodigo.PE,
+                        FechaPedido = DateOnly.FromDateTime(DateTime.Today),
+                        EstadoPedido = EstadoPedido.Activo,
+                        AsuntoProveedor = "PROVEEDOR UI",
+                        LineasAsociadas = 1,
+                        MonedaPrincipal = MonedaCodigo.EURO,
+                        MontoProforma = 30m,
+                        MontoClpEstimado = 30000m
+                    }
+                ],
+                "Planta: Todas"))
+            {
+                Assert.NotEmpty(RenderPrintPreviewPages(profDoc));
             }
 
             using (PrintDocument fichaDoc = DirectPrintService.CreateFichaPrintDocument("Ficha Auditada", "Prueba Ficha", [("N° Pedido", "PE-9001"), ("Proveedor", "PROVEEDOR UI")]))
@@ -820,6 +841,118 @@ public sealed class DesktopUiAuditTests
         });
     }
 
+    [Fact]
+    public async Task SeguridadAdminCrudYModuloProformasUiFuncionanCorrectamente()
+    {
+        using TestAppContext ctx = await TestAppContext.CreateAsync();
+
+        await ctx.App.SaveUsuarioAsync(new Usuario
+        {
+            NombreUsuario = "operador1",
+            NombreCompleto = "Operador Uno",
+            PerfilId = 2,
+            Activo = true,
+            DebeCambiarClave = false
+        }, "Operador2026");
+
+        RepuestoItem item = await ctx.App.SaveItemAsync(new RepuestoItem
+        {
+            CodSap = "PRF-UI-01",
+            CodProveedor = "PROV-UI",
+            Descripcion = "RODAMIENTO PRUEBA UI",
+            Prioridad = 1
+        });
+
+        await ctx.App.SavePedidoAsync(new PedidoImportacion
+        {
+            IdPedido = "TE-UI-900",
+            Planta = PlantaCodigo.TE,
+            FechaPedido = DateOnly.FromDateTime(DateTime.Today),
+            AsuntoProveedor = "PROVEEDOR UI",
+            Tramite = TipoTramite.Repuesto,
+            MonedaPrincipal = MonedaCodigo.EURO,
+            EstadoPedido = EstadoPedido.Activo,
+            TasaClp = 1000m,
+            Detalles =
+            [
+                new DetallePedido
+                {
+                    Posicion = 1,
+                    IdItem = item.IdItem,
+                    CodSap = item.CodSap,
+                    CodProveedor = item.CodProveedor,
+                    Descripcion = item.Descripcion,
+                    Destino = "LÍNEA UI",
+                    Cantidad = 2m,
+                    CostoUnitario = 1234.567m,
+                    Moneda = MonedaCodigo.EURO,
+                    Proforma = "PF-UI-001"
+                }
+            ]
+        }, esNuevo: true);
+
+        await TestAppContext.RunOnStaAsync(async () =>
+        {
+            using MainForm main = new(ctx.App, ctx.Session, ctx.SettingsStore, ctx.Settings, "wal", _ => Task.CompletedTask);
+            main.ShowInTaskbar = false;
+            main.Opacity = 0;
+            main.Show();
+            System.Windows.Forms.Application.DoEvents();
+
+            // 1. Seguridad y Auditoría: CRUD de usuarios
+            Assert.True(await main.SelectModuleAsync(7));
+            SeguridadAuditoriaTab seg = Assert.IsType<SeguridadAuditoriaTab>(main.Modules[7]);
+
+            TextBox txtUsername = GetField<TextBox>(seg, "_txtUsername");
+            TextBox txtFullName = GetField<TextBox>(seg, "_txtFullName");
+            TextBox txtPassword = GetField<TextBox>(seg, "_txtPassword");
+            TextBox txtBuscarUsuario = GetField<TextBox>(seg, "_txtBuscarUsuario");
+            DataGridView gridUsuarios = GetField<DataGridView>(seg, "_gridUsuarios");
+            Button btnVer = GetField<Button>(seg, "_btnVerClave");
+            Button btnGenerar = GetField<Button>(seg, "_btnGenerarClave");
+            Button btnDesbloquear = GetField<Button>(seg, "_btnDesbloquearUsuario");
+            Button btnEliminar = GetField<Button>(seg, "_btnEliminarUsuario");
+
+            Assert.False(txtUsername.ReadOnly);
+            Assert.True(txtPassword.UseSystemPasswordChar);
+            Assert.NotNull(gridUsuarios.ContextMenuStrip);
+            Assert.True(gridUsuarios.Rows.Count >= 2);
+
+            btnVer.PerformClick();
+            Assert.False(txtPassword.UseSystemPasswordChar);
+            btnGenerar.PerformClick();
+            Assert.True(txtPassword.Text.Length >= 10);
+
+            txtBuscarUsuario.Text = "operador1";
+            System.Windows.Forms.Application.DoEvents();
+            Assert.Equal(1, gridUsuarios.Rows.Count);
+            gridUsuarios.Rows[0].Selected = true;
+            System.Windows.Forms.Application.DoEvents();
+            Assert.Equal("operador1", txtUsername.Text);
+            Assert.Equal("Operador Uno", txtFullName.Text);
+            Assert.True(btnDesbloquear.Enabled);
+            Assert.True(btnEliminar.Enabled);
+
+            // 2. Módulo 9: Análisis de Proformas
+            Assert.True(await main.SelectModuleAsync(8));
+            ProformasTab prof = Assert.IsType<ProformasTab>(main.Modules[8]);
+
+            DataGridView gridProformas = GetField<DataGridView>(prof, "_gridProformas");
+            DataGridView gridDetalle = GetField<DataGridView>(prof, "_gridDetalle");
+            Label lblKpi = GetField<Label>(prof, "_lblKpiResumen");
+
+            Assert.NotNull(gridProformas.ContextMenuStrip);
+            Assert.NotNull(gridDetalle.ContextMenuStrip);
+            Assert.True(gridProformas.Rows.Count >= 1);
+            Assert.Contains("PF-UI-001", gridProformas.Rows[0].Cells[0].Value?.ToString() ?? string.Empty);
+            Assert.Equal(1, gridDetalle.Rows.Count);
+            Assert.Contains("Proformas: 1", lblKpi.Text);
+            Assert.Contains(",000", lblKpi.Text);
+
+            main.Close();
+        });
+    }
+
     private static List<T> CollectTyped<T>(Control parent) where T : Control
     {
         List<T> list = [];
@@ -901,10 +1034,10 @@ public sealed class DesktopUiAuditTests
 
         string? preferred = candidates
             .OrderByDescending(p =>
-                p.Equals("Microsoft Print to PDF", StringComparison.OrdinalIgnoreCase) ||
-                p.Contains("Microsoft XPS", StringComparison.OrdinalIgnoreCase) ||
-                p.Contains("PDF", StringComparison.OrdinalIgnoreCase) ||
-                p.Contains("OneNote", StringComparison.OrdinalIgnoreCase))
+                p.Equals("Microsoft Print to PDF", StringComparison.OrdinalIgnoreCase) ? 4 :
+                p.Contains("Microsoft XPS", StringComparison.OrdinalIgnoreCase) ? 3 :
+                p.Contains("PDF", StringComparison.OrdinalIgnoreCase) ? 2 :
+                p.Contains("OneNote", StringComparison.OrdinalIgnoreCase) ? 0 : 1)
             .FirstOrDefault(p =>
             {
                 PrinterSettings ps = new() { PrinterName = p };

@@ -66,7 +66,7 @@ try {
 
     if (-not $SkipTests) {
         Write-Host "=== [4/6] Ejecutando suite completa de pruebas automatizadas (Release) ===" -ForegroundColor Cyan
-        & dotnet test $sln -c Release --no-build --blame-hang-timeout 30s
+        & dotnet test $sln -c Release --no-build --blame-hang-timeout 120s
         if ($LASTEXITCODE -ne 0) { throw "Fallaron las pruebas automatizadas." }
     }
 

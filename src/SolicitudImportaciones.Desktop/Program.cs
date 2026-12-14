@@ -473,7 +473,8 @@ internal static class Program
                     "recepciones.png",
                     "catalogos.png",
                     "migracion_mdb.png",
-                    "seguridad.png"
+                    "seguridad.png",
+                    "proformas.png"
                 ];
 
                 for (int i = 0; i < fileNames.Length; i++)

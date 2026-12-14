@@ -2112,16 +2112,65 @@ public sealed partial class SqliteImportacionesRepository
         }
         else
         {
+            string existingUser = string.Empty;
+            int existingPerfilId = 0;
+            bool existingActivo = false;
+            await using (SqliteCommand cur = conn.CreateCommand())
+            {
+                cur.Transaction = tx;
+                cur.CommandText = "SELECT nombre_usuario, perfil_id, activo FROM usuarios WHERE id = @id;";
+                cur.Parameters.AddWithValue("@id", usuario.Id);
+                await using SqliteDataReader rdr = await cur.ExecuteReaderAsync(ct).ConfigureAwait(false);
+                if (!await rdr.ReadAsync(ct).ConfigureAwait(false))
+                {
+                    throw new InvalidOperationException($"No existe el usuario #{usuario.Id}.");
+                }
+
+                existingUser = rdr.GetString(0);
+                existingPerfilId = rdr.GetInt32(1);
+                existingActivo = rdr.GetInt32(2) == 1;
+            }
+
+            if (string.Equals(existingUser, actor, StringComparison.OrdinalIgnoreCase) && !usuario.Activo)
+            {
+                throw new InvalidOperationException("No puede desactivar su propia cuenta con sesión iniciada.");
+            }
+
+            if (existingPerfilId == 1 && existingActivo && (usuario.PerfilId != 1 || !usuario.Activo))
+            {
+                await using SqliteCommand admCnt = conn.CreateCommand();
+                admCnt.Transaction = tx;
+                admCnt.CommandText = "SELECT COUNT(*) FROM usuarios WHERE perfil_id = 1 AND activo = 1 AND id != @id;";
+                admCnt.Parameters.AddWithValue("@id", usuario.Id);
+                if (Convert.ToInt64(await admCnt.ExecuteScalarAsync(ct).ConfigureAwait(false), CultureInfo.InvariantCulture) == 0)
+                {
+                    throw new InvalidOperationException("Debe permanecer al menos un Administrador activo en el sistema.");
+                }
+            }
+
+            await using (SqliteCommand chkDup = conn.CreateCommand())
+            {
+                chkDup.Transaction = tx;
+                chkDup.CommandText = "SELECT COUNT(*) FROM usuarios WHERE nombre_usuario = @u COLLATE NOCASE AND id != @id;";
+                chkDup.Parameters.AddWithValue("@u", normUser);
+                chkDup.Parameters.AddWithValue("@id", usuario.Id);
+                if (Convert.ToInt64(await chkDup.ExecuteScalarAsync(ct).ConfigureAwait(false), CultureInfo.InvariantCulture) > 0)
+                {
+                    throw new InvalidOperationException($"Ya existe otra cuenta con el usuario '{normUser}'.");
+                }
+            }
+
             int affected = await ExecuteTxAsync(
                 conn,
                 tx,
                 """
                 UPDATE usuarios
-                SET nombre_completo = @nc, perfil_id = @pid, activo = @act, debe_cambiar_clave = @dcc, intentos_fallidos = 0, bloqueado_hasta_utc = NULL
+                SET nombre_usuario = @u, nombre_completo = @nc, perfil_id = @pid, activo = @act, debe_cambiar_clave = @dcc, intentos_fallidos = 0, bloqueado_hasta_utc = NULL
                 WHERE id = @id;
                 """,
                 ct,
                 ("@id", usuario.Id),
+                ("@u", normUser),
                 ("@nc", usuario.NombreCompleto.Trim()),
                 ("@pid", usuario.PerfilId),
                 ("@act", usuario.Activo ? 1 : 0),
@@ -2138,11 +2187,87 @@ public sealed partial class SqliteImportacionesRepository
                 await ExecuteTxAsync(conn, tx, "UPDATE usuarios SET password_hash = @h, password_salt = @s WHERE id = @id;", ct, ("@id", usuario.Id), ("@h", hash), ("@s", salt)).ConfigureAwait(false);
             }
 
-            await AddAuditTxAsync(conn, tx, actor, "ACTUALIZAR_USUARIO", "Usuarios", normUser, $"Activo={usuario.Activo}, PerfilId={usuario.PerfilId}", ct).ConfigureAwait(false);
+            await AddAuditTxAsync(conn, tx, actor, "ACTUALIZAR_USUARIO", "Usuarios", normUser, $"Activo={usuario.Activo}, PerfilId={usuario.PerfilId}, ClaveModificada={!string.IsNullOrWhiteSpace(plainPassword)}", ct).ConfigureAwait(false);
         }
 
         await tx.CommitAsync(ct).ConfigureAwait(false);
         return (await GetUsuarioByUsernameWithConnectionAsync(conn, normUser, ct).ConfigureAwait(false)) ?? usuario;
+    }
+
+    public async Task DeleteUsuarioAsync(int userId, string actor, CancellationToken ct = default)
+    {
+        await using SqliteConnection conn = await OpenConnectionAsync(ct).ConfigureAwait(false);
+        await using SqliteTransaction tx = conn.BeginTransaction(IsolationLevel.Serializable);
+
+        string targetUser;
+        int perfilId;
+        bool activo;
+        await using (SqliteCommand cur = conn.CreateCommand())
+        {
+            cur.Transaction = tx;
+            cur.CommandText = "SELECT nombre_usuario, perfil_id, activo FROM usuarios WHERE id = @id;";
+            cur.Parameters.AddWithValue("@id", userId);
+            await using SqliteDataReader rdr = await cur.ExecuteReaderAsync(ct).ConfigureAwait(false);
+            if (!await rdr.ReadAsync(ct).ConfigureAwait(false))
+            {
+                throw new InvalidOperationException($"No existe el usuario #{userId}.");
+            }
+
+            targetUser = rdr.GetString(0);
+            perfilId = rdr.GetInt32(1);
+            activo = rdr.GetInt32(2) == 1;
+        }
+
+        if (string.Equals(targetUser, actor, StringComparison.OrdinalIgnoreCase))
+        {
+            throw new InvalidOperationException("No puede eliminar su propia cuenta con sesión iniciada.");
+        }
+
+        if (perfilId == 1 && activo)
+        {
+            await using SqliteCommand admCnt = conn.CreateCommand();
+            admCnt.Transaction = tx;
+            admCnt.CommandText = "SELECT COUNT(*) FROM usuarios WHERE perfil_id = 1 AND activo = 1 AND id != @id;";
+            admCnt.Parameters.AddWithValue("@id", userId);
+            if (Convert.ToInt64(await admCnt.ExecuteScalarAsync(ct).ConfigureAwait(false), CultureInfo.InvariantCulture) == 0)
+            {
+                throw new InvalidOperationException("No se puede eliminar el último usuario Administrador activo del sistema.");
+            }
+        }
+
+        await ExecuteTxAsync(conn, tx, "DELETE FROM usuarios WHERE id = @id;", ct, ("@id", userId)).ConfigureAwait(false);
+        await AddAuditTxAsync(conn, tx, actor, "ELIMINAR_USUARIO", "Usuarios", targetUser, $"Usuario #{userId} eliminado.", ct).ConfigureAwait(false);
+        await tx.CommitAsync(ct).ConfigureAwait(false);
+    }
+
+    public async Task UnlockUsuarioAsync(int userId, string actor, CancellationToken ct = default)
+    {
+        await using SqliteConnection conn = await OpenConnectionAsync(ct).ConfigureAwait(false);
+        await using SqliteTransaction tx = conn.BeginTransaction(IsolationLevel.Serializable);
+
+        string targetUser = string.Empty;
+        await using (SqliteCommand cur = conn.CreateCommand())
+        {
+            cur.Transaction = tx;
+            cur.CommandText = "SELECT nombre_usuario FROM usuarios WHERE id = @id;";
+            cur.Parameters.AddWithValue("@id", userId);
+            object? val = await cur.ExecuteScalarAsync(ct).ConfigureAwait(false);
+            if (val is null || val == DBNull.Value)
+            {
+                throw new InvalidOperationException($"No existe el usuario #{userId}.");
+            }
+
+            targetUser = Convert.ToString(val, CultureInfo.InvariantCulture) ?? string.Empty;
+        }
+
+        await ExecuteTxAsync(
+            conn,
+            tx,
+            "UPDATE usuarios SET intentos_fallidos = 0, bloqueado_hasta_utc = NULL WHERE id = @id;",
+            ct,
+            ("@id", userId)).ConfigureAwait(false);
+        await AddAuditTxAsync(conn, tx, actor, "DESBLOQUEAR_USUARIO", "Usuarios", targetUser, "Intentos fallidos reiniciados y bloqueo limpiado.", ct).ConfigureAwait(false);
+        await tx.CommitAsync(ct).ConfigureAwait(false);
     }
 
     public async Task UpdatePasswordAsync(int userId, string hash, string salt, bool debeCambiarClave, string actor, CancellationToken ct = default)
@@ -2449,6 +2574,236 @@ public sealed partial class SqliteImportacionesRepository
         ParaDestinatario = rdr.GetString(26),
         CcDestinatario = rdr.GetString(27)
     };
+
+    public async Task<IReadOnlyList<ProformaAnalisisItem>> GetProformasAnalisisAsync(
+        PlantaCodigo? planta = null,
+        EstadoPedido? estado = null,
+        DateOnly? desde = null,
+        DateOnly? hasta = null,
+        string? filtro = null,
+        bool soloConArchivo = false,
+        CancellationToken ct = default)
+    {
+        await using SqliteConnection conn = await OpenConnectionAsync(ct).ConfigureAwait(false);
+        List<string> where = [];
+        await using SqliteCommand cmd = conn.CreateCommand();
+
+        if (planta.HasValue)
+        {
+            where.Add("p.planta = @pl");
+            cmd.Parameters.AddWithValue("@pl", planta.Value.ToString());
+        }
+
+        if (estado.HasValue)
+        {
+            switch (estado.Value)
+            {
+                case EstadoPedido.Anulado:
+                    where.Add("p.estado_pedido COLLATE NOCASE = 'anulado'");
+                    break;
+                case EstadoPedido.Completado:
+                    where.Add("p.estado_pedido COLLATE NOCASE IN ('completado', 'recibido')");
+                    break;
+                case EstadoPedido.Pendiente:
+                    where.Add("p.estado_pedido COLLATE NOCASE = 'pendiente'");
+                    break;
+                default:
+                    where.Add("p.estado_pedido COLLATE NOCASE NOT IN ('anulado', 'completado', 'recibido', 'pendiente')");
+                    break;
+            }
+        }
+
+        if (desde.HasValue)
+        {
+            where.Add("p.fecha_pedido >= @d1");
+            cmd.Parameters.AddWithValue("@d1", desde.Value.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture));
+        }
+
+        if (hasta.HasValue)
+        {
+            where.Add("p.fecha_pedido <= @d2");
+            cmd.Parameters.AddWithValue("@d2", hasta.Value.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture));
+        }
+
+        string whereSql = where.Count == 0 ? string.Empty : "AND " + string.Join(" AND ", where);
+        cmd.CommandText = $"""
+            SELECT p.id_pedido, p.planta, p.fecha_pedido, p.estado_pedido, p.tramite_pedido,
+                   p.asunto_pedido, p.moneda_principal, p.dkk_usd_observado, p.usd_euro_observado,
+                   p.usd_clp_observado, p.n_pedido_sap, p.creado_por,
+                   d.id_item, d.posicion, d.cod_sap, d.cod_proveedor, d.desc_item, d.destino_item,
+                   d.proforma, d.path_proforma, d.cantidad, d.costo_item, d.moneda, d.estado_recepcion
+            FROM detalle_pedido d
+            INNER JOIN pedidos p ON p.id_pedido = d.id_pedido
+            WHERE (TRIM(d.proforma) <> '' OR TRIM(d.path_proforma) <> '')
+              {whereSql}
+            ORDER BY p.fecha_pedido DESC, p.id_pedido DESC, d.posicion ASC;
+            """;
+
+        Dictionary<(string IdPedido, string ProformaKey), (ProformaAnalisisItem Group, decimal Dkk, decimal Eur, decimal Clp)> groups = [];
+        await using (SqliteDataReader rdr = await cmd.ExecuteReaderAsync(ct).ConfigureAwait(false))
+        {
+            while (await rdr.ReadAsync(ct).ConfigureAwait(false))
+            {
+                string idPedido = rdr.GetString(0);
+                string proforma = rdr.GetString(18).Trim();
+                string pathProforma = rdr.GetString(19).Trim();
+                string keyLabel = string.IsNullOrWhiteSpace(proforma) ? "(Adjunto sin N°)" : proforma;
+                (string, string) key = (idPedido.ToUpperInvariant(), keyLabel.ToUpperInvariant());
+
+                if (!groups.TryGetValue(key, out var entry))
+                {
+                    ProformaAnalisisItem item = new()
+                    {
+                        Proforma = keyLabel,
+                        IdPedido = idPedido,
+                        Planta = DomainNormalizer.ParsePlanta(rdr.GetString(1), idPedido),
+                        FechaPedido = DateOnly.TryParse(rdr.GetString(2), CultureInfo.InvariantCulture, DateTimeStyles.None, out DateOnly fp) ? fp : DateOnly.FromDateTime(DateTime.Today),
+                        EstadoPedido = DomainNormalizer.ParseEstadoPedido(rdr.GetString(3)),
+                        Tramite = DomainNormalizer.ParseTramite(rdr.GetString(4)),
+                        AsuntoProveedor = rdr.GetString(5),
+                        MonedaPrincipal = DomainNormalizer.ParseMoneda(rdr.GetString(6)),
+                        NumeroPedidoSap = rdr.GetString(10),
+                        CreadoPor = rdr.GetString(11),
+                        PathProforma = pathProforma
+                    };
+                    entry = (
+                        item,
+                        Convert.ToDecimal(rdr.GetDouble(7), CultureInfo.InvariantCulture),
+                        Convert.ToDecimal(rdr.GetDouble(8), CultureInfo.InvariantCulture),
+                        Convert.ToDecimal(rdr.GetDouble(9), CultureInfo.InvariantCulture));
+                    groups[key] = entry;
+                }
+
+                if (string.IsNullOrWhiteSpace(entry.Group.PathProforma) && !string.IsNullOrWhiteSpace(pathProforma))
+                {
+                    entry.Group.PathProforma = pathProforma;
+                }
+
+                DetallePedido det = new()
+                {
+                    IdPedido = idPedido,
+                    IdItem = rdr.GetInt32(12),
+                    Posicion = rdr.GetInt32(13),
+                    CodSap = rdr.GetString(14),
+                    CodProveedor = rdr.GetString(15),
+                    Descripcion = rdr.GetString(16),
+                    Destino = rdr.GetString(17),
+                    Proforma = proforma,
+                    PathProforma = pathProforma,
+                    Cantidad = Convert.ToDecimal(rdr.GetDouble(20), CultureInfo.InvariantCulture),
+                    CostoUnitario = Convert.ToDecimal(rdr.GetDouble(21), CultureInfo.InvariantCulture),
+                    Moneda = DomainNormalizer.ParseMoneda(rdr.GetString(22)),
+                    EstadoRecepcion = DomainNormalizer.ParseEstadoRecepcion(rdr.GetString(23))
+                };
+                entry.Group.Lineas.Add(det);
+            }
+        }
+
+        await using (SqliteCommand cmdExtra = conn.CreateCommand())
+        {
+            foreach (SqliteParameter p in cmd.Parameters)
+            {
+                cmdExtra.Parameters.AddWithValue(p.ParameterName, p.Value ?? DBNull.Value);
+            }
+
+            cmdExtra.CommandText = $"""
+                SELECT p.id_pedido, p.planta, p.fecha_pedido, p.estado_pedido, p.tramite_pedido,
+                       p.asunto_pedido, p.moneda_principal, p.dkk_usd_observado, p.usd_euro_observado,
+                       p.usd_clp_observado, p.n_pedido_sap, p.creado_por, pp.proforma, pp.path_proforma
+                FROM pedido_proforma pp
+                INNER JOIN pedidos p ON p.id_pedido = pp.id_pedido
+                WHERE (TRIM(pp.proforma) <> '' OR TRIM(pp.path_proforma) <> '')
+                  {whereSql};
+                """;
+            await using SqliteDataReader rdr = await cmdExtra.ExecuteReaderAsync(ct).ConfigureAwait(false);
+            while (await rdr.ReadAsync(ct).ConfigureAwait(false))
+            {
+                string idPedido = rdr.GetString(0);
+                string proforma = rdr.GetString(12).Trim();
+                string pathProforma = rdr.GetString(13).Trim();
+                string keyLabel = string.IsNullOrWhiteSpace(proforma) ? "(Adjunto sin N°)" : proforma;
+                (string, string) key = (idPedido.ToUpperInvariant(), keyLabel.ToUpperInvariant());
+
+                if (!groups.TryGetValue(key, out var entry))
+                {
+                    ProformaAnalisisItem item = new()
+                    {
+                        Proforma = keyLabel,
+                        IdPedido = idPedido,
+                        Planta = DomainNormalizer.ParsePlanta(rdr.GetString(1), idPedido),
+                        FechaPedido = DateOnly.TryParse(rdr.GetString(2), CultureInfo.InvariantCulture, DateTimeStyles.None, out DateOnly fp) ? fp : DateOnly.FromDateTime(DateTime.Today),
+                        EstadoPedido = DomainNormalizer.ParseEstadoPedido(rdr.GetString(3)),
+                        Tramite = DomainNormalizer.ParseTramite(rdr.GetString(4)),
+                        AsuntoProveedor = rdr.GetString(5),
+                        MonedaPrincipal = DomainNormalizer.ParseMoneda(rdr.GetString(6)),
+                        NumeroPedidoSap = rdr.GetString(10),
+                        CreadoPor = rdr.GetString(11),
+                        PathProforma = pathProforma
+                    };
+                    groups[key] = (
+                        item,
+                        Convert.ToDecimal(rdr.GetDouble(7), CultureInfo.InvariantCulture),
+                        Convert.ToDecimal(rdr.GetDouble(8), CultureInfo.InvariantCulture),
+                        Convert.ToDecimal(rdr.GetDouble(9), CultureInfo.InvariantCulture));
+                }
+                else if (string.IsNullOrWhiteSpace(entry.Group.PathProforma) && !string.IsNullOrWhiteSpace(pathProforma))
+                {
+                    entry.Group.PathProforma = pathProforma;
+                }
+            }
+        }
+
+        string? q = string.IsNullOrWhiteSpace(filtro) ? null : filtro.Trim();
+        List<ProformaAnalisisItem> result = [];
+        foreach ((ProformaAnalisisItem grp, decimal dkk, decimal eur, decimal clp) in groups.Values)
+        {
+            grp.LineasAsociadas = grp.Lineas.Count;
+            grp.CantidadTotal = grp.Lineas.Sum(l => l.Cantidad);
+            grp.DestinosResumen = string.Join(", ", grp.Lineas.Select(l => l.Destino.Trim()).Where(d => !string.IsNullOrEmpty(d)).Distinct(StringComparer.OrdinalIgnoreCase));
+            if (grp.Lineas.Count > 0)
+            {
+                grp.MonedaPrincipal = grp.Lineas[0].Moneda;
+                Domain.ValueObjects.PedidoTotalesCalculo calc = ImportacionCalculator.CalcularTotales(grp.Lineas, 0m, 0m, 0m, 0m, dkk, eur, clp);
+                grp.MontoProforma = calc.SubtotalDetalle;
+                grp.MontoClpEstimado = calc.TotalPesos;
+            }
+
+            if (soloConArchivo && !grp.TieneArchivoAdjunto)
+            {
+                continue;
+            }
+
+            if (q is not null)
+            {
+                bool matches =
+                    grp.Proforma.Contains(q, StringComparison.OrdinalIgnoreCase)
+                    || grp.IdPedido.Contains(q, StringComparison.OrdinalIgnoreCase)
+                    || grp.AsuntoProveedor.Contains(q, StringComparison.OrdinalIgnoreCase)
+                    || grp.NumeroPedidoSap.Contains(q, StringComparison.OrdinalIgnoreCase)
+                    || grp.DestinosResumen.Contains(q, StringComparison.OrdinalIgnoreCase)
+                    || grp.PathProforma.Contains(q, StringComparison.OrdinalIgnoreCase)
+                    || grp.Lineas.Any(l =>
+                        l.CodSap.Contains(q, StringComparison.OrdinalIgnoreCase)
+                        || l.CodProveedor.Contains(q, StringComparison.OrdinalIgnoreCase)
+                        || l.Descripcion.Contains(q, StringComparison.OrdinalIgnoreCase));
+                if (!matches)
+                {
+                    continue;
+                }
+            }
+
+            result.Add(grp);
+        }
+
+        result.Sort((a, b) =>
+        {
+            int cmp = b.FechaPedido.CompareTo(a.FechaPedido);
+            if (cmp != 0) return cmp;
+            cmp = string.Compare(b.IdPedido, a.IdPedido, StringComparison.OrdinalIgnoreCase);
+            return cmp != 0 ? cmp : string.Compare(a.Proforma, b.Proforma, StringComparison.OrdinalIgnoreCase);
+        });
+        return result;
+    }
 
     private static async Task SyncCatalogItemsTxAsync(
         SqliteConnection conn,

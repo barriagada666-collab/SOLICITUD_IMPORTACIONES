@@ -577,6 +577,122 @@ public sealed class SqliteAndExportsTests
         Assert.DoesNotContain("Consulta", pdfText, StringComparison.OrdinalIgnoreCase);
     }
 
+    [Fact]
+    public async Task UsuariosCrudCompletoYAnalisisProformasConExportesFuncionan()
+    {
+        using TestAppContext ctx = await TestAppContext.CreateAsync();
+
+        // 1. CRUD completo de usuarios con edición de nombre de usuario, desbloqueo y protecciones
+        Usuario created = await ctx.App.SaveUsuarioAsync(new Usuario
+        {
+            NombreUsuario = "operador.crud",
+            NombreCompleto = "Operador CRUD Inicial",
+            PerfilId = 2,
+            Activo = true,
+            DebeCambiarClave = false
+        }, "Operador2026");
+
+        Assert.True(created.Id > 0);
+
+        Usuario renamed = await ctx.App.SaveUsuarioAsync(new Usuario
+        {
+            Id = created.Id,
+            NombreUsuario = "operador.editado",
+            NombreCompleto = "Operador Editado Final",
+            PerfilId = 3,
+            Activo = true,
+            DebeCambiarClave = false
+        }, "NuevaClave2026");
+
+        Assert.Equal("operador.editado", renamed.NombreUsuario);
+        Assert.Equal("Operador Editado Final", renamed.NombreCompleto);
+        Assert.Equal(3, renamed.PerfilId);
+
+        await ctx.App.UnlockUsuarioAsync(renamed.Id);
+        await ctx.App.DeleteUsuarioAsync(renamed.Id);
+
+        IReadOnlyList<Usuario> remaining = await ctx.App.GetUsuariosAsync();
+        Assert.DoesNotContain(remaining, u => u.Id == renamed.Id);
+
+        // No puede eliminarse a sí mismo (último administrador activo)
+        Usuario currentAdmin = Assert.Single(remaining, u => string.Equals(u.NombreUsuario, "barriagada", StringComparison.OrdinalIgnoreCase));
+        await Assert.ThrowsAsync<InvalidOperationException>(() => ctx.App.DeleteUsuarioAsync(currentAdmin.Id));
+
+        // 2. Módulo de Análisis de Proformas (filtros por planta, fecha, texto, solo archivo y exportes 3 decimales)
+        RepuestoItem item = await ctx.App.SaveItemAsync(new RepuestoItem
+        {
+            CodSap = "PRF10001",
+            CodProveedor = "PRF-01",
+            Descripcion = "RODAMIENTO DE PROFORMA"
+        });
+
+        await ctx.App.SavePedidoAsync(new PedidoImportacion
+        {
+            IdPedido = "TE-5001",
+            Planta = PlantaCodigo.TE,
+            FechaPedido = new DateOnly(2026, 12, 10),
+            EstadoPedido = EstadoPedido.Activo,
+            AsuntoProveedor = "PROVEEDOR PROFORMA TE",
+            MonedaPrincipal = MonedaCodigo.EURO,
+            TasaClp = 1100m,
+            Detalles =
+            [
+                new DetallePedido
+                {
+                    IdItem = item.IdItem,
+                    Posicion = 1,
+                    CodSap = item.CodSap,
+                    CodProveedor = item.CodProveedor,
+                    Descripcion = item.Descripcion,
+                    Destino = "MAQ 01",
+                    Proforma = "PF-2026-99",
+                    PathProforma = @"C:\Proformas\PF-2026-99.pdf",
+                    Cantidad = 2m,
+                    CostoUnitario = 123.456m,
+                    Moneda = MonedaCodigo.EURO
+                }
+            ]
+        }, esNuevo: true);
+
+        IReadOnlyList<ProformaAnalisisItem> allProf = await ctx.App.GetProformasAnalisisAsync(
+            PlantaCodigo.TE,
+            EstadoPedido.Activo,
+            new DateOnly(2026, 12, 1),
+            new DateOnly(2026, 12, 31),
+            "PF-2026-99",
+            soloConArchivo: true);
+
+        ProformaAnalisisItem found = Assert.Single(allProf);
+        Assert.Equal("TE-5001", found.IdPedido);
+        Assert.Equal(246.912m, found.MontoProforma);
+        Assert.Equal(271603.200m, found.MontoClpEstimado);
+        Assert.Single(found.Lineas);
+
+        string xlsxProf = await ctx.App.ExportInformeProformasAsync(
+            Path.Combine(ctx.TempDirectory, "proformas.xlsx"),
+            PlantaCodigo.TE,
+            EstadoPedido.Activo,
+            null,
+            null,
+            null,
+            soloConArchivo: false,
+            tituloFiltro: "Planta TE",
+            asPdf: false);
+        string pdfProf = await ctx.App.ExportInformeProformasAsync(
+            Path.Combine(ctx.TempDirectory, "proformas.pdf"),
+            PlantaCodigo.TE,
+            EstadoPedido.Activo,
+            null,
+            null,
+            null,
+            soloConArchivo: false,
+            tituloFiltro: "Planta TE",
+            asPdf: true);
+
+        AssertValidExcel(xlsxProf);
+        AssertValidPdf(pdfProf);
+    }
+
     private static void AssertValidExcel(string path)
     {
         Assert.True(File.Exists(path));

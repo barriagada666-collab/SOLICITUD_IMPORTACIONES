@@ -467,6 +467,40 @@ public sealed class ImportacionesAppService(
         return outPath;
     }
 
+    public Task<IReadOnlyList<ProformaAnalisisItem>> GetProformasAnalisisAsync(
+        PlantaCodigo? planta = null,
+        EstadoPedido? estado = null,
+        DateOnly? desde = null,
+        DateOnly? hasta = null,
+        string? filtro = null,
+        bool soloConArchivo = false,
+        CancellationToken ct = default)
+    {
+        _session.DemandPermission(PermisoSistema.ConsultarInformacion);
+        return _repo.GetProformasAnalisisAsync(planta, estado, desde, hasta, filtro, soloConArchivo, ct);
+    }
+
+    public async Task<string> ExportInformeProformasAsync(
+        string filePath,
+        PlantaCodigo? planta,
+        EstadoPedido? estado,
+        DateOnly? desde,
+        DateOnly? hasta,
+        string? filtro,
+        bool soloConArchivo,
+        string tituloFiltro,
+        bool asPdf,
+        CancellationToken ct = default)
+    {
+        _session.DemandPermission(PermisoSistema.ConsultarInformacion);
+        IReadOnlyList<ProformaAnalisisItem> rows = await _repo.GetProformasAnalisisAsync(planta, estado, desde, hasta, filtro, soloConArchivo, ct).ConfigureAwait(false);
+        string outPath = asPdf
+            ? _exporter.ExportInformeProformasPdf(filePath, rows, tituloFiltro)
+            : _exporter.ExportInformeProformasExcel(filePath, rows, tituloFiltro);
+        await _authRepo.AddAuditAsync(_session.CurrentUsername, asPdf ? "EXPORT_PDF" : "EXPORT_XLSX", "InformeProformas", $"N={rows.Count}", outPath, ct).ConfigureAwait(false);
+        return outPath;
+    }
+
     // Seguridad / RBAC
     public Task<IReadOnlyList<Usuario>> GetUsuariosAsync(CancellationToken ct = default)
     {
@@ -480,6 +514,18 @@ public sealed class ImportacionesAppService(
         if (string.IsNullOrWhiteSpace(usuario.NombreUsuario) || string.IsNullOrWhiteSpace(usuario.NombreCompleto))
         {
             throw new ArgumentException("El usuario y nombre completo son obligatorios.");
+        }
+
+        string normUser = usuario.NombreUsuario.Trim();
+        if (normUser.Length is < 3 or > 64)
+        {
+            throw new ArgumentException("El nombre de usuario debe tener entre 3 y 64 caracteres.");
+        }
+
+        string normFull = usuario.NombreCompleto.Trim();
+        if (normFull.Length is < 2 or > 160)
+        {
+            throw new ArgumentException("El nombre completo debe tener entre 2 y 160 caracteres.");
         }
 
         if (usuario.Id == 0 && string.IsNullOrWhiteSpace(plainPassword))
@@ -497,6 +543,18 @@ public sealed class ImportacionesAppService(
         }
 
         return _authRepo.SaveUsuarioAsync(usuario, plainPassword, _session.CurrentUsername, ct);
+    }
+
+    public Task DeleteUsuarioAsync(int userId, CancellationToken ct = default)
+    {
+        _session.DemandPermission(PermisoSistema.AdministrarSeguridad);
+        return _authRepo.DeleteUsuarioAsync(userId, _session.CurrentUsername, ct);
+    }
+
+    public Task UnlockUsuarioAsync(int userId, CancellationToken ct = default)
+    {
+        _session.DemandPermission(PermisoSistema.AdministrarSeguridad);
+        return _authRepo.UnlockUsuarioAsync(userId, _session.CurrentUsername, ct);
     }
 
     public Task<IReadOnlyList<PerfilRol>> GetPerfilesAsync(CancellationToken ct = default)
