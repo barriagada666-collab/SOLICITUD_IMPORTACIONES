@@ -336,9 +336,11 @@ public sealed class DetallePedidoDialog : Form
     private void UpdateLineTotalPreview()
     {
         CultureInfo esCl = CultureInfo.GetCultureInfo("es-CL");
-        decimal qty = AppTheme.TryParseDecimalInput(_txtCantidad.Text, out decimal q) && q >= 0m ? q : 0m;
-        decimal val = AppTheme.TryParseDecimalInput(_txtValor.Text, out decimal v) && v >= 0m ? v : 0m;
-        decimal tot = Math.Round(qty * val, 3, MidpointRounding.AwayFromZero);
+        decimal qty = AppTheme.TryParseDecimalInput(_txtCantidad.Text, out decimal q) ? q : 0m;
+        decimal val = AppTheme.TryParseDecimalInput(_txtValor.Text, out decimal v) ? v : 0m;
+        decimal tot = (qty < 0m && val < 0m)
+            ? 0m
+            : Math.Round(qty * val, 3, MidpointRounding.AwayFromZero);
         MonedaCodigo mon = _cbMoneda.SelectedItem is MonedaCodigo m ? m : MonedaCodigo.EURO;
         _lblTotalPreview.Text = $"{tot.ToString("N3", esCl)} {mon}";
     }
@@ -361,17 +363,31 @@ public sealed class DetallePedidoDialog : Form
             return;
         }
 
-        if (!AppTheme.TryParseDecimalInput(_txtCantidad.Text, out decimal qty) || qty <= 0m)
+        if (!AppTheme.TryParseDecimalInput(_txtCantidad.Text, out decimal qty))
         {
-            MessageBox.Show(this, "La Cantidad debe ser un número válido mayor a cero.", "Validación", MessageBoxButtons.OK, MessageBoxIcon.Information);
+            MessageBox.Show(this, "La Cantidad debe ser un número válido.", "Validación", MessageBoxButtons.OK, MessageBoxIcon.Information);
             _txtCantidad.Focus();
             return;
         }
 
-        if (!AppTheme.TryParseDecimalInput(_txtValor.Text, out decimal val) || val < 0m)
+        if (!AppTheme.TryParseDecimalInput(_txtValor.Text, out decimal val))
         {
-            MessageBox.Show(this, "El Valor unitario debe ser un número válido mayor o igual a cero.", "Validación", MessageBoxButtons.OK, MessageBoxIcon.Information);
+            MessageBox.Show(this, "El Valor unitario debe ser un número válido.", "Validación", MessageBoxButtons.OK, MessageBoxIcon.Information);
             _txtValor.Focus();
+            return;
+        }
+
+        if (qty < 0m && val < 0m)
+        {
+            MessageBox.Show(this, "No puede ingresar cantidad y valor unitario negativos al mismo tiempo.", "Validación", MessageBoxButtons.OK, MessageBoxIcon.Information);
+            _txtValor.Focus();
+            return;
+        }
+
+        if (qty == 0m && val != 0m)
+        {
+            MessageBox.Show(this, "La Cantidad debe ser distinta de cero cuando existe un valor unitario.", "Validación", MessageBoxButtons.OK, MessageBoxIcon.Information);
+            _txtCantidad.Focus();
             return;
         }
 

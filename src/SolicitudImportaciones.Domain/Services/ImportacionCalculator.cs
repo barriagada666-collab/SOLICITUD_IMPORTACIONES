@@ -21,9 +21,9 @@ public static class ImportacionCalculator
         decimal subtotal = 0m;
         foreach (DetallePedido det in detalles)
         {
-            if (det.Cantidad < 0m || det.CostoUnitario < 0m)
+            if (det.Cantidad < 0m && det.CostoUnitario < 0m)
             {
-                throw new ArgumentException("Las cantidades y costos unitarios no pueden ser negativos.");
+                throw new ArgumentException("Una línea de detalle no puede tener cantidad y costo unitario negativos al mismo tiempo.");
             }
 
             subtotal += Math.Round(det.Cantidad * det.CostoUnitario, 3, MidpointRounding.AwayFromZero);

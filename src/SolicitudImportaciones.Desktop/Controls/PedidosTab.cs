@@ -1089,20 +1089,27 @@ public sealed class PedidosTab : TabControlBase
 
     private void RecalculateTotals()
     {
-        PedidoTotalesCalculo calc = ImportacionCalculator.CalcularTotales(
-            _lines,
-            DomainNormalizer.ParseFlexibleDecimal(_txtValA1.Text),
-            DomainNormalizer.ParseFlexibleDecimal(_txtValA2.Text),
-            DomainNormalizer.ParseFlexibleDecimal(_txtValA3.Text),
-            DomainNormalizer.ParseFlexibleDecimal(_txtValA4.Text),
-            DomainNormalizer.ParseFlexibleDecimal(_txtTasaDkk.Text),
-            DomainNormalizer.ParseFlexibleDecimal(_txtTasaEur.Text),
-            DomainNormalizer.ParseFlexibleDecimal(_txtTasaClp.Text));
+        try
+        {
+            PedidoTotalesCalculo calc = ImportacionCalculator.CalcularTotales(
+                _lines,
+                DomainNormalizer.ParseFlexibleDecimal(_txtValA1.Text),
+                DomainNormalizer.ParseFlexibleDecimal(_txtValA2.Text),
+                DomainNormalizer.ParseFlexibleDecimal(_txtValA3.Text),
+                DomainNormalizer.ParseFlexibleDecimal(_txtValA4.Text),
+                DomainNormalizer.ParseFlexibleDecimal(_txtTasaDkk.Text),
+                DomainNormalizer.ParseFlexibleDecimal(_txtTasaEur.Text),
+                DomainNormalizer.ParseFlexibleDecimal(_txtTasaClp.Text));
 
-        CultureInfo esCl = CultureInfo.GetCultureInfo("es-CL");
-        _lblSubtotalDet.Text = calc.SubtotalDetalle.ToString("N3", esCl);
-        _lblTotalOrigen.Text = calc.TotalMonedaOrigen.ToString("N3", esCl);
-        _lblTotalPesos.Text = $"$ {calc.TotalPesos.ToString("N3", esCl)}";
+            CultureInfo esCl = CultureInfo.GetCultureInfo("es-CL");
+            _lblSubtotalDet.Text = calc.SubtotalDetalle.ToString("N3", esCl);
+            _lblTotalOrigen.Text = calc.TotalMonedaOrigen.ToString("N3", esCl);
+            _lblTotalPesos.Text = $"$ {calc.TotalPesos.ToString("N3", esCl)}";
+        }
+        catch (ArgumentException ex)
+        {
+            SetStatus($"Validación de línea: {ex.Message}");
+        }
     }
 
     private async Task<PedidoImportacion?> SavePedidoAsync(bool showConfirmation = true)

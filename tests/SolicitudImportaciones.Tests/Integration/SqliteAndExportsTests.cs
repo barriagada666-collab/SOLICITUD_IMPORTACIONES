@@ -693,6 +693,79 @@ public sealed class SqliteAndExportsTests
         AssertValidPdf(pdfProf);
     }
 
+    [Fact]
+    public async Task ProformasYExportesConDescuentosDeLineaYPlaceholdersHistoricosFuncionan()
+    {
+        using TestAppContext ctx = await TestAppContext.CreateAsync();
+
+        RepuestoItem repuesto = await ctx.App.SaveItemAsync(new RepuestoItem
+        {
+            CodSap = "DESC-001",
+            CodProveedor = "PROV-DESC",
+            Descripcion = "KIT PRINCIPAL CON DESCUENTO"
+        });
+        RepuestoItem descuento = await ctx.App.SaveItemAsync(new RepuestoItem
+        {
+            CodSap = "",
+            CodProveedor = "DESC-LINE",
+            Descripcion = "ESPECIAL DESCUENTO 50 %"
+        });
+
+        // Caso real migrado (ej. PE-336): cantidad negativa -1 como línea de descuento + placeholder proforma='0'
+        await ctx.App.SavePedidoAsync(new PedidoImportacion
+        {
+            IdPedido = "PE-336",
+            Planta = PlantaCodigo.PE,
+            FechaPedido = new DateOnly(2026, 6, 3),
+            AsuntoProveedor = "ROLL-O-MATIC",
+            MonedaPrincipal = MonedaCodigo.EURO,
+            TasaClp = 950m,
+            Detalles =
+            [
+                new DetallePedido { Posicion = 1, IdItem = repuesto.IdItem, CodSap = repuesto.CodSap, CodProveedor = repuesto.CodProveedor, Descripcion = repuesto.Descripcion, Cantidad = 2m, CostoUnitario = 1500m, Moneda = MonedaCodigo.EURO, Proforma = "217533" },
+                new DetallePedido { Posicion = 2, IdItem = descuento.IdItem, CodSap = "", CodProveedor = "DESC-LINE", Descripcion = "ESPECIAL DESCUENTO 50 %", Cantidad = -1m, CostoUnitario = 875m, Moneda = MonedaCodigo.EURO, Proforma = "217533" },
+                new DetallePedido { Posicion = 3, IdItem = repuesto.IdItem, CodSap = repuesto.CodSap, CodProveedor = repuesto.CodProveedor, Descripcion = "SIN PROFORMA REAL", Cantidad = 1m, CostoUnitario = 0m, Moneda = MonedaCodigo.EURO, Proforma = "0" }
+            ]
+        }, esNuevo: true);
+
+        // Caso real migrado (ej. PE-601): costo unitario negativo + proforma '0' con adjunto
+        await ctx.App.SavePedidoAsync(new PedidoImportacion
+        {
+            IdPedido = "PE-601",
+            Planta = PlantaCodigo.PE,
+            FechaPedido = new DateOnly(2026, 3, 26),
+            AsuntoProveedor = "ROLL-O-MATIC",
+            MonedaPrincipal = MonedaCodigo.EURO,
+            TasaClp = 900m,
+            Detalles =
+            [
+                new DetallePedido { Posicion = 1, IdItem = repuesto.IdItem, CodSap = repuesto.CodSap, CodProveedor = repuesto.CodProveedor, Descripcion = repuesto.Descripcion, Cantidad = 5m, CostoUnitario = 1000m, Moneda = MonedaCodigo.EURO, Proforma = "223166" },
+                new DetallePedido { Posicion = 2, IdItem = descuento.IdItem, CodSap = "", CodProveedor = "DESC-LINE", Descripcion = "DESCUENTO ESPECIAL", Cantidad = 2m, CostoUnitario = -1004m, Moneda = MonedaCodigo.EURO, Proforma = "223166" },
+                new DetallePedido { Posicion = 3, IdItem = repuesto.IdItem, CodSap = repuesto.CodSap, CodProveedor = repuesto.CodProveedor, Descripcion = "CON ADJUNTO SIN N°", Cantidad = 1m, CostoUnitario = 100m, Moneda = MonedaCodigo.EURO, Proforma = "0", PathProforma = @"C:\Temp\PC22-908.pdf" }
+            ]
+        }, esNuevo: true);
+
+        IReadOnlyList<ProformaAnalisisItem> todas = await ctx.App.GetProformasAnalisisAsync();
+        Assert.DoesNotContain(todas, p => p.Proforma == "0");
+        ProformaAnalisisItem pf336 = Assert.Single(todas, p => p.IdPedido == "PE-336" && p.Proforma == "217533");
+        Assert.Equal(2125.000m, pf336.MontoProforma);
+        Assert.Equal(2018750.000m, pf336.MontoClpEstimado);
+
+        ProformaAnalisisItem pf601 = Assert.Single(todas, p => p.IdPedido == "PE-601" && p.Proforma == "223166");
+        Assert.Equal(2992.000m, pf601.MontoProforma);
+        Assert.Contains(todas, p => p.IdPedido == "PE-601" && p.Proforma == "(Adjunto sin N°)");
+
+        string pedXlsx = await ctx.App.ExportPedidoAsync("PE-336", Path.Combine(ctx.TempDirectory, "PE-336.xlsx"), asPdf: false);
+        string pedPdf = await ctx.App.ExportPedidoAsync("PE-336", Path.Combine(ctx.TempDirectory, "PE-336.pdf"), asPdf: true);
+        string infXlsx = await ctx.App.ExportInformeProformasAsync(Path.Combine(ctx.TempDirectory, "inf_desc.xlsx"), null, null, null, null, null, false, "Desc", asPdf: false);
+        string infPdf = await ctx.App.ExportInformeProformasAsync(Path.Combine(ctx.TempDirectory, "inf_desc.pdf"), null, null, null, null, null, false, "Desc", asPdf: true);
+
+        AssertValidExcel(pedXlsx);
+        AssertValidPdf(pedPdf);
+        AssertValidExcel(infXlsx);
+        AssertValidPdf(infPdf);
+    }
+
     private static void AssertValidExcel(string path)
     {
         Assert.True(File.Exists(path));

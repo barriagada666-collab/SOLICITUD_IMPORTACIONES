@@ -43,6 +43,8 @@ public sealed class ProformasTab : TabControlBase
 
     private List<ProformaAnalisisItem> _currentProformas = [];
     private bool _suppressSelection;
+    private bool _suppressFilterEvents;
+    private CancellationTokenSource? _loadCts;
 
     public ProformasTab(
         ImportacionesAppService app,
@@ -74,12 +76,12 @@ public sealed class ProformasTab : TabControlBase
         _cbPlanta = AppTheme.CreateComboBox(74);
         _cbPlanta.Items.AddRange(["Todas", "PE", "TE"]);
         _cbPlanta.SelectedIndex = 0;
-        _cbPlanta.SelectedIndexChanged += (_, _) => RunSafe(LoadProformasAsync);
+        _cbPlanta.SelectedIndexChanged += (_, _) => { if (!_suppressFilterEvents) RunSafe(LoadProformasAsync); };
 
         _cbEstado = AppTheme.CreateComboBox(94);
         _cbEstado.Items.AddRange(["Todos", "Activo", "Pendiente", "Completado", "Anulado"]);
         _cbEstado.SelectedIndex = 0;
-        _cbEstado.SelectedIndexChanged += (_, _) => RunSafe(LoadProformasAsync);
+        _cbEstado.SelectedIndexChanged += (_, _) => { if (!_suppressFilterEvents) RunSafe(LoadProformasAsync); };
 
         DateTime today = DateTime.Today;
         DateTime monthStart = new(today.Year, today.Month, 1);
@@ -90,13 +92,13 @@ public sealed class ProformasTab : TabControlBase
         {
             _dtpDesde.Enabled = _chkFechas.Checked;
             _dtpHasta.Enabled = _chkFechas.Checked;
-            RunSafe(LoadProformasAsync);
+            if (!_suppressFilterEvents) RunSafe(LoadProformasAsync);
         };
-        _dtpDesde.ValueChanged += (_, _) => { if (_chkFechas.Checked) RunSafe(LoadProformasAsync); };
-        _dtpHasta.ValueChanged += (_, _) => { if (_chkFechas.Checked) RunSafe(LoadProformasAsync); };
+        _dtpDesde.ValueChanged += (_, _) => { if (!_suppressFilterEvents && _chkFechas.Checked) RunSafe(LoadProformasAsync); };
+        _dtpHasta.ValueChanged += (_, _) => { if (!_suppressFilterEvents && _chkFechas.Checked) RunSafe(LoadProformasAsync); };
 
         _chkSoloArchivo = new CheckBox { Text = "Con archivo", Checked = false, Font = AppTheme.FontSmallBold, AutoSize = true, Margin = new Padding(6, 7, 6, 0) };
-        _chkSoloArchivo.CheckedChanged += (_, _) => RunSafe(LoadProformasAsync);
+        _chkSoloArchivo.CheckedChanged += (_, _) => { if (!_suppressFilterEvents) RunSafe(LoadProformasAsync); };
 
         _txtFiltro = AppTheme.CreateTextBox(145, "Proforma, Solicitud, SAP...");
         _txtFiltro.KeyDown += (_, e) =>
@@ -195,7 +197,7 @@ public sealed class ProformasTab : TabControlBase
         // 4. Barra de acciones inferior
         FlowLayoutPanel fBot = new() { Dock = DockStyle.Fill, AutoSize = true, WrapContents = true, Margin = new Padding(0, 6, 0, 0) };
         _btnAbrirPedido = AppTheme.CreateButton("Abrir Solicitud", IconKind.Edit, ButtonVariant.Primary, (_, _) => OpenSelectedInEditor(), "Abrir la solicitud asociada en Solicitudes PE / TE", ToolTipControl);
-        _btnAbrirArchivo = AppTheme.CreateButton("Abrir Archivo", IconKind.Link, ButtonVariant.Secondary, (_, _) => OpenSelectedProformaFile(), "Abrir el archivo adjunto o carpeta de la proforma", ToolTipControl);
+        _btnAbrirArchivo = AppTheme.CreateButton("Abrir Archivo", IconKind.Link, ButtonVariant.Secondary, (_, _) => RunSafe(OpenSelectedProformaFileAsync, _btnAbrirArchivo), "Abrir el archivo adjunto o carpeta de la proforma", ToolTipControl);
         _btnPreviewInf = AppTheme.CreateButton("Prev. Informe", IconKind.Report, ButtonVariant.Secondary, (_, _) => PreviewProformasReport(directPrint: false), "Previsualizar informe consolidado de proformas", ToolTipControl);
         _btnPrintInf = AppTheme.CreateButton("Imprimir Informe", IconKind.Print, ButtonVariant.Secondary, (_, _) => PreviewProformasReport(directPrint: true), "Imprimir informe consolidado de proformas", ToolTipControl);
         _btnExcelInf = AppTheme.CreateButton("Exportar Excel", IconKind.Excel, ButtonVariant.Success, (_, _) => RunSafe(() => ExportProformasAsync(false), _btnExcelInf), "Exportar informe de proformas a Excel (.xlsx)", ToolTipControl);
@@ -216,7 +218,7 @@ public sealed class ProformasTab : TabControlBase
                 new ContextMenuEntry("Imprimir Informe de Proformas Directo...", IconKind.Print, () => PreviewProformasReport(directPrint: true), () => _currentProformas.Count > 0),
                 new ContextMenuEntry("Abrir Solicitud en PE/TE", IconKind.Edit, OpenSelectedInEditor, () => SelectedProforma() is not null, SeparatorBefore: true),
                 new ContextMenuEntry("Ir a Recepción Bodega", IconKind.Package, OpenSelectedInReception, () => SelectedProforma() is not null && _session.HasPermission(PermisoSistema.GestionarRecepciones)),
-                new ContextMenuEntry("Abrir Archivo Adjunto de Proforma", IconKind.Link, OpenSelectedProformaFile, () => SelectedProforma()?.TieneArchivoAdjunto == true),
+                new ContextMenuEntry("Abrir Archivo Adjunto de Proforma", IconKind.Link, () => RunSafe(OpenSelectedProformaFileAsync), () => SelectedProforma()?.TieneArchivoAdjunto == true),
                 new ContextMenuEntry("Exportar Informe Proformas Excel", IconKind.Excel, () => RunSafe(() => ExportProformasAsync(false), _btnExcelInf), () => _currentProformas.Count > 0, SeparatorBefore: true),
                 new ContextMenuEntry("Exportar Informe Proformas PDF", IconKind.Pdf, () => RunSafe(() => ExportProformasAsync(true), _btnPdfInf), () => _currentProformas.Count > 0)
             ]);
@@ -230,7 +232,7 @@ public sealed class ProformasTab : TabControlBase
             [
                 new ContextMenuEntry("Previsualizar Solicitud Oficial...", IconKind.Order, () => RunSafe(() => PrintSelectedOrderAsync(directPrint: false)), () => SelectedProforma() is not null),
                 new ContextMenuEntry("Abrir Solicitud en PE/TE", IconKind.Edit, OpenSelectedInEditor, () => SelectedProforma() is not null),
-                new ContextMenuEntry("Abrir Archivo Adjunto", IconKind.Link, OpenSelectedLineFile, () => _gridDetalle.CurrentRow?.Tag is DetallePedido d && !string.IsNullOrWhiteSpace(d.PathProforma))
+                new ContextMenuEntry("Abrir Archivo Adjunto", IconKind.Link, () => RunSafe(OpenSelectedLineFileAsync), () => _gridDetalle.CurrentRow?.Tag is DetallePedido d && !string.IsNullOrWhiteSpace(d.PathProforma))
             ]);
 
         ContextMenuHelper.AttachContainerMenu(
@@ -276,13 +278,22 @@ public sealed class ProformasTab : TabControlBase
     private void ResetFilters()
     {
         DateTime today = DateTime.Today;
-        _cbPlanta.SelectedIndex = 0;
-        _cbEstado.SelectedIndex = 0;
-        _chkFechas.Checked = false;
-        _dtpDesde.Value = new DateTime(today.Year, today.Month, 1);
-        _dtpHasta.Value = today;
-        _chkSoloArchivo.Checked = false;
-        _txtFiltro.Clear();
+        _suppressFilterEvents = true;
+        try
+        {
+            _cbPlanta.SelectedIndex = 0;
+            _cbEstado.SelectedIndex = 0;
+            _chkFechas.Checked = false;
+            _dtpDesde.Value = new DateTime(today.Year, today.Month, 1);
+            _dtpHasta.Value = today;
+            _chkSoloArchivo.Checked = false;
+            _txtFiltro.Clear();
+        }
+        finally
+        {
+            _suppressFilterEvents = false;
+        }
+
         RunSafe(LoadProformasAsync, _btnLimpiar);
     }
 
@@ -325,8 +336,27 @@ public sealed class ProformasTab : TabControlBase
             return;
         }
 
-        IReadOnlyList<ProformaAnalisisItem> items = await Task.Run(() =>
-            _app.GetProformasAnalisisAsync(p.Planta, p.Estado, p.Desde, p.Hasta, p.Filtro, p.SoloConArchivo));
+        _loadCts?.Cancel();
+        _loadCts?.Dispose();
+        CancellationTokenSource cts = new();
+        _loadCts = cts;
+
+        IReadOnlyList<ProformaAnalisisItem> items;
+        try
+        {
+            items = await Task.Run(
+                () => _app.GetProformasAnalisisAsync(p.Planta, p.Estado, p.Desde, p.Hasta, p.Filtro, p.SoloConArchivo, cts.Token),
+                cts.Token);
+        }
+        catch (OperationCanceledException)
+        {
+            return;
+        }
+
+        if (cts.IsCancellationRequested || IsDisposed)
+        {
+            return;
+        }
 
         _currentProformas = [.. items];
         CultureInfo esCl = CultureInfo.GetCultureInfo("es-CL");
@@ -429,15 +459,15 @@ public sealed class ProformasTab : TabControlBase
         }
     }
 
-    private void OpenSelectedProformaFile() => OpenFilePathSafe(SelectedProforma()?.PathProforma);
+    private Task OpenSelectedProformaFileAsync() => OpenFilePathSafeAsync(SelectedProforma()?.PathProforma);
 
-    private void OpenSelectedLineFile()
+    private Task OpenSelectedLineFileAsync()
     {
         string? path = (_gridDetalle.CurrentRow?.Tag as DetallePedido)?.PathProforma;
-        OpenFilePathSafe(path);
+        return OpenFilePathSafeAsync(path);
     }
 
-    private void OpenFilePathSafe(string? path)
+    private async Task OpenFilePathSafeAsync(string? path)
     {
         if (string.IsNullOrWhiteSpace(path))
         {
@@ -445,7 +475,9 @@ public sealed class ProformasTab : TabControlBase
             return;
         }
 
-        if (!File.Exists(path) && !Directory.Exists(path))
+        // Evita bloquear el hilo UI si la ruta apunta a una unidad de red o servidor desconectado
+        bool exists = await Task.Run(() => File.Exists(path) || Directory.Exists(path));
+        if (!exists)
         {
             MessageBox.Show(this, $"No se encontró el archivo o carpeta en la ruta:\n{path}", "Ruta No Disponible", MessageBoxButtons.OK, MessageBoxIcon.Warning);
             return;
@@ -501,5 +533,17 @@ public sealed class ProformasTab : TabControlBase
             _settings,
             _settingsStore,
             filePath => Task.Run(() => _app.ExportInformeProformasAsync(filePath, p.Planta, p.Estado, p.Desde, p.Hasta, p.Filtro, p.SoloConArchivo, p.Descripcion, asPdf)));
+    }
+
+    protected override void Dispose(bool disposing)
+    {
+        if (disposing)
+        {
+            _loadCts?.Cancel();
+            _loadCts?.Dispose();
+            _loadCts = null;
+        }
+
+        base.Dispose(disposing);
     }
 }

@@ -2,6 +2,21 @@
 
 Todas las modificaciones relevantes de **Solicitud de Importaciones** se documentan en este archivo siguiendo [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) y [Versionado Semántico](https://semver.org/lang/es/).
 
+## [1.4.5] - 14-12-2026
+
+### Reparado
+- **Causa raíz en Análisis de Proformas, Editor PE/TE y Exportes con líneas de descuento históricas (`ArgumentException`):**
+  - `ImportacionCalculator.CalcularTotales` rechazaba líneas históricas migradas desde `BDPañol.mdb` con cantidad o costo unitario negativo (`PE-336`, `PE-601`, `PE-953`), provocando fallos al consultar `Análisis Proformas` sin filtro o al abrir/exportar esas solicitudes. Ahora admite descuentos de línea válidos (`Cantidad < 0` XOR `CostoUnitario < 0`) rechazando únicamente el doble negativo (`Cantidad < 0` y `CostoUnitario < 0`).
+  - `DetallePedidoDialog` actualizado para permitir editar y previsualizar líneas de descuento históricas sin bloqueo de validación; `PedidosTab.RecalculateTotals` agrega protección ante ediciones inválidas en celda.
+  - `GetProformasAnalisisAsync` excluye marcadores heredados `'0'` sin archivo adjunto (preservando adjuntos sin N° como `PE-11159`) y protege el cálculo consolidado ante anomalías extremas.
+
+### Optimizado
+- **Esquema SQLite WAL v8:** Agrega índices dedicados `idx_det_pedido_proforma_nc` e `idx_pedido_proforma_id_nc` y optimiza agregación por grupo (< 90 ms sobre 1.321 proformas / 7.910 detalles).
+- **`ProformasTab`:** Evita múltiples recargas simultáneas en `Limpiar` (`_suppressFilterEvents`), cancela consultas anteriores en vuelo (`CancellationTokenSource`) y ejecuta comprobaciones de archivos/carpetas UNC fuera del hilo UI (`Task.Run`).
+
+### Pruebas
+- Pruebas `CalcularTotalesAdmiteDescuentosDeLineaYRechazaDobleNegativo` y `ProformasYExportesConDescuentosDeLineaYPlaceholdersHistoricosFuncionan`, además de validación integral contra copia de la base real (1.316 pedidos, 1.321 proformas, `0` errores).
+
 ## [1.4.4] - 14-12-2026
 
 ### Agregado

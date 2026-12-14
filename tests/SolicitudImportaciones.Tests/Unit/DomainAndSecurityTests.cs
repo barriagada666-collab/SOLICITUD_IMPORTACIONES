@@ -67,10 +67,22 @@ public sealed class DomainAndSecurityTests
     }
 
     [Fact]
-    public void CalcularTotalesRechazaCantidadesNegativas()
+    public void CalcularTotalesAdmiteDescuentosDeLineaYRechazaDobleNegativo()
     {
-        DetallePedido[] bad = [new DetallePedido { IdItem = 1, Cantidad = -1m, CostoUnitario = 10m }];
-        Assert.Throws<ArgumentException>(() => ImportacionCalculator.CalcularTotales(bad, 0, 0, 0, 0, 0, 0, 900m));
+        // Descuentos reales migrados (Cantidad = -1 o CostoUnitario < 0 de forma excluyente)
+        DetallePedido[] conDescuentos =
+        [
+            new DetallePedido { IdItem = 1, Cantidad = 2m, CostoUnitario = 1500m },
+            new DetallePedido { IdItem = 2, Cantidad = -1m, CostoUnitario = 875m },
+            new DetallePedido { IdItem = 3, Cantidad = 2m, CostoUnitario = -100m }
+        ];
+        PedidoTotalesCalculo res = ImportacionCalculator.CalcularTotales(conDescuentos, 0m, 0m, 0m, 0m, 0m, 0m, 900m);
+        Assert.Equal(1925.000m, res.SubtotalDetalle);
+        Assert.Equal(1925.000m, res.TotalMonedaOrigen);
+        Assert.Equal(1732500.000m, res.TotalPesos);
+
+        DetallePedido[] dobleNegativo = [new DetallePedido { IdItem = 1, Cantidad = -1m, CostoUnitario = -10m }];
+        Assert.Throws<ArgumentException>(() => ImportacionCalculator.CalcularTotales(dobleNegativo, 0, 0, 0, 0, 0, 0, 900m));
     }
 
     [Fact]

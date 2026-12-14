@@ -2634,10 +2634,16 @@ public sealed partial class SqliteImportacionesRepository
                    d.proforma, d.path_proforma, d.cantidad, d.costo_item, d.moneda, d.estado_recepcion
             FROM detalle_pedido d
             INNER JOIN pedidos p ON p.id_pedido = d.id_pedido
-            WHERE (TRIM(d.proforma) <> '' OR TRIM(d.path_proforma) <> '')
+            WHERE ((TRIM(d.proforma) <> '' AND TRIM(d.proforma) <> '0') OR TRIM(d.path_proforma) <> '')
               {whereSql}
             ORDER BY p.fecha_pedido DESC, p.id_pedido DESC, d.posicion ASC;
             """;
+
+        static string CleanProformaNumber(string raw)
+        {
+            string t = raw.Trim();
+            return t == "0" ? string.Empty : t;
+        }
 
         Dictionary<(string IdPedido, string ProformaKey), (ProformaAnalisisItem Group, decimal Dkk, decimal Eur, decimal Clp)> groups = [];
         await using (SqliteDataReader rdr = await cmd.ExecuteReaderAsync(ct).ConfigureAwait(false))
@@ -2645,7 +2651,7 @@ public sealed partial class SqliteImportacionesRepository
             while (await rdr.ReadAsync(ct).ConfigureAwait(false))
             {
                 string idPedido = rdr.GetString(0);
-                string proforma = rdr.GetString(18).Trim();
+                string proforma = CleanProformaNumber(rdr.GetString(18));
                 string pathProforma = rdr.GetString(19).Trim();
                 string keyLabel = string.IsNullOrWhiteSpace(proforma) ? "(Adjunto sin N°)" : proforma;
                 (string, string) key = (idPedido.ToUpperInvariant(), keyLabel.ToUpperInvariant());
@@ -2712,14 +2718,14 @@ public sealed partial class SqliteImportacionesRepository
                        p.usd_clp_observado, p.n_pedido_sap, p.creado_por, pp.proforma, pp.path_proforma
                 FROM pedido_proforma pp
                 INNER JOIN pedidos p ON p.id_pedido = pp.id_pedido
-                WHERE (TRIM(pp.proforma) <> '' OR TRIM(pp.path_proforma) <> '')
+                WHERE ((TRIM(pp.proforma) <> '' AND TRIM(pp.proforma) <> '0') OR TRIM(pp.path_proforma) <> '')
                   {whereSql};
                 """;
             await using SqliteDataReader rdr = await cmdExtra.ExecuteReaderAsync(ct).ConfigureAwait(false);
             while (await rdr.ReadAsync(ct).ConfigureAwait(false))
             {
                 string idPedido = rdr.GetString(0);
-                string proforma = rdr.GetString(12).Trim();
+                string proforma = CleanProformaNumber(rdr.GetString(12));
                 string pathProforma = rdr.GetString(13).Trim();
                 string keyLabel = string.IsNullOrWhiteSpace(proforma) ? "(Adjunto sin N°)" : proforma;
                 (string, string) key = (idPedido.ToUpperInvariant(), keyLabel.ToUpperInvariant());
@@ -2754,16 +2760,52 @@ public sealed partial class SqliteImportacionesRepository
         }
 
         string? q = string.IsNullOrWhiteSpace(filtro) ? null : filtro.Trim();
-        List<ProformaAnalisisItem> result = [];
+        List<ProformaAnalisisItem> result = new(groups.Count);
         foreach ((ProformaAnalisisItem grp, decimal dkk, decimal eur, decimal clp) in groups.Values)
         {
             grp.LineasAsociadas = grp.Lineas.Count;
-            grp.CantidadTotal = grp.Lineas.Sum(l => l.Cantidad);
-            grp.DestinosResumen = string.Join(", ", grp.Lineas.Select(l => l.Destino.Trim()).Where(d => !string.IsNullOrEmpty(d)).Distinct(StringComparer.OrdinalIgnoreCase));
+            decimal qtySum = 0m;
+            HashSet<string> destinos = new(StringComparer.OrdinalIgnoreCase);
+            for (int i = 0; i < grp.Lineas.Count; i++)
+            {
+                DetallePedido ln = grp.Lineas[i];
+                qtySum += ln.Cantidad;
+                string dst = ln.Destino.Trim();
+                if (dst.Length > 0)
+                {
+                    destinos.Add(dst);
+                }
+            }
+
+            grp.CantidadTotal = Math.Round(qtySum, 3, MidpointRounding.AwayFromZero);
+            grp.DestinosResumen = destinos.Count == 0 ? string.Empty : string.Join(", ", destinos);
             if (grp.Lineas.Count > 0)
             {
                 grp.MonedaPrincipal = grp.Lineas[0].Moneda;
-                Domain.ValueObjects.PedidoTotalesCalculo calc = ImportacionCalculator.CalcularTotales(grp.Lineas, 0m, 0m, 0m, 0m, dkk, eur, clp);
+                // En reportes históricos tolera posibles anomalías extremas de doble signo sin abortar toda la consulta
+                List<DetallePedido> sanitized = grp.Lineas.Any(l => l.Cantidad < 0m && l.CostoUnitario < 0m)
+                    ? grp.Lineas.Select(l => (l.Cantidad < 0m && l.CostoUnitario < 0m)
+                        ? new DetallePedido
+                        {
+                            IdPedido = l.IdPedido,
+                            IdItem = l.IdItem,
+                            Posicion = l.Posicion,
+                            CodSap = l.CodSap,
+                            CodProveedor = l.CodProveedor,
+                            Descripcion = l.Descripcion,
+                            Destino = l.Destino,
+                            Proforma = l.Proforma,
+                            PathProforma = l.PathProforma,
+                            Cantidad = Math.Abs(l.Cantidad),
+                            CostoUnitario = Math.Abs(l.CostoUnitario),
+                            Moneda = l.Moneda,
+                            EstadoRecepcion = l.EstadoRecepcion,
+                            FechaRecepcion = l.FechaRecepcion,
+                            CantidadRecibida = l.CantidadRecibida
+                        }
+                        : l).ToList()
+                    : grp.Lineas;
+                Domain.ValueObjects.PedidoTotalesCalculo calc = ImportacionCalculator.CalcularTotales(sanitized, 0m, 0m, 0m, 0m, dkk, eur, clp);
                 grp.MontoProforma = calc.SubtotalDetalle;
                 grp.MontoClpEstimado = calc.TotalPesos;
             }

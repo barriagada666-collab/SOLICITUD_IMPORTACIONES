@@ -601,6 +601,29 @@ public sealed partial class SqliteImportacionesRepository : IImportacionesReposi
                 ("@ts", DateTime.UtcNow.ToString("O", CultureInfo.InvariantCulture))).ConfigureAwait(false);
             await v7Tx.CommitAsync(ct).ConfigureAwait(false);
         }
+
+        if (currentVersion < 8)
+        {
+            // Migración v8: índices dedicados para consulta y análisis rápido de proformas
+            await using SqliteTransaction v8Tx = conn.BeginTransaction();
+            await ExecuteTxAsync(
+                conn,
+                v8Tx,
+                "CREATE INDEX IF NOT EXISTS idx_det_pedido_proforma_nc ON detalle_pedido(proforma COLLATE NOCASE, path_proforma COLLATE NOCASE);",
+                ct).ConfigureAwait(false);
+            await ExecuteTxAsync(
+                conn,
+                v8Tx,
+                "CREATE INDEX IF NOT EXISTS idx_pedido_proforma_id_nc ON pedido_proforma(id_pedido, proforma COLLATE NOCASE);",
+                ct).ConfigureAwait(false);
+            await ExecuteTxAsync(
+                conn,
+                v8Tx,
+                "INSERT OR IGNORE INTO schema_migrations(version, description, applied_utc) VALUES (8, 'Índices dedicados para análisis y consulta de proformas', @ts);",
+                ct,
+                ("@ts", DateTime.UtcNow.ToString("O", CultureInfo.InvariantCulture))).ConfigureAwait(false);
+            await v8Tx.CommitAsync(ct).ConfigureAwait(false);
+        }
     }
 
     public async Task<string> GetJournalModeAsync(CancellationToken ct = default)

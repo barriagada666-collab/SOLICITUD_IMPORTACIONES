@@ -1,4 +1,18 @@
-# Reporte de pruebas — preparación de Release `1.4.4`
+# Reporte de pruebas — preparación de Release `1.4.5`
+
+## Validación Auditoría Real, Descuentos Históricos y Optimización Proformas (`v1.4.5`)
+
+Entorno: Windows x64, .NET SDK `11.0.101`, `TreatWarningsAsErrors=true`, `AnalysisLevel=latest-recommended`, Inno Setup `7.1.1`.
+
+| Comando / configuración | Resultado |
+| --- | --- |
+| `dotnet build SolicitudImportaciones.sln -c Debug --no-restore` | Correcto; 0 advertencias, 0 errores |
+| `dotnet build SolicitudImportaciones.sln -c Release --no-restore` | Correcto; 0 advertencias, 0 errores |
+| `dotnet test SolicitudImportaciones.sln -c Debug --no-build --blame-hang-timeout 180s` | 58 aprobadas, 0 fallidas, 0 omitidas (24 s) |
+| `dotnet test SolicitudImportaciones.sln -c Release --no-build --blame-hang-timeout 120s` | 58 aprobadas, 0 fallidas, 0 omitidas (23 s) |
+| Pruebas específicas `v1.4.5` (`CalcularTotalesAdmiteDescuentosDeLineaYRechazaDobleNegativo`, `ProformasYExportesConDescuentosDeLineaYPlaceholdersHistoricosFuncionan`) | Aprobadas en Debug y Release |
+| Auditoría aislada sobre copia de base real (`1.316` pedidos, `1.321` proformas, `7.910` detalles) | `GetProformasAnalisisAsync`: `84 ms` frío / `59 ms` tibio (`0` errores); carga+cálculo completo `1.316` pedidos: `490 ms` (`0` errores); exportación masiva Excel+PDF `1.321` proformas + `PE-336`/`PE-601`/`PE-953`/`TE-111445`: correcta |
+| `.\scripts\Build-Release.ps1` (Inno Setup 7 + Portable ZIP) | Instalador (`48,61 MB`) y Portable (`67,85 MB`) generados con `checksums_sha256.txt` |
 
 ## Validación Administración CRUD de Usuarios y Módulo Análisis de Proformas (`v1.4.4`)
 
