@@ -13,21 +13,38 @@ public sealed partial class SqliteImportacionesRepository
     {
         await using SqliteConnection conn = await OpenConnectionAsync(ct).ConfigureAwait(false);
         DashboardResumen res = new();
+        DateTime today = DateTime.Today;
+        string mesPrefix = today.ToString("yyyy-MM", CultureInfo.InvariantCulture);
+        string anioPrefix = today.ToString("yyyy", CultureInfo.InvariantCulture);
 
         await using (SqliteCommand cmd = conn.CreateCommand())
         {
             cmd.CommandText = """
                 SELECT
                     (SELECT COUNT(*) FROM item),
-                    (SELECT COUNT(*) FROM pedidos WHERE estado_pedido COLLATE NOCASE <> 'anulado'),
-                    (SELECT COUNT(*) FROM pedidos WHERE planta COLLATE NOCASE = 'PE' AND estado_pedido COLLATE NOCASE <> 'anulado'),
-                    (SELECT COUNT(*) FROM pedidos WHERE planta COLLATE NOCASE = 'TE' AND estado_pedido COLLATE NOCASE <> 'anulado'),
-                    (SELECT COUNT(*) FROM pedidos WHERE estado_pedido COLLATE NOCASE = 'anulado'),
-                    (SELECT COUNT(*) FROM detalle_pedido dp INNER JOIN pedidos p ON p.id_pedido = dp.id_pedido WHERE p.estado_pedido COLLATE NOCASE <> 'anulado' AND dp.estado_recepcion COLLATE NOCASE IN ('pendiente','parcial')),
+                    COUNT(CASE WHEN estado_pedido COLLATE NOCASE <> 'anulado' THEN 1 END),
+                    COUNT(CASE WHEN planta COLLATE NOCASE = 'PE' AND estado_pedido COLLATE NOCASE <> 'anulado' THEN 1 END),
+                    COUNT(CASE WHEN planta COLLATE NOCASE = 'TE' AND estado_pedido COLLATE NOCASE <> 'anulado' THEN 1 END),
+                    COUNT(CASE WHEN estado_pedido COLLATE NOCASE = 'anulado' THEN 1 END),
+                    (SELECT COUNT(*) FROM detalle_pedido dp INNER JOIN pedidos p2 ON p2.id_pedido = dp.id_pedido WHERE p2.estado_pedido COLLATE NOCASE <> 'anulado' AND dp.estado_recepcion COLLATE NOCASE IN ('pendiente','parcial')),
                     (SELECT COUNT(*) FROM detalle_pedido WHERE estado_recepcion COLLATE NOCASE = 'recibido'),
                     (SELECT COUNT(*) FROM cotizaciones),
-                    (SELECT COALESCE(SUM(total_pesos), 0) FROM pedidos WHERE estado_pedido COLLATE NOCASE <> 'anulado');
+                    COALESCE(SUM(CASE WHEN estado_pedido COLLATE NOCASE <> 'anulado' THEN total_pesos ELSE 0 END), 0),
+                    COUNT(CASE WHEN estado_pedido COLLATE NOCASE <> 'anulado' AND planta COLLATE NOCASE = 'PE' AND substr(fecha_pedido, 1, 7) = @mes THEN 1 END),
+                    COUNT(CASE WHEN estado_pedido COLLATE NOCASE <> 'anulado' AND planta COLLATE NOCASE = 'TE' AND substr(fecha_pedido, 1, 7) = @mes THEN 1 END),
+                    COALESCE(SUM(CASE WHEN estado_pedido COLLATE NOCASE <> 'anulado' AND substr(fecha_pedido, 1, 7) = @mes THEN total_pesos ELSE 0 END), 0),
+                    COUNT(CASE WHEN estado_pedido COLLATE NOCASE <> 'anulado' AND planta COLLATE NOCASE = 'PE' AND substr(fecha_pedido, 1, 4) = @anio THEN 1 END),
+                    COUNT(CASE WHEN estado_pedido COLLATE NOCASE <> 'anulado' AND planta COLLATE NOCASE = 'TE' AND substr(fecha_pedido, 1, 4) = @anio THEN 1 END),
+                    COALESCE(SUM(CASE WHEN estado_pedido COLLATE NOCASE <> 'anulado' AND substr(fecha_pedido, 1, 4) = @anio THEN total_pesos ELSE 0 END), 0),
+                    COUNT(CASE WHEN estado_pedido COLLATE NOCASE <> 'anulado' AND UPPER(tramite_pedido) LIKE '%URGENTE%' THEN 1 END),
+                    COUNT(CASE WHEN estado_pedido COLLATE NOCASE <> 'anulado' AND UPPER(tramite_pedido) NOT LIKE '%URGENTE%' AND UPPER(tramite_pedido) LIKE '%INMEDIATA%' THEN 1 END),
+                    COUNT(CASE WHEN estado_pedido COLLATE NOCASE <> 'anulado' AND UPPER(tramite_pedido) NOT LIKE '%URGENTE%' AND UPPER(tramite_pedido) NOT LIKE '%INMEDIATA%' THEN 1 END),
+                    COUNT(CASE WHEN estado_pedido COLLATE NOCASE <> 'anulado' AND TRIM(COALESCE(n_pedido_sap, '')) = '' THEN 1 END)
+                FROM pedidos;
                 """;
+            cmd.Parameters.AddWithValue("@mes", mesPrefix);
+            cmd.Parameters.AddWithValue("@anio", anioPrefix);
+
             await using SqliteDataReader rdr = await cmd.ExecuteReaderAsync(ct).ConfigureAwait(false);
             if (await rdr.ReadAsync(ct).ConfigureAwait(false))
             {
@@ -39,8 +56,87 @@ public sealed partial class SqliteImportacionesRepository
                 res.LineasPendientes = rdr.GetInt32(5);
                 res.LineasRecibidas = rdr.GetInt32(6);
                 res.TotalCotizaciones = rdr.GetInt32(7);
-                res.MontoTotalPesosActivos = Convert.ToDecimal(rdr.GetDouble(8));
+                res.MontoTotalPesosActivos = Math.Round(Convert.ToDecimal(rdr.GetDouble(8), CultureInfo.InvariantCulture), 3, MidpointRounding.AwayFromZero);
+                res.PedidosMesPe = rdr.GetInt32(9);
+                res.PedidosMesTe = rdr.GetInt32(10);
+                res.MontoMesClp = Math.Round(Convert.ToDecimal(rdr.GetDouble(11), CultureInfo.InvariantCulture), 3, MidpointRounding.AwayFromZero);
+                res.PedidosAnioPe = rdr.GetInt32(12);
+                res.PedidosAnioTe = rdr.GetInt32(13);
+                res.MontoAnioClp = Math.Round(Convert.ToDecimal(rdr.GetDouble(14), CultureInfo.InvariantCulture), 3, MidpointRounding.AwayFromZero);
+                res.TramiteInstalacionInmediataUrgente = rdr.GetInt32(15);
+                res.TramiteInstalacionInmediata = rdr.GetInt32(16);
+                res.TramiteRepuesto = rdr.GetInt32(17);
+                res.PedidosSinSap = rdr.GetInt32(18);
             }
+        }
+
+        // Top 3 proveedores por cantidad de solicitudes activas
+        await using (SqliteCommand topCmd = conn.CreateCommand())
+        {
+            topCmd.CommandText = """
+                SELECT MAX(TRIM(asunto_pedido)) AS proveedor,
+                       COUNT(*) AS cnt,
+                       COALESCE(SUM(total_pesos), 0) AS clp
+                FROM pedidos
+                WHERE estado_pedido COLLATE NOCASE <> 'anulado'
+                  AND TRIM(COALESCE(asunto_pedido, '')) <> ''
+                GROUP BY UPPER(TRIM(asunto_pedido))
+                ORDER BY cnt DESC, clp DESC
+                LIMIT 3;
+                """;
+            List<string> topParts = [];
+            await using SqliteDataReader topRdr = await topCmd.ExecuteReaderAsync(ct).ConfigureAwait(false);
+            while (await topRdr.ReadAsync(ct).ConfigureAwait(false))
+            {
+                string prov = topRdr.GetString(0).Trim();
+                int cnt = topRdr.GetInt32(1);
+                decimal clp = Math.Round(Convert.ToDecimal(topRdr.GetDouble(2), CultureInfo.InvariantCulture), 3, MidpointRounding.AwayFromZero);
+                if (topParts.Count == 0)
+                {
+                    res.TopProveedorNombre = prov;
+                    res.TopProveedorSolicitudes = cnt;
+                    res.TopProveedorMontoClp = clp;
+                }
+
+                topParts.Add($"{topParts.Count + 1}. {prov} ({cnt})");
+            }
+
+            res.TopProveedoresResumen = string.Join(" · ", topParts);
+        }
+
+        // Métricas de proformas y archivos adjuntos (excluye placeholders '0' sin ruta)
+        await using (SqliteCommand pfCmd = conn.CreateCommand())
+        {
+            pfCmd.CommandText = """
+                SELECT UPPER(d.id_pedido),
+                       CASE
+                           WHEN TRIM(COALESCE(d.proforma, '')) IN ('', '0') THEN '(ADJUNTO)'
+                           ELSE UPPER(TRIM(d.proforma))
+                       END AS prof_key,
+                       MAX(CASE WHEN TRIM(COALESCE(d.path_proforma, '')) <> '' THEN 1 ELSE 0 END) AS has_file
+                FROM detalle_pedido d
+                INNER JOIN pedidos p ON p.id_pedido = d.id_pedido
+                WHERE p.estado_pedido COLLATE NOCASE <> 'anulado'
+                  AND ((TRIM(COALESCE(d.proforma, '')) <> '' AND TRIM(d.proforma) <> '0') OR TRIM(COALESCE(d.path_proforma, '')) <> '')
+                GROUP BY UPPER(d.id_pedido), prof_key;
+                """;
+            HashSet<string> pedIds = new(StringComparer.OrdinalIgnoreCase);
+            int totalPf = 0;
+            int pfConArchivo = 0;
+            await using SqliteDataReader pfRdr = await pfCmd.ExecuteReaderAsync(ct).ConfigureAwait(false);
+            while (await pfRdr.ReadAsync(ct).ConfigureAwait(false))
+            {
+                totalPf++;
+                pedIds.Add(pfRdr.GetString(0));
+                if (pfRdr.GetInt32(2) == 1)
+                {
+                    pfConArchivo++;
+                }
+            }
+
+            res.TotalProformasDistintas = totalPf;
+            res.ProformasConArchivo = pfConArchivo;
+            res.PedidosConProforma = pedIds.Count;
         }
 
         res.PedidosRecientes = [.. await GetPedidosWithConnectionAsync(conn, null, true, null, null, null, null, null, 12, ct).ConfigureAwait(false)];

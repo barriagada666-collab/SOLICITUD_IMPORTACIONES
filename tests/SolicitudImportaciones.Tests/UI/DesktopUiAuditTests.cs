@@ -99,7 +99,7 @@ public sealed class DesktopUiAuditTests
                 AuditButtons(main.Modules[tab]);
             }
 
-            // 3. Auditar puente de navegación cruzada (prioridad PE/TE en módulo 1, Moderación en 2, Cotizaciones en 3, Recepciones en 4)
+            // 3. Auditar puente de navegación cruzada (prioridad PE/TE en 1, Moderación en 2, Análisis Proformas en 3, Cotizaciones en 4, Recepciones en 5)
             ItemTransferenciaPedido sample = new()
             {
                 IdItem = item.IdItem,
@@ -111,7 +111,7 @@ public sealed class DesktopUiAuditTests
             main.SendItemsToQuote([sample]);
             await Task.Delay(60);
             System.Windows.Forms.Application.DoEvents();
-            Assert.Equal(3, main.ActiveModuleIndex);
+            Assert.Equal(4, main.ActiveModuleIndex);
 
             main.SendItemsToNewOrder([sample], "PROVEEDOR BRIDGE");
             await Task.Delay(60);
@@ -126,7 +126,7 @@ public sealed class DesktopUiAuditTests
             main.OpenReceptionForOrder("PE-9001");
             await Task.Delay(60);
             System.Windows.Forms.Application.DoEvents();
-            Assert.Equal(4, main.ActiveModuleIndex);
+            Assert.Equal(5, main.ActiveModuleIndex);
 
             // 4. Validar generación GDI+ de impresión directa (Pedido PE-9001 e Informe)
             PedidoImportacion? fullOrder = await ctx.App.GetPedidoCompletoAsync("PE-9001");
@@ -220,11 +220,11 @@ public sealed class DesktopUiAuditTests
             System.Windows.Forms.Application.DoEvents();
 
             await main.SelectModuleAsync(0);
-            // Módulo 6 (Migración Access) y 7 (Seguridad) bloqueados para Visor
-            await main.SelectModuleAsync(6);
-            Assert.NotEqual(6, main.ActiveModuleIndex);
+            // Módulo 7 (Migración Access) y 8 (Seguridad) bloqueados para Visor
             await main.SelectModuleAsync(7);
             Assert.NotEqual(7, main.ActiveModuleIndex);
+            await main.SelectModuleAsync(8);
+            Assert.NotEqual(8, main.ActiveModuleIndex);
 
             // En PedidosGestionTab (Módulo 2) escritura/moderación deshabilitados para Visor
             await main.SelectModuleAsync(2);
@@ -233,10 +233,10 @@ public sealed class DesktopUiAuditTests
             Assert.NotNull(btnModerar);
             Assert.False(btnModerar.Enabled);
 
-            // En RecepcionesTab (Módulo 4) los botones de escritura deben estar deshabilitados
-            await main.SelectModuleAsync(4);
-            Assert.Equal(4, main.ActiveModuleIndex);
-            Button? btnGuardarSap = CollectButtons(main.Modules[4]).FirstOrDefault(b => b.Text.Contains("Guardar", StringComparison.OrdinalIgnoreCase));
+            // En RecepcionesTab (Módulo 5) los botones de escritura deben estar deshabilitados
+            await main.SelectModuleAsync(5);
+            Assert.Equal(5, main.ActiveModuleIndex);
+            Button? btnGuardarSap = CollectButtons(main.Modules[5]).FirstOrDefault(b => b.Text.Contains("Guardar", StringComparison.OrdinalIgnoreCase));
             Assert.NotNull(btnGuardarSap);
             Assert.False(btnGuardarSap.Enabled);
 
@@ -280,8 +280,8 @@ public sealed class DesktopUiAuditTests
             Assert.NotNull(btnGuardarPedido);
             Assert.True(btnGuardarPedido.Enabled);
 
-            Assert.False(await main.SelectModuleAsync(6)); // Sin Migración Access
-            Assert.False(await main.SelectModuleAsync(7)); // Sin Seguridad
+            Assert.False(await main.SelectModuleAsync(7)); // Sin Migración Access
+            Assert.False(await main.SelectModuleAsync(8)); // Sin Seguridad
             main.Close();
         });
 
@@ -296,8 +296,8 @@ public sealed class DesktopUiAuditTests
             main.Show();
             System.Windows.Forms.Application.DoEvents();
 
-            Assert.True(await main.SelectModuleAsync(4));
-            Button? btnIngreso = CollectButtons(main.Modules[4]).FirstOrDefault(b => b.Text.Contains("Registrar Ingreso", StringComparison.OrdinalIgnoreCase));
+            Assert.True(await main.SelectModuleAsync(5));
+            Button? btnIngreso = CollectButtons(main.Modules[5]).FirstOrDefault(b => b.Text.Contains("Registrar Ingreso", StringComparison.OrdinalIgnoreCase));
             Assert.NotNull(btnIngreso);
             Assert.True(btnIngreso.Enabled);
 
@@ -620,15 +620,15 @@ public sealed class DesktopUiAuditTests
             Assert.NotNull(provTxt);
             Assert.True(provTxt.ReadOnly);
 
-            // Módulo 3 (Cotizaciones): proveedor en ReadOnly para Visor
-            await main.SelectModuleAsync(3);
-            TextBox? cotProv = CollectTextBoxes(main.Modules[3]).FirstOrDefault(t => t.PlaceholderText.Contains("Nombre Proveedor", StringComparison.OrdinalIgnoreCase));
+            // Módulo 4 (Cotizaciones): proveedor en ReadOnly para Visor
+            await main.SelectModuleAsync(4);
+            TextBox? cotProv = CollectTextBoxes(main.Modules[4]).FirstOrDefault(t => t.PlaceholderText.Contains("Nombre Proveedor", StringComparison.OrdinalIgnoreCase));
             Assert.NotNull(cotProv);
             Assert.True(cotProv.ReadOnly);
 
-            // Módulo 5 (Catálogos): botones de edición de maestro deshabilitados para Visor
-            await main.SelectModuleAsync(5);
-            Button? btnNuevoItem = CollectButtons(main.Modules[5]).FirstOrDefault(b => b.Text.Trim() == "Nuevo Repuesto");
+            // Módulo 6 (Catálogos): botones de edición de maestro deshabilitados para Visor
+            await main.SelectModuleAsync(6);
+            Button? btnNuevoItem = CollectButtons(main.Modules[6]).FirstOrDefault(b => b.Text.Trim() == "Nuevo Repuesto");
             Assert.NotNull(btnNuevoItem);
             Assert.False(btnNuevoItem.Enabled);
 
@@ -900,9 +900,18 @@ public sealed class DesktopUiAuditTests
             main.Show();
             System.Windows.Forms.Application.DoEvents();
 
-            // 1. Seguridad y Auditoría: CRUD de usuarios
-            Assert.True(await main.SelectModuleAsync(7));
-            SeguridadAuditoriaTab seg = Assert.IsType<SeguridadAuditoriaTab>(main.Modules[7]);
+            // Verificar orden sidebar: Análisis Proformas justo debajo de Informes y Moderación (índice 2 -> 3)
+            Assert.IsType<PedidosGestionTab>(main.Modules[2]);
+            Assert.IsType<ProformasTab>(main.Modules[3]);
+
+            // Verificar KPIs modernizados visibles en Dashboard Ejecutivo (índice 0)
+            await main.SelectModuleAsync(0);
+            DashboardTab dash = Assert.IsType<DashboardTab>(main.Modules[0]);
+            Assert.Contains("PROVEEDOR UI", GetField<Label>(dash, "_lblKpiProveedorVal").Text, StringComparison.OrdinalIgnoreCase);
+
+            // 1. Seguridad y Auditoría (índice 8): CRUD de usuarios
+            Assert.True(await main.SelectModuleAsync(8));
+            SeguridadAuditoriaTab seg = Assert.IsType<SeguridadAuditoriaTab>(main.Modules[8]);
 
             TextBox txtUsername = GetField<TextBox>(seg, "_txtUsername");
             TextBox txtFullName = GetField<TextBox>(seg, "_txtFullName");
@@ -934,9 +943,9 @@ public sealed class DesktopUiAuditTests
             Assert.True(btnDesbloquear.Enabled);
             Assert.True(btnEliminar.Enabled);
 
-            // 2. Módulo 9: Análisis de Proformas
-            Assert.True(await main.SelectModuleAsync(8));
-            ProformasTab prof = Assert.IsType<ProformasTab>(main.Modules[8]);
+            // 2. Módulo Análisis de Proformas (índice 3, debajo de Informes y Moderación)
+            Assert.True(await main.SelectModuleAsync(3));
+            ProformasTab prof = Assert.IsType<ProformasTab>(main.Modules[3]);
 
             DataGridView gridProformas = GetField<DataGridView>(prof, "_gridProformas");
             DataGridView gridDetalle = GetField<DataGridView>(prof, "_gridDetalle");

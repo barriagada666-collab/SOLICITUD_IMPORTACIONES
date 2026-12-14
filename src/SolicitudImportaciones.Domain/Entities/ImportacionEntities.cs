@@ -191,6 +191,30 @@ public sealed class DashboardResumen
     public int LineasRecibidas { get; set; }
     public int TotalCotizaciones { get; set; }
     public decimal MontoTotalPesosActivos { get; set; }
+
+    // KPIs temporales (mes en curso y año actual por planta)
+    public int PedidosMesPe { get; set; }
+    public int PedidosMesTe { get; set; }
+    public int PedidosMesTotal => PedidosMesPe + PedidosMesTe;
+    public decimal MontoMesClp { get; set; }
+    public int PedidosAnioPe { get; set; }
+    public int PedidosAnioTe { get; set; }
+    public int PedidosAnioTotal => PedidosAnioPe + PedidosAnioTe;
+    public decimal MontoAnioClp { get; set; }
+
+    // KPIs por proveedor, tipo de trámite, proformas y control SAP/bodega
+    public string TopProveedorNombre { get; set; } = string.Empty;
+    public int TopProveedorSolicitudes { get; set; }
+    public decimal TopProveedorMontoClp { get; set; }
+    public string TopProveedoresResumen { get; set; } = string.Empty;
+    public int TramiteRepuesto { get; set; }
+    public int TramiteInstalacionInmediata { get; set; }
+    public int TramiteInstalacionInmediataUrgente { get; set; }
+    public int TotalProformasDistintas { get; set; }
+    public int ProformasConArchivo { get; set; }
+    public int PedidosConProforma { get; set; }
+    public int PedidosSinSap { get; set; }
+
     public List<PedidoImportacion> PedidosRecientes { get; set; } = [];
 }
 

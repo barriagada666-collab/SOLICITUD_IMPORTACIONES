@@ -2,6 +2,27 @@
 
 Todas las modificaciones relevantes de **Solicitud de Importaciones** se documentan en este archivo siguiendo [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) y [Versionado Semántico](https://semver.org/lang/es/).
 
+## [1.4.7] - 14-12-2026
+
+### Agregado y Mejorado
+- **Dashboard Ejecutivo Modernizado (`DashboardTab`, 8 KPIs):**
+  - Nuevos indicadores según lógica de negocio (`DashboardResumen` y `GetDashboardResumenAsync`):
+    1. **Solicitudes Este Mes (`PE` / `TE` y monto mensual CLP)**
+    2. **Solicitudes Año en Curso (`PE` / `TE` y monto anual CLP)**
+    3. **Histórico Activo (`PE` / `TE` y anuladas)**
+    4. **Monto Activo Acumulado (CLP)**
+    5. **Proveedor Principal** (mayor cantidad de solicitudes activas, monto CLP y tooltip con Top 3 proveedores)
+    6. **Cantidad por Tipo de Trámite** (`Repuesto`, `Instalación Inmediata`, `Instalación Inmediata Urgente`)
+    7. **Análisis de Proformas** (`Proformas distintas`, `Con archivo adjunto` y `Pedidos con proforma`)
+    8. **Control Bodega, SAP y Maestro** (`Líneas pendientes`, `Recibidas`, `Pedidos sin N° SAP` e `Ítems maestro`)
+  - Tarjetas interactivas clicables hacia su módulo correspondiente, acceso rápido **Análisis Proformas** y barra de acciones en una sola fila.
+- **Reordenamiento de Módulos en Barra Lateral (`MainForm`):**
+  - **Análisis Proformas (`Ctrl+4`)** ahora aparece justo debajo de **Informes y Moderación (`Ctrl+3`)** (`Cotizaciones` `Ctrl+5`, `Recepción Bodega` `Ctrl+6`, `Catálogos` `Ctrl+7`, `Migración Access` `Ctrl+8`, `Seguridad` `Ctrl+9`).
+  - `INavigationBridge` ampliado con `NavigateToModule<T>()` para eliminar dependencias por índice en cruces entre módulos.
+
+### Pruebas
+- Nueva prueba de integración `DashboardResumenKpisModernizadosPorPlantaMesAnioProveedorYTramiteFuncionan` y actualización de auditoría UI (`60/60` aprobadas en `Debug` y `Release`).
+
 ## [1.4.6] - 14-12-2026
 
 ### Agregado y Reparado

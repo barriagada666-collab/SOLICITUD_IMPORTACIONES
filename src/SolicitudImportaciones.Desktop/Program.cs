@@ -469,12 +469,12 @@ internal static class Program
                     "dashboard.png",
                     "pedidos.png",
                     "gestion_pedidos.png",
+                    "proformas.png",
                     "cotizaciones.png",
                     "recepciones.png",
                     "catalogos.png",
                     "migracion_mdb.png",
-                    "seguridad.png",
-                    "proformas.png"
+                    "seguridad.png"
                 ];
 
                 for (int i = 0; i < fileNames.Length; i++)

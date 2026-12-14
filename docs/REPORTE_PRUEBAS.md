@@ -1,4 +1,17 @@
-# Reporte de pruebas — preparación de Release `1.4.6`
+# Reporte de pruebas — preparación de Release `1.4.7`
+
+## Validación Dashboard Ejecutivo Modernizado (8 KPIs) y Reordenamiento Lateral (`v1.4.7`)
+
+Entorno: Windows x64, .NET SDK `11.0.101`, `TreatWarningsAsErrors=true`, `AnalysisLevel=latest-recommended`, Inno Setup `7.1.1`.
+
+| Comando / configuración | Resultado |
+| --- | --- |
+| `dotnet build SolicitudImportaciones.sln -c Debug --no-restore` | Correcto; 0 advertencias, 0 errores |
+| `dotnet build SolicitudImportaciones.sln -c Release --no-restore` | Correcto; 0 advertencias, 0 errores |
+| `dotnet test SolicitudImportaciones.sln -c Debug --no-build --blame-hang-timeout 180s` | 60 aprobadas, 0 fallidas, 0 omitidas (23 s) |
+| `dotnet test SolicitudImportaciones.sln -c Release --no-build --blame-hang-timeout 120s` | 60 aprobadas, 0 fallidas, 0 omitidas (24 s) |
+| Pruebas específicas `v1.4.7` (`DashboardResumenKpisModernizadosPorPlantaMesAnioProveedorYTramiteFuncionan`, `SeguridadAdminCrudYModuloProformasUiFuncionanCorrectamente`, `TodosLosFormulariosYBotonesTienenIconoTextoYEventoClickSinSolapamientos`) | Aprobadas en Debug y Release (`Dashboard` 8 KPIs + orden lateral `Informes` -> `Análisis Proformas`) |
+| `.\scripts\Build-Release.ps1` (Inno Setup 7 + Portable ZIP) | Instalador (`48,62 MB`) y Portable (`67,86 MB`) generados con `checksums_sha256.txt` |
 
 ## Validación Vista Previa Instantánea, Selector de Impresora y Microsoft Print to PDF (`v1.4.6`)
 

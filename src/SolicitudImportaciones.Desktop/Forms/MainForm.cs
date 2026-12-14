@@ -164,12 +164,12 @@ public sealed class MainForm : Form, INavigationBridge
             new DashboardTab(_app, _session, this),
             new PedidosTab(_app, _session, _settings, _settingsStore),
             new PedidosGestionTab(_app, _session, _settings, this, _settingsStore),
+            new ProformasTab(_app, _session, _settings, this, _settingsStore),
             new CotizacionesTab(_app, _session, this, _settings, _settingsStore),
             new RecepcionesTab(_app, _session, _settings, _settingsStore),
             new CatalogosTab(_app, _session),
             new MigracionMdbTab(_app, _session, _settingsStore, _settings),
-            new SeguridadAuditoriaTab(_app, _session, _settings, _settingsStore),
-            new ProformasTab(_app, _session, _settings, this, _settingsStore)
+            new SeguridadAuditoriaTab(_app, _session, _settings, _settingsStore)
         ];
 
         for (int i = 0; i < _modules.Length; i++)
@@ -184,12 +184,12 @@ public sealed class MainForm : Form, INavigationBridge
             (0, "Dashboard Ejecutivo", IconKind.Dashboard, PermisoSistema.VerDashboard, "KPIs y resumen ejecutivo (Ctrl+1)"),
             (1, "Solicitudes PE / TE", IconKind.Order, PermisoSistema.ConsultarInformacion, "Emisión, edición, impresión y cálculo PE/TE (Ctrl+2)"),
             (2, "Informes y Moderación", IconKind.Report, PermisoSistema.ConsultarInformacion, "CRUD completo, moderación e informes PE/TE (Ctrl+3)"),
-            (3, "Cotizaciones", IconKind.Quote, PermisoSistema.ConsultarInformacion, "Solicitudes de cotización a proveedores (Ctrl+4)"),
-            (4, "Recepción Bodega", IconKind.Package, PermisoSistema.ConsultarInformacion, "Ingresos parciales y N° Pedido SAP (Ctrl+5)"),
-            (5, "Catálogos y Plantas", IconKind.Catalog, PermisoSistema.ConsultarInformacion, "Repuestos, grupos, destinos y firmantes (Ctrl+6)"),
-            (6, "Migración Access", IconKind.Database, PermisoSistema.MigrarBaseDatos, "Auditoría y migración desde BDPañol.mdb (Ctrl+7)"),
-            (7, "Seguridad y Auditoría", IconKind.Shield, PermisoSistema.AdministrarSeguridad, "Usuarios, perfiles RBAC y bitácora (Ctrl+8)"),
-            (8, "Análisis Proformas", IconKind.Link, PermisoSistema.ConsultarInformacion, "Informe y seguimiento de proformas asociadas a solicitudes (Ctrl+9)")
+            (3, "Análisis Proformas", IconKind.Link, PermisoSistema.ConsultarInformacion, "Informe y seguimiento de proformas asociadas a solicitudes (Ctrl+4)"),
+            (4, "Cotizaciones", IconKind.Quote, PermisoSistema.ConsultarInformacion, "Solicitudes de cotización a proveedores (Ctrl+5)"),
+            (5, "Recepción Bodega", IconKind.Package, PermisoSistema.ConsultarInformacion, "Ingresos parciales y N° Pedido SAP (Ctrl+6)"),
+            (6, "Catálogos y Plantas", IconKind.Catalog, PermisoSistema.ConsultarInformacion, "Repuestos, grupos, destinos y firmantes (Ctrl+7)"),
+            (7, "Migración Access", IconKind.Database, PermisoSistema.MigrarBaseDatos, "Auditoría y migración desde BDPañol.mdb (Ctrl+8)"),
+            (8, "Seguridad y Auditoría", IconKind.Shield, PermisoSistema.AdministrarSeguridad, "Usuarios, perfiles RBAC y bitácora (Ctrl+9)")
         ];
 
         // Se agregan en orden inverso para DockStyle.Top ordenado de arriba hacia abajo
@@ -247,6 +247,18 @@ public sealed class MainForm : Form, INavigationBridge
         RunSafeHost(() => SelectModuleAsync(tabIndex));
     }
 
+    public void NavigateToModule<T>() where T : TabControlBase
+    {
+        int idx = FindModuleIndex<T>();
+        if (idx >= 0)
+        {
+            NavigateTo(idx);
+        }
+    }
+
+    private int FindModuleIndex<T>() where T : TabControlBase =>
+        Array.FindIndex(_modules, static m => m is T);
+
     public async Task<bool> SelectModuleAsync(int tabIndex)
     {
         if (tabIndex < 0 || tabIndex >= _modules.Length)
@@ -281,11 +293,12 @@ public sealed class MainForm : Form, INavigationBridge
             return;
         }
 
-        if (_modules[3] is CotizacionesTab cotTab)
+        int cotIdx = FindModuleIndex<CotizacionesTab>();
+        if (cotIdx >= 0 && _modules[cotIdx] is CotizacionesTab cotTab)
         {
             RunSafeHost(async () =>
             {
-                if (await SelectModuleAsync(3))
+                if (await SelectModuleAsync(cotIdx))
                 {
                     await cotTab.AppendItemsAsync(items);
                 }
@@ -302,11 +315,12 @@ public sealed class MainForm : Form, INavigationBridge
             return;
         }
 
-        if (_modules[1] is PedidosTab pedTab)
+        int pedIdx = FindModuleIndex<PedidosTab>();
+        if (pedIdx >= 0 && _modules[pedIdx] is PedidosTab pedTab)
         {
             RunSafeHost(async () =>
             {
-                if (await SelectModuleAsync(1))
+                if (await SelectModuleAsync(pedIdx))
                 {
                     await pedTab.AppendItemsAsync(items, switchToNew: true, proveedor);
                 }
@@ -323,11 +337,12 @@ public sealed class MainForm : Form, INavigationBridge
             return;
         }
 
-        if (_modules[1] is PedidosTab pedTab)
+        int pedIdx = FindModuleIndex<PedidosTab>();
+        if (pedIdx >= 0 && _modules[pedIdx] is PedidosTab pedTab)
         {
             RunSafeHost(async () =>
             {
-                if (await SelectModuleAsync(1))
+                if (await SelectModuleAsync(pedIdx))
                 {
                     await pedTab.AppendItemsAsync(items, switchToNew: false, proveedor: null);
                 }
@@ -337,11 +352,12 @@ public sealed class MainForm : Form, INavigationBridge
 
     public void OpenOrderInEditor(string idPedido)
     {
-        if (_modules[1] is PedidosTab pedTab)
+        int pedIdx = FindModuleIndex<PedidosTab>();
+        if (pedIdx >= 0 && _modules[pedIdx] is PedidosTab pedTab)
         {
             RunSafeHost(async () =>
             {
-                if (await SelectModuleAsync(1))
+                if (await SelectModuleAsync(pedIdx))
                 {
                     await pedTab.OpenExistingOrderAsync(idPedido);
                 }
@@ -358,11 +374,12 @@ public sealed class MainForm : Form, INavigationBridge
             return;
         }
 
-        if (_modules[4] is RecepcionesTab recTab)
+        int recIdx = FindModuleIndex<RecepcionesTab>();
+        if (recIdx >= 0 && _modules[recIdx] is RecepcionesTab recTab)
         {
             RunSafeHost(async () =>
             {
-                if (await SelectModuleAsync(4))
+                if (await SelectModuleAsync(recIdx))
                 {
                     await recTab.OpenOrderAsync(idPedido);
                 }

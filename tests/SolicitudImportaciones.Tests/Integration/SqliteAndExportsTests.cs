@@ -766,6 +766,78 @@ public sealed class SqliteAndExportsTests
         AssertValidPdf(infPdf);
     }
 
+    [Fact]
+    public async Task DashboardResumenKpisModernizadosPorPlantaMesAnioProveedorYTramiteFuncionan()
+    {
+        using TestAppContext ctx = await TestAppContext.CreateAsync();
+
+        RepuestoItem item = await ctx.App.SaveItemAsync(new RepuestoItem
+        {
+            CodSap = "KPI-100",
+            CodProveedor = "KP-1",
+            Descripcion = "REPUESTO KPI DASHBOARD"
+        });
+
+        DateTime today = DateTime.Today;
+        DateOnly thisMonth = DateOnly.FromDateTime(today);
+        DateOnly earlierThisYear = today.Month > 1
+            ? new DateOnly(today.Year, 1, 10)
+            : new DateOnly(today.Year, 1, 1);
+
+        // 2 de AMUTEC (1 PE este mes Urgente con SAP + 1 TE mes/año Inmediata sin SAP) y 1 de EREMA (PE Repuesto sin SAP)
+        await ctx.App.SavePedidoAsync(new PedidoImportacion
+        {
+            IdPedido = "PE-KPI-1",
+            Planta = PlantaCodigo.PE,
+            FechaPedido = thisMonth,
+            AsuntoProveedor = "AMUTEC",
+            Tramite = TipoTramite.InstalacionInmediataUrgente,
+            MonedaPrincipal = MonedaCodigo.USD,
+            TasaClp = 900m,
+            NumeroPedidoSap = "45000123",
+            Detalles = [new DetallePedido { Posicion = 1, IdItem = item.IdItem, CodSap = item.CodSap, CodProveedor = item.CodProveedor, Descripcion = item.Descripcion, Cantidad = 2m, CostoUnitario = 100m, Moneda = MonedaCodigo.USD, Proforma = "PF-A1", PathProforma = @"C:\Temp\a.pdf" }]
+        }, esNuevo: true);
+
+        await ctx.App.SavePedidoAsync(new PedidoImportacion
+        {
+            IdPedido = "TE-KPI-2",
+            Planta = PlantaCodigo.TE,
+            FechaPedido = earlierThisYear,
+            AsuntoProveedor = "AMUTEC",
+            Tramite = TipoTramite.InstalacionInmediata,
+            MonedaPrincipal = MonedaCodigo.USD,
+            TasaClp = 900m,
+            Detalles = [new DetallePedido { Posicion = 1, IdItem = item.IdItem, CodSap = item.CodSap, CodProveedor = item.CodProveedor, Descripcion = item.Descripcion, Cantidad = 1m, CostoUnitario = 200m, Moneda = MonedaCodigo.USD, Proforma = "PF-A2" }]
+        }, esNuevo: true);
+
+        await ctx.App.SavePedidoAsync(new PedidoImportacion
+        {
+            IdPedido = "PE-KPI-3",
+            Planta = PlantaCodigo.PE,
+            FechaPedido = thisMonth,
+            AsuntoProveedor = "EREMA",
+            Tramite = TipoTramite.Repuesto,
+            MonedaPrincipal = MonedaCodigo.USD,
+            TasaClp = 900m,
+            Detalles = [new DetallePedido { Posicion = 1, IdItem = item.IdItem, CodSap = item.CodSap, CodProveedor = item.CodProveedor, Descripcion = item.Descripcion, Cantidad = 1m, CostoUnitario = 50m, Moneda = MonedaCodigo.USD }]
+        }, esNuevo: true);
+
+        DashboardResumen dash = await ctx.App.GetDashboardResumenAsync();
+        Assert.Equal(3, dash.TotalPedidosActivos);
+        Assert.Equal(2, dash.PedidosMesPe);
+        Assert.Equal(today.Month == 1 ? 1 : 0, dash.PedidosMesTe);
+        Assert.Equal(2, dash.PedidosAnioPe);
+        Assert.Equal(1, dash.PedidosAnioTe);
+        Assert.Equal("AMUTEC", dash.TopProveedorNombre);
+        Assert.Equal(2, dash.TopProveedorSolicitudes);
+        Assert.Equal(1, dash.TramiteRepuesto);
+        Assert.Equal(1, dash.TramiteInstalacionInmediata);
+        Assert.Equal(1, dash.TramiteInstalacionInmediataUrgente);
+        Assert.Equal(2, dash.TotalProformasDistintas);
+        Assert.Equal(1, dash.ProformasConArchivo);
+        Assert.Equal(2, dash.PedidosSinSap);
+    }
+
     private static void AssertValidExcel(string path)
     {
         Assert.True(File.Exists(path));

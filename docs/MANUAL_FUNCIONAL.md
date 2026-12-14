@@ -1,4 +1,4 @@
-# Manual Funcional de Usuario — Solicitud de Importaciones v1.4.6
+# Manual Funcional de Usuario — Solicitud de Importaciones v1.4.7
 
 ## 1. Inicio de Sesión y Menús Contextuales
 
@@ -18,7 +18,7 @@
 ### 2.1 Dashboard Ejecutivo (`Ctrl+1`)
 ![Dashboard Ejecutivo](screenshots/dashboard.png)
 
-Presenta en tiempo real los **5 indicadores clave**: **Maestro de Repuestos**, **Cotizaciones**, **Solicitudes PE / TE**, **Líneas Pendientes de Ingreso** y **Monto Activo Acumulado (CLP)**, junto con accesos directos hacia **Nueva Solicitud PE/TE**, **Informes y Moderación**, **Recepción Bodega** e **Importar BDPañol.mdb**. Al hacer doble clic en un pedido reciente, se abre directamente en el editor **Solicitudes PE / TE (`Ctrl+2`)**.
+Presenta en tiempo real **8 tarjetas KPI corporativas**: **Solicitudes Este Mes (`PE`/`TE`)**, **Solicitudes Año en Curso (`PE`/`TE`)**, **Histórico Activo (`PE`/`TE`)**, **Monto Activo Acumulado (CLP)**, **Proveedor Principal (con Top 3)**, **Cantidad por Tipo de Trámite (`Repuesto` / `Inst. Inmediata` / `Urgente`)**, **Análisis Proformas** y **Bodega / SAP / Maestro (`Sin N° SAP` / `Líneas Pendientes`)**, junto con accesos directos hacia **Nueva PE/TE**, **Informes / Moderación**, **Análisis Proformas**, **Recepción Bodega** e **Importar MDB**. Al hacer doble clic en un pedido reciente, se abre directamente en el editor **Solicitudes PE / TE (`Ctrl+2`)**.
 
 ---
 
@@ -46,7 +46,16 @@ Presenta en tiempo real los **5 indicadores clave**: **Maestro de Repuestos**, *
 
 ---
 
-### 2.4 Cotizaciones (`Ctrl+4`)
+### 2.4 Análisis e Informe de Proformas (`Ctrl+4`)
+![Análisis de Proformas](screenshots/proformas.png)
+
+- **Filtros Multicriterio:** Filtre las proformas asociadas a solicitudes PE / TE por **Planta**, **Estado**, **Rango de fechas**, indicador **Con archivo** y búsqueda textual por N° de Proforma, N° Solicitud, Proveedor, N° SAP o Cód. SAP.
+- **Vista Maestra-Detalle y KPIs:** Muestra por proforma el pedido vinculado, líneas asociadas, monto original y monto CLP estimado a **3 decimales**, desplegando en el panel inferior el detalle de ítems y adjuntos.
+- **Acciones, Reportes y Clic Derecho:** Abra la solicitud vinculada directo en `Ctrl+2`, abra el archivo/carpeta adjunta, ejecute vista previa / impresión GDI+ o exporte el informe corporativo a **Excel** o **PDF**.
+
+---
+
+### 2.5 Cotizaciones (`Ctrl+5`)
 ![Cotizaciones](screenshots/cotizaciones.png)
 
 - Cree nuevas cotizaciones o seleccione existentes en el desplegable superior.
@@ -56,7 +65,7 @@ Presenta en tiempo real los **5 indicadores clave**: **Maestro de Repuestos**, *
 
 ---
 
-### 2.5 Recepción en Bodega (`Ctrl+5`)
+### 2.6 Recepción en Bodega (`Ctrl+6`)
 ![Recepción Bodega](screenshots/recepciones.png)
 
 - Filtre por Planta (`PE` / `TE`), N° Pedido, Proveedor o N° Pedido SAP.
@@ -65,7 +74,7 @@ Presenta en tiempo real los **5 indicadores clave**: **Maestro de Repuestos**, *
 
 ---
 
-### 2.6 Catálogos y Plantas (`Ctrl+6`)
+### 2.7 Catálogos y Plantas (`Ctrl+7`)
 ![Catálogos y Plantas](screenshots/catalogos.png)
 
 Incluye 4 pestañas con carga diferida bajo demanda y búsqueda optimizada:
@@ -76,7 +85,7 @@ Incluye 4 pestañas con carga diferida bajo demanda y búsqueda optimizada:
 
 ---
 
-### 2.7 Auditoría y Migración Access `BDPañol.mdb` (`Ctrl+7`)
+### 2.8 Auditoría y Migración Access `BDPañol.mdb` (`Ctrl+8`)
 ![Migración Access](screenshots/migracion_mdb.png)
 
 - **Auditar BD:** Inspecciona las 14 tablas originales de `BDPañol.mdb` sin modificar SQLite, mostrando conteos por tabla y anomalías detectadas.
@@ -86,18 +95,9 @@ Incluye 4 pestañas con carga diferida bajo demanda y búsqueda optimizada:
 
 ---
 
-### 2.8 Seguridad RBAC y Bitácora de Auditoría (`Ctrl+8`)
+### 2.9 Seguridad RBAC y Bitácora de Auditoría (`Ctrl+9`)
 ![Seguridad y Auditoría](screenshots/seguridad.png)
 
 - **Usuarios del Sistema (CRUD Completo):** Búsqueda/filtro por estado, creación, edición de nombre de usuario/datos/rol RBAC, cambio o generación segura de contraseña PBKDF2-SHA256 (**Ver / Generar**), **Desbloquear** bloqueo por intentos fallidos, cambio forzado de clave y **Eliminar** protegido contra auto-eliminación o retiro del último Administrador activo.
 - **Perfiles y Permisos RBAC:** Administración granular de los **12** permisos (`PermisoSistema`) sobre perfiles del sistema o perfiles personalizados.
 - **Bitácora de Auditoría:** Consulta filtrable por rango de fechas/texto de inicios de sesión, moderaciones, exportaciones, cambios de seguridad y operaciones de negocio, con exportación directa a **Excel**.
-
----
-
-### 2.9 Análisis e Informe de Proformas (`Ctrl+9`)
-![Análisis de Proformas](screenshots/proformas.png)
-
-- **Filtros Multicriterio:** Filtre las proformas asociadas a solicitudes PE / TE por **Planta**, **Estado**, **Rango de fechas**, indicador **Con archivo** y búsqueda textual por N° de Proforma, N° Solicitud, Proveedor, N° SAP o Cód. SAP.
-- **Vista Maestra-Detalle y KPIs:** Muestra por proforma el pedido vinculado, líneas asociadas, monto original y monto CLP estimado a **3 decimales**, desplegando en el panel inferior el detalle de ítems y adjuntos.
-- **Acciones, Reportes y Clic Derecho:** Abra la solicitud vinculada directo en `Ctrl+2`, abra el archivo/carpeta adjunta, ejecute vista previa / impresión GDI+ o exporte el informe corporativo a **Excel** o **PDF**.
