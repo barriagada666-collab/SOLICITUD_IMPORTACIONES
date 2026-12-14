@@ -2,6 +2,11 @@
 
 Todas las modificaciones relevantes de **Solicitud de Importaciones** se documentan en este archivo siguiendo [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) y [Versionado Semántico](https://semver.org/lang/es/).
 
+## [1.4.2] - 14-12-2026
+
+### Agregado
+- **Botón `Previsualizar` (sin guardar) en Solicitudes PE / TE (`PedidosTab`):** permite abrir la vista previa oficial GDI+ del borrador o cambios en pantalla (`BuildDraftPedidoFromUi`) **antes** de guardar en SQLite o exportar a Excel/PDF.
+
 ## [1.4.1] - 14-12-2026
 
 ### Optimizado y Reparado

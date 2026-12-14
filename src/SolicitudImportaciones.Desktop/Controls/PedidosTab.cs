@@ -59,6 +59,7 @@ public sealed class PedidosTab : TabControlBase
     private readonly Button _btnQuitarLinea;
     private readonly Button _btnDeParaCc;
     private readonly Button _btnGuardar;
+    private readonly Button _btnPrevisualizar;
     private readonly Button _btnImprimir;
     private readonly Button _btnExcel;
     private readonly Button _btnPdf;
@@ -324,12 +325,13 @@ public sealed class PedidosTab : TabControlBase
 
         FlowLayoutPanel fBot = new() { Dock = DockStyle.Top, AutoSize = true, WrapContents = true };
         _btnGuardar = AppTheme.CreateButton("Guardar Solicitud", IconKind.Save, ButtonVariant.Success, (_, _) => RunSafe(() => SavePedidoAsync(), _btnGuardar), "Guardar pedido en SQLite WAL v3", ToolTipControl);
+        _btnPrevisualizar = AppTheme.CreateButton("Previsualizar", IconKind.Report, ButtonVariant.Secondary, (_, _) => RunSafe(PreviewDraftPedidoAsync, _btnPrevisualizar), "Previsualizar el documento oficial tal como está en pantalla antes de guardar o exportar", ToolTipControl);
         _btnImprimir = AppTheme.CreateButton("Imprimir", IconKind.Print, ButtonVariant.Secondary, (_, _) => RunSafe(PrintPedidoAsync, _btnImprimir), "Vista previa e impresión directa del documento", ToolTipControl);
         _btnExcel = AppTheme.CreateButton("Exportar Excel", IconKind.Excel, ButtonVariant.Primary, (_, _) => RunSafe(() => ExportPedidoAsync(false), _btnExcel), "Generar planilla oficial Planta PE/TE (.xlsx)", ToolTipControl);
         _btnPdf = AppTheme.CreateButton("Exportar PDF", IconKind.Pdf, ButtonVariant.Danger, (_, _) => RunSafe(() => ExportPedidoAsync(true), _btnPdf), "Generar comprobante PDF corporativo", ToolTipControl);
         _btnAnular = AppTheme.CreateButton("Anular Pedido", IconKind.Ban, ButtonVariant.Warning, (_, _) => RunSafe(AnularPedidoAsync, _btnAnular), "Anular solicitud manteniendo historial", ToolTipControl);
         _btnEliminar = AppTheme.CreateButton("Eliminar Pedido", IconKind.Trash, ButtonVariant.Danger, (_, _) => RunSafe(DeletePedidoAsync, _btnEliminar), "Eliminar solicitud sin recepciones en bodega", ToolTipControl);
-        fBot.Controls.AddRange([_btnGuardar, _btnImprimir, _btnExcel, _btnPdf, _btnAnular, _btnEliminar]);
+        fBot.Controls.AddRange([_btnGuardar, _btnPrevisualizar, _btnImprimir, _btnExcel, _btnPdf, _btnAnular, _btnEliminar]);
         bottomCard.Controls.Add(fBot);
 
         ContextMenuHelper.AttachGridMenu(
@@ -346,7 +348,7 @@ public sealed class PedidosTab : TabControlBase
             },
             crudAndExtraActions:
             [
-                new ContextMenuEntry("Previsualizar Solicitud Oficial...", IconKind.Report, () => RunSafe(() => PrintPedidoAsync(directPrint: false))),
+                new ContextMenuEntry("Previsualizar Solicitud (Sin Guardar)...", IconKind.Report, () => RunSafe(PreviewDraftPedidoAsync, _btnPrevisualizar)),
                 new ContextMenuEntry("Imprimir Solicitud Oficial Directo...", IconKind.Print, () => RunSafe(() => PrintPedidoAsync(directPrint: true))),
                 new ContextMenuEntry("Editar Línea Completa...", IconKind.Edit, EditSelectedLine, () => CanWriteCurrentOrder() && _grid.CurrentRow?.DataBoundItem is DetallePedido, SeparatorBefore: true),
                 new ContextMenuEntry("Subir Línea (↑)", IconKind.ArrowUp, () => MoveSelectedLine(-1), () => CanWriteCurrentOrder() && _grid.CurrentRow?.DataBoundItem is DetallePedido),
@@ -514,6 +516,7 @@ public sealed class PedidosTab : TabControlBase
         _btnQuitarLinea.Enabled = canWrite;
         _btnDeParaCc.Enabled = canWrite;
         _btnGuardar.Enabled = canWrite;
+        _btnPrevisualizar.Enabled = hasSelectedOrder;
         _btnAnular.Enabled = canAnular;
         _btnEliminar.Enabled = canDelete;
         if (isAnulado && _rbEditar.Checked)
@@ -1195,6 +1198,61 @@ public sealed class PedidosTab : TabControlBase
         ("Sub-Total Moneda", _lblTotalOrigen.Text),
         ("Total CLP", _lblTotalPesos.Text)
     ];
+
+    private PedidoImportacion BuildDraftPedidoFromUi()
+    {
+        _grid.EndEdit();
+        decimal valA1 = DomainNormalizer.ParseFlexibleDecimal(_txtValA1.Text);
+        decimal valA2 = DomainNormalizer.ParseFlexibleDecimal(_txtValA2.Text);
+        decimal valA3 = DomainNormalizer.ParseFlexibleDecimal(_txtValA3.Text);
+        decimal valA4 = DomainNormalizer.ParseFlexibleDecimal(_txtValA4.Text);
+        decimal tasaDkk = DomainNormalizer.ParseFlexibleDecimal(_txtTasaDkk.Text);
+        decimal tasaEur = DomainNormalizer.ParseFlexibleDecimal(_txtTasaEur.Text);
+        decimal tasaClp = DomainNormalizer.ParseFlexibleDecimal(_txtTasaClp.Text);
+        PedidoTotalesCalculo calc = ImportacionCalculator.CalcularTotales(_lines, valA1, valA2, valA3, valA4, tasaDkk, tasaEur, tasaClp);
+
+        PlantaCodigo planta = _cbPlanta.SelectedItem is PlantaCodigo p ? p : PlantaCodigo.PE;
+        TipoTramite tramite = _cbTramite.SelectedItem is TipoTramite t ? t : TipoTramite.Repuesto;
+        MonedaCodigo moneda = _cbMoneda.SelectedItem is MonedaCodigo m ? m : MonedaCodigo.EURO;
+
+        return new PedidoImportacion
+        {
+            IdPedido = string.IsNullOrWhiteSpace(_txtIdPedido.Text) ? $"{planta}-BORRADOR" : _txtIdPedido.Text.Trim(),
+            Planta = planta,
+            FechaPedido = DateOnly.FromDateTime(_dtpFecha.Value),
+            EstadoPedido = _rbNuevo.Checked ? EstadoPedido.Activo : _loadedEstadoPedido,
+            Tramite = tramite,
+            AsuntoProveedor = _txtProveedor.Text.Trim(),
+            MonedaPrincipal = moneda,
+            Subtotal = calc.SubtotalDetalle,
+            DescCostoA1 = _txtDescA1.Text.Trim(),
+            ValorCostoA1 = valA1,
+            DescCostoA2 = _txtDescA2.Text.Trim(),
+            ValorCostoA2 = valA2,
+            DescCostoA3 = _txtDescA3.Text.Trim(),
+            ValorCostoA3 = valA3,
+            DescCostoA4 = _txtDescA4.Text.Trim(),
+            ValorCostoA4 = valA4,
+            Total = calc.TotalMonedaOrigen,
+            TasaDkkLibraUsd = tasaDkk,
+            TasaUsdEuro = tasaEur,
+            TasaClp = tasaClp,
+            TotalPesos = calc.TotalPesos,
+            NumeroPedidoSap = _txtPedidoSap.Text.Trim(),
+            DeRemitentes = _deRemitentes.Trim(),
+            ParaDestinatario = _paraDestinatario.Trim(),
+            CcDestinatario = _ccDestinatario.Trim(),
+            Detalles = [.. _lines]
+        };
+    }
+
+    private async Task PreviewDraftPedidoAsync()
+    {
+        PedidoImportacion draft = BuildDraftPedidoFromUi();
+        IReadOnlyList<PlantaConfiguracion> plantas = await _app.GetPlantasConfigAsync();
+        PlantaConfiguracion cfg = plantas.FirstOrDefault(p => p.Planta == draft.Planta) ?? new PlantaConfiguracion { Planta = draft.Planta };
+        DirectPrintService.ShowPrintPreviewPedido(this, draft, cfg);
+    }
 
     private Task PrintPedidoAsync() => PrintPedidoAsync(directPrint: false);
 

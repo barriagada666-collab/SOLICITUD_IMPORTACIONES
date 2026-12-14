@@ -1,6 +1,6 @@
-# Release v1.4.1 — Solicitud de Importaciones
+# Release v1.4.2 — Solicitud de Importaciones
 
-**Versión:** `v1.4.1`<br>
+**Versión:** `v1.4.2`<br>
 **Fecha de Lanzamiento:** `14-12-2026`<br>
 **Organización:** Cambiaso Hnos. S.A.C. — Departamento de Mantención e Importaciones<br>
 **Plataforma Objetivo:** Windows 10 / Windows 11 x64 (`net11.0-windows`, Self-Contained Zero Dependencias)
@@ -9,34 +9,36 @@
 
 ## Paquetes de Distribución
 
-Los artefactos se generan automáticamente por GitHub Actions al publicar el tag `v1.4.1`:
+Los artefactos se generan automáticamente por GitHub Actions al publicar el tag `v1.4.2`:
 
 | Artefacto | Tipo | Tamaño | SHA-256 |
 | :--- | :--- | ---: | :--- |
-| **`SolicitudImportaciones_Setup_v1.4.1_x64_SelfContained.exe`** | Instalador Inno Setup 7 (Zero Dependencias) | 48,59 MB | `37d5c2b99f9d185e9d2be7f018f5da01980d9461f3b2ca535bd8857a49d4da7f` |
-| **`SolicitudImportaciones_Portable_v1.4.1_win-x64.zip`** | Paquete Portable Autónomo (`portable.flag`) | 67,83 MB | `77ad3019b520465e1abffa57e21ba5dd7603d20a1882993f22b6187ad0f820c9` |
+| **`SolicitudImportaciones_Setup_v1.4.2_x64_SelfContained.exe`** | Instalador Inno Setup 7 (Zero Dependencias) | 48,59 MB | `21cfa4537e453f5d2ce8f3635867eed578f8bda186986b9bf3fde1947b55db2b` |
+| **`SolicitudImportaciones_Portable_v1.4.2_win-x64.zip`** | Paquete Portable Autónomo (`portable.flag`) | 67,83 MB | `aba597705d9ac6ce8c272ee13a7460ea04f5dd362150ae50fc9f9712966f9a33` |
 | **`checksums_sha256.txt`** | Sumas de verificación SHA-256 | — | — |
 
 ---
 
 ## Instalación Zero-Dependencias (Sin .NET ni Excel Instalado)
 
-1. Descargue **`SolicitudImportaciones_Setup_v1.4.1_x64_SelfContained.exe`** desde la sección [GitHub Releases](https://github.com/barriagada666-collab/SOLICITUD_IMPORTACIONES/releases).
+1. Descargue **`SolicitudImportaciones_Setup_v1.4.2_x64_SelfContained.exe`** desde la sección [GitHub Releases](https://github.com/barriagada666-collab/SOLICITUD_IMPORTACIONES/releases).
 2. Verifique opcionalmente la integridad en PowerShell:
    ```powershell
-   Get-FileHash .\SolicitudImportaciones_Setup_v1.4.1_x64_SelfContained.exe -Algorithm SHA256
+   Get-FileHash .\SolicitudImportaciones_Setup_v1.4.2_x64_SelfContained.exe -Algorithm SHA256
    ```
 3. Ejecute el instalador: el asistente preguntará siempre la carpeta de destino (por defecto **`C:\Temp\SolicitudImportaciones\`**), sin requerir permisos de administrador elevados.
 4. **Alta inicial:** en una base nueva, cree el primer administrador con usuario y contraseña propios. No existe credencial predeterminada. En bases existentes, la primera entrada después de actualizar solicita cambiar la clave de la cuenta heredada `barriagada`.
 
 ## Uso del Paquete Portable
 
-1. Descomprima **`SolicitudImportaciones_Portable_v1.4.1_win-x64.zip`** en una carpeta local o unidad USB/red con permiso de escritura.
+1. Descomprima **`SolicitudImportaciones_Portable_v1.4.2_win-x64.zip`** en una carpeta local o unidad USB/red con permiso de escritura.
 2. Ejecute **`SolicitudImportaciones.exe`**. La presencia de **`portable.flag`** mantiene `Config\`, `Data\solicitud_importaciones.db` (SQLite WAL) y `Logs\` dentro de la carpeta portable.
 
 ---
 
-## Novedades Destacadas de `v1.4.1`
+## Novedades Destacadas de `v1.4.2`
+
+- **Botón `Previsualizar` (sin guardar) en Solicitudes PE / TE:** vista previa oficial GDI+ del borrador o cambios en pantalla antes de guardar en SQLite o exportar a Excel/PDF.
 
 - **Lector Dual Access x64/x32 Zero-Dependencias optimizado:** soporta **OLE DB x64 nativo** y **lector 32-bit SysWOW64** (`Jet 4.0` incluido en Windows) con escritor JSON streaming de alto rendimiento y reparación automática de anomalías históricas a 3 decimales.
 
