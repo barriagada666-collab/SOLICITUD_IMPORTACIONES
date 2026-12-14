@@ -460,7 +460,8 @@ public sealed class DesktopUiAuditTests
                 new ItemPickerDialog(ctx.App, ctx.Session),
                 new DetallePedidoDialog(ctx.App, ctx.Session, new DetallePedido { IdItem = item.IdItem, Posicion = 1, CodSap = item.CodSap, CodProveedor = item.CodProveedor, Descripcion = item.Descripcion, Cantidad = 1m, CostoUnitario = 10m }, 1),
                 new RemitentesDestinatariosDialog(ctx.App, ctx.Session, PlantaCodigo.PE, "Firmante 1", "Para 1", "CC 1"),
-                new EntityPreviewDialog("Ficha Layout", "Subtítulo Layout", [("Campo", "Valor")])
+                new EntityPreviewDialog("Ficha Layout", "Subtítulo Layout", [("Campo", "Valor")]),
+                new CorporatePrintPreviewDialog(DirectPrintService.CreateFichaPrintDocument("Ficha Print Layout", "Sub", [("Campo", "Valor")]), "Vista Previa Audit")
             ];
 
             foreach (Form dlg in dialogs)
@@ -950,6 +951,73 @@ public sealed class DesktopUiAuditTests
             Assert.Contains(",000", lblKpi.Text);
 
             main.Close();
+        });
+    }
+
+    [Fact]
+    public async Task CorporatePrintPreviewDialogRenderizaEnMemoriaYPriorizaMicrosoftPrintToPdf()
+    {
+        using TestAppContext ctx = await TestAppContext.CreateAsync();
+        PedidoImportacion pedido = new()
+        {
+            IdPedido = "PE-PRT-PREVIEW",
+            Planta = PlantaCodigo.PE,
+            FechaPedido = DateOnly.FromDateTime(DateTime.Today),
+            AsuntoProveedor = "PROVEEDOR VISTA PREVIA",
+            MonedaPrincipal = MonedaCodigo.EURO,
+            TasaClp = 1000m,
+            Detalles =
+            [
+                new DetallePedido
+                {
+                    Posicion = 1,
+                    CodSap = "1001",
+                    CodProveedor = "PR-1",
+                    Descripcion = "REPUESTO IMPRESIÓN RÁPIDA",
+                    Destino = "LÍNEA 1",
+                    Cantidad = 2m,
+                    CostoUnitario = 500m,
+                    Moneda = MonedaCodigo.EURO
+                },
+                new DetallePedido
+                {
+                    Posicion = 2,
+                    CodSap = string.Empty,
+                    CodProveedor = "DESC",
+                    Descripcion = "DESCUENTO ESPECIAL",
+                    Cantidad = -1m,
+                    CostoUnitario = 100m,
+                    Moneda = MonedaCodigo.EURO
+                }
+            ]
+        };
+
+        await TestAppContext.RunOnStaAsync(() =>
+        {
+            using PrintDocument doc = DirectPrintService.CreatePedidoPrintDocument(pedido, new PlantaConfiguracion { Planta = PlantaCodigo.PE });
+            using CorporatePrintPreviewDialog dlg = new(doc, "Vista Previa — PE-PRT-PREVIEW");
+            dlg.ShowInTaskbar = false;
+            dlg.Opacity = 0;
+            dlg.Show();
+            System.Windows.Forms.Application.DoEvents();
+
+            Assert.True(dlg.PageCount >= 1);
+            Assert.Equal(AutoScaleMode.Dpi, dlg.AutoScaleMode);
+            AuditButtons(dlg, requireButtons: true, requireContextMenus: true);
+
+            IReadOnlyList<string> printers = dlg.AvailablePrinters;
+            if (printers.Any(p => p.Equals("Microsoft Print to PDF", StringComparison.OrdinalIgnoreCase)))
+            {
+                Assert.Equal("Microsoft Print to PDF", printers[0], ignoreCase: true);
+                Assert.Equal("Microsoft Print to PDF", dlg.SelectedPrinterName, ignoreCase: true);
+            }
+
+            PictureBox pic = CollectTyped<PictureBox>(dlg).Single();
+            Assert.NotNull(pic.Image);
+            Assert.True(pic.Image.Width >= 1000);
+
+            dlg.Close();
+            return Task.CompletedTask;
         });
     }
 

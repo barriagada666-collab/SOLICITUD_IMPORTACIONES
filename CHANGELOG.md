@@ -2,6 +2,17 @@
 
 Todas las modificaciones relevantes de **Solicitud de Importaciones** se documentan en este archivo siguiendo [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) y [Versionado Semántico](https://semver.org/lang/es/).
 
+## [1.4.6] - 14-12-2026
+
+### Agregado y Reparado
+- **Vista Previa Corporativa Instantánea (`CorporatePrintPreviewDialog`) y Selector de Impresora:**
+  - Resuelve de raíz el congelamiento en todas las vistas previas cuando Windows tiene una impresora de red predeterminada desconectada o con error (`\\srvprintplac\...`): las páginas ahora se renderizan en memoria GDI+ a alta resolución mediante `CorporatePrintDocument` sin invocar al Print Spooler de red.
+  - Incluye barra corporativa con paginación (`Anterior` / `Siguiente`), `Zoom` adaptable (`Ajustar Página`, `Ancho Completo`, `75%–150%`), combo **Impresora** priorizando **Microsoft Print to PDF**, botón **Imprimir** directo a la impresora elegida y botón **Elegir Impresora...** para abrir el cuadro de diálogo de Windows (`UseEXDialog = true`).
+  - En `DirectPrintService`, todas las fábricas de impresión aplican una impresora local segura (`Microsoft Print to PDF`) antes de leer orientación/márgenes, y `PrintWithDialog` preselecciona `Microsoft Print to PDF` o la última impresora elegida en la sesión.
+
+### Pruebas
+- Auditoría UI y layout extendida a `CorporatePrintPreviewDialog` (`CorporatePrintPreviewDialogRenderizaEnMemoriaYPriorizaMicrosoftPrintToPdf` y `DialogosLayoutNoSolapanControlesHeterogeneosYUsanAutoScaleDpi`): **59/59** pruebas aprobadas en `Debug` y `Release`.
+
 ## [1.4.5] - 14-12-2026
 
 ### Reparado

@@ -1,4 +1,17 @@
-# Reporte de pruebas — preparación de Release `1.4.5`
+# Reporte de pruebas — preparación de Release `1.4.6`
+
+## Validación Vista Previa Instantánea, Selector de Impresora y Microsoft Print to PDF (`v1.4.6`)
+
+Entorno: Windows x64, .NET SDK `11.0.101`, `TreatWarningsAsErrors=true`, `AnalysisLevel=latest-recommended`, Inno Setup `7.1.1`.
+
+| Comando / configuración | Resultado |
+| --- | --- |
+| `dotnet build SolicitudImportaciones.sln -c Debug --no-restore` | Correcto; 0 advertencias, 0 errores |
+| `dotnet build SolicitudImportaciones.sln -c Release --no-restore` | Correcto; 0 advertencias, 0 errores |
+| `dotnet test SolicitudImportaciones.sln -c Debug --no-build --blame-hang-timeout 180s` | 59 aprobadas, 0 fallidas, 0 omitidas (23 s) |
+| `dotnet test SolicitudImportaciones.sln -c Release --no-build --blame-hang-timeout 120s` | 59 aprobadas, 0 fallidas, 0 omitidas (23 s) |
+| Pruebas específicas `v1.4.6` (`CorporatePrintPreviewDialogRenderizaEnMemoriaYPriorizaMicrosoftPrintToPdf`, `DialogosLayoutNoSolapanControlesHeterogeneosYUsanAutoScaleDpi`) | Aprobadas en Debug y Release (`AutoScaleMode.Dpi`, 0 solapamientos, apertura + renderizado en memoria sin bloqueo de Spooler de red) |
+| `.\scripts\Build-Release.ps1` (Inno Setup 7 + Portable ZIP) | Instalador (`48,62 MB`) y Portable (`67,86 MB`) generados con `checksums_sha256.txt` |
 
 ## Validación Auditoría Real, Descuentos Históricos y Optimización Proformas (`v1.4.5`)
 

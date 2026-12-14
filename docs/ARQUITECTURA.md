@@ -1,4 +1,4 @@
-# Arquitectura de Software y Diseño Técnico — v1.4.5
+# Arquitectura de Software y Diseño Técnico — v1.4.6
 
 ## 1. Visión General (Clean Architecture / Capas)
 

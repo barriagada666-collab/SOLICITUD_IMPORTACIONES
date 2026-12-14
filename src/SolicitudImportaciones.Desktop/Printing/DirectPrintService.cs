@@ -1,5 +1,10 @@
+using System.ComponentModel;
+using System.Drawing.Drawing2D;
+using System.Drawing.Imaging;
 using System.Drawing.Printing;
+using System.Drawing.Text;
 using System.Globalization;
+using SolicitudImportaciones.Desktop.Forms;
 using SolicitudImportaciones.Desktop.Theme;
 using SolicitudImportaciones.Domain.Entities;
 using SolicitudImportaciones.Domain.Enums;
@@ -9,11 +14,30 @@ using SolicitudImportaciones.Infrastructure.Diagnostics;
 
 namespace SolicitudImportaciones.Desktop.Printing;
 
+/// <summary>Documento de impresión corporativo que conserva orientación/márgenes y permite renderizado en memoria sin bloquear UI.</summary>
+public sealed class CorporatePrintDocument : PrintDocument
+{
+    /// <summary>Indica si la orientación preferida del documento es horizontal.</summary>
+    [DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
+    public bool PreferredLandscape { get; init; }
+
+    /// <summary>Márgenes predeterminados configurados en centésimas de pulgada.</summary>
+    [DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
+    public Margins PreferredMargins { get; init; } = new(36, 36, 36, 38);
+
+    internal void InvokeBeginPrint(PrintEventArgs e) => OnBeginPrint(e);
+    internal void InvokePrintPage(PrintPageEventArgs e) => OnPrintPage(e);
+    internal void InvokeEndPrint(PrintEventArgs e) => OnEndPrint(e);
+}
+
 /// <summary>Motor nativo GDI+ de vista previa e impresión directa para Solicitudes PE/TE, Cotizaciones e Informes.</summary>
 public static class DirectPrintService
 {
     private static readonly Image? CachedWordmark = AppTheme.LoadEmbeddedImage("cambiaso_wordmark.png");
     private static readonly CultureInfo ClCulture = CultureInfo.GetCultureInfo("es-CL");
+    private static readonly Lock PrinterLock = new();
+    private static string? _cachedSafePrinter;
+    private static string? _lastSelectedPrinter;
 
     public static void ShowPrintPreviewPedido(IWin32Window owner, PedidoImportacion pedido, PlantaConfiguracion cfg)
     {
@@ -32,10 +56,10 @@ public static class DirectPrintService
         int lineCursor = 0;
         int pageNumber = 0;
         bool headerDrawn = false;
-        PrintDocument doc = new();
-        doc.DocumentName = AppTheme.SanitizeFileName($"Solicitud_{pedido.IdPedido}", "Solicitud");
-        doc.DefaultPageSettings.Landscape = pedido.Detalles.Count > 0;
-        doc.DefaultPageSettings.Margins = new Margins(38, 38, 34, 38);
+        CorporatePrintDocument doc = CreateConfiguredDocument(
+            AppTheme.SanitizeFileName($"Solicitud_{pedido.IdPedido}", "Solicitud"),
+            landscape: pedido.Detalles.Count > 0,
+            margins: new Margins(38, 38, 34, 38));
         doc.BeginPrint += (_, _) =>
         {
             lineCursor = 0;
@@ -342,9 +366,10 @@ public static class DirectPrintService
         int rowCursor = 0;
         decimal totalActivo = proformas.Where(p => p.EstadoPedido != EstadoPedido.Anulado).Sum(p => p.MontoClpEstimado);
 
-        PrintDocument doc = new() { DocumentName = "Informe_Analisis_Proformas" };
-        doc.DefaultPageSettings.Landscape = true;
-        doc.DefaultPageSettings.Margins = new Margins(36, 36, 36, 38);
+        CorporatePrintDocument doc = CreateConfiguredDocument(
+            "Informe_Analisis_Proformas",
+            landscape: true,
+            margins: new Margins(36, 36, 36, 38));
         doc.BeginPrint += (_, _) => rowCursor = 0;
 
         doc.PrintPage += (_, e) =>
@@ -432,10 +457,10 @@ public static class DirectPrintService
     {
         int cursor = 0;
         bool headerDrawn = false;
-        PrintDocument doc = new();
-        doc.DocumentName = AppTheme.SanitizeFileName($"Cotizacion_{cotizacion.IdCotizacion}", "Cotizacion");
-        doc.DefaultPageSettings.Landscape = true;
-        doc.DefaultPageSettings.Margins = new Margins(40, 40, 38, 42);
+        CorporatePrintDocument doc = CreateConfiguredDocument(
+            AppTheme.SanitizeFileName($"Cotizacion_{cotizacion.IdCotizacion}", "Cotizacion"),
+            landscape: true,
+            margins: new Margins(40, 40, 38, 42));
         doc.BeginPrint += (_, _) =>
         {
             cursor = 0;
@@ -547,10 +572,10 @@ public static class DirectPrintService
 
         int cursor = 0;
         int pageNum = 0;
-        PrintDocument doc = new();
-        doc.DocumentName = AppTheme.SanitizeFileName(titulo, "Listado");
-        doc.DefaultPageSettings.Landscape = landscape;
-        doc.DefaultPageSettings.Margins = new Margins(36, 36, 36, 38);
+        CorporatePrintDocument doc = CreateConfiguredDocument(
+            AppTheme.SanitizeFileName(titulo, "Listado"),
+            landscape: landscape,
+            margins: new Margins(36, 36, 36, 38));
         doc.BeginPrint += (_, _) =>
         {
             cursor = 0;
@@ -671,10 +696,10 @@ public static class DirectPrintService
             }
         }
 
-        PrintDocument doc = new();
-        doc.DocumentName = AppTheme.SanitizeFileName(titulo, "Ficha");
-        doc.DefaultPageSettings.Landscape = visCols.Count > 5;
-        doc.DefaultPageSettings.Margins = new Margins(42, 42, 38, 42);
+        CorporatePrintDocument doc = CreateConfiguredDocument(
+            AppTheme.SanitizeFileName(titulo, "Ficha"),
+            landscape: visCols.Count > 5,
+            margins: new Margins(42, 42, 38, 42));
         doc.BeginPrint += (_, _) =>
         {
             fieldIdx = 0;
@@ -774,10 +799,10 @@ public static class DirectPrintService
         int rowCursor = 0;
         decimal totalActivo = pedidos.Where(p => p.EstadoPedido != EstadoPedido.Anulado).Sum(p => p.TotalPesos);
 
-        PrintDocument doc = new();
-        doc.DocumentName = "Informe_Solicitudes_PE_TE";
-        doc.DefaultPageSettings.Landscape = true;
-        doc.DefaultPageSettings.Margins = new Margins(36, 36, 36, 38);
+        CorporatePrintDocument doc = CreateConfiguredDocument(
+            "Informe_Solicitudes_PE_TE",
+            landscape: true,
+            margins: new Margins(36, 36, 36, 38));
         doc.BeginPrint += (_, _) => rowCursor = 0;
 
         doc.PrintPage += (_, e) =>
@@ -927,18 +952,235 @@ public static class DirectPrintService
         return widths;
     }
 
+    public static IReadOnlyList<string> GetOrderedInstalledPrinters()
+    {
+        List<string> printers = [];
+        try
+        {
+            foreach (string printer in PrinterSettings.InstalledPrinters)
+            {
+                if (!string.IsNullOrWhiteSpace(printer))
+                {
+                    printers.Add(printer);
+                }
+            }
+        }
+        catch (Exception ex)
+        {
+            AppLogger.Warn($"No se pudo enumerar impresoras instaladas: {ex.Message}");
+        }
+
+        return printers
+            .OrderByDescending(GetPrinterPriorityScore)
+            .ToList();
+    }
+
+    public static string? GetPreferredOrLastPrinterName()
+    {
+        IReadOnlyList<string> all = GetOrderedInstalledPrinters();
+        if (all.Count == 0)
+        {
+            return null;
+        }
+
+        lock (PrinterLock)
+        {
+            if (!string.IsNullOrWhiteSpace(_lastSelectedPrinter) &&
+                all.Any(p => p.Equals(_lastSelectedPrinter, StringComparison.OrdinalIgnoreCase)))
+            {
+                return all.First(p => p.Equals(_lastSelectedPrinter, StringComparison.OrdinalIgnoreCase));
+            }
+        }
+
+        return ResolveSafePreviewPrinterName(all);
+    }
+
+    private static int GetPrinterPriorityScore(string printerName)
+    {
+        if (printerName.Equals("Microsoft Print to PDF", StringComparison.OrdinalIgnoreCase)) return 40;
+        if (printerName.Contains("Microsoft XPS", StringComparison.OrdinalIgnoreCase)) return 30;
+        if (!printerName.StartsWith(@"\\", StringComparison.Ordinal) &&
+            printerName.Contains("PDF", StringComparison.OrdinalIgnoreCase)) return 20;
+        if (!printerName.StartsWith(@"\\", StringComparison.Ordinal) &&
+            !printerName.Contains("OneNote", StringComparison.OrdinalIgnoreCase)) return 10;
+        if (!printerName.StartsWith(@"\\", StringComparison.Ordinal)) return 5;
+        return 1;
+    }
+
+    private static string? ResolveSafePreviewPrinterName(IReadOnlyList<string>? preloaded = null)
+    {
+        lock (PrinterLock)
+        {
+            if (!string.IsNullOrWhiteSpace(_cachedSafePrinter))
+            {
+                return _cachedSafePrinter;
+            }
+        }
+
+        IReadOnlyList<string> ordered = preloaded ?? GetOrderedInstalledPrinters();
+        string? candidate = ordered.FirstOrDefault(p =>
+            !p.StartsWith(@"\\", StringComparison.Ordinal) &&
+            new PrinterSettings { PrinterName = p }.IsValid);
+
+        candidate ??= ordered.FirstOrDefault(p => !p.StartsWith(@"\\", StringComparison.Ordinal));
+
+        lock (PrinterLock)
+        {
+            _cachedSafePrinter = candidate;
+            return _cachedSafePrinter;
+        }
+    }
+
+    private static CorporatePrintDocument CreateConfiguredDocument(string documentName, bool landscape, Margins margins)
+    {
+        CorporatePrintDocument doc = new()
+        {
+            DocumentName = documentName,
+            PreferredLandscape = landscape,
+            PreferredMargins = margins
+        };
+
+        ApplySafePrinterAndLayout(doc, preferredPrinter: ResolveSafePreviewPrinterName(), landscape, margins);
+        return doc;
+    }
+
+    private static void ApplySafePrinterAndLayout(PrintDocument doc, string? preferredPrinter, bool landscape, Margins margins)
+    {
+        try
+        {
+            if (!string.IsNullOrWhiteSpace(preferredPrinter))
+            {
+                doc.PrinterSettings.PrinterName = preferredPrinter;
+            }
+
+            doc.DefaultPageSettings.Landscape = landscape;
+            doc.DefaultPageSettings.Margins = margins;
+        }
+        catch (InvalidPrinterException)
+        {
+            // Sin impresora física disponible: el renderizado en memoria funciona igualmente
+        }
+        catch (Exception ex)
+        {
+            AppLogger.Warn($"Aviso configurando impresora '{preferredPrinter}' para '{doc.DocumentName}': {ex.Message}");
+        }
+    }
+
+    internal static List<Bitmap> RenderPagesInMemory(PrintDocument doc)
+    {
+        if (doc is CorporatePrintDocument corp)
+        {
+            return RenderCorporatePagesInMemory(corp);
+        }
+
+        // Respaldo para PrintDocument externos mediante PreviewPrintController en impresora local segura
+        List<Bitmap> fallbackPages = [];
+        string? safe = ResolveSafePreviewPrinterName();
+        if (!string.IsNullOrWhiteSpace(safe))
+        {
+            doc.PrinterSettings.PrinterName = safe;
+        }
+
+        PrintController prevController = doc.PrintController;
+        PreviewPrintController preview = new();
+        doc.PrintController = preview;
+        try
+        {
+            doc.Print();
+            foreach (PreviewPageInfo ppi in preview.GetPreviewPageInfo())
+            {
+                if (ppi.Image is not null)
+                {
+                    fallbackPages.Add(new Bitmap(ppi.Image));
+                }
+            }
+        }
+        finally
+        {
+            doc.PrintController = prevController;
+        }
+
+        return fallbackPages;
+    }
+
+    private static List<Bitmap> RenderCorporatePagesInMemory(CorporatePrintDocument corp)
+    {
+        List<Bitmap> rendered = [];
+        bool landscape = corp.PreferredLandscape;
+        Margins m = corp.PreferredMargins;
+
+        const float scale = 2.0f;
+        int pageW = landscape ? 1100 : 850;
+        int pageH = landscape ? 850 : 1100;
+        Rectangle pageBounds = new(0, 0, pageW, pageH);
+        Rectangle marginBounds = new(
+            m.Left,
+            m.Top,
+            Math.Max(100, pageW - m.Left - m.Right),
+            Math.Max(100, pageH - m.Top - m.Bottom));
+
+        PageSettings? pageSettings = null;
+        try
+        {
+            pageSettings = (PageSettings)corp.DefaultPageSettings.Clone();
+            pageSettings.Landscape = landscape;
+            pageSettings.Margins = m;
+        }
+        catch
+        {
+            pageSettings = null;
+        }
+
+        corp.InvokeBeginPrint(new PrintEventArgs());
+        try
+        {
+            const int maxPages = 500;
+            for (int page = 0; page < maxPages; page++)
+            {
+                Bitmap bmp = new((int)(pageW * scale), (int)(pageH * scale), PixelFormat.Format32bppPArgb);
+                bmp.SetResolution(100f, 100f);
+
+                bool hasMore;
+                try
+                {
+                    using Graphics g = Graphics.FromImage(bmp);
+                    g.Clear(Color.White);
+                    g.SmoothingMode = SmoothingMode.HighQuality;
+                    g.InterpolationMode = InterpolationMode.HighQualityBicubic;
+                    g.PixelOffsetMode = PixelOffsetMode.HighQuality;
+                    g.TextRenderingHint = TextRenderingHint.AntiAliasGridFit;
+                    g.ScaleTransform(scale, scale);
+
+                    PrintPageEventArgs ev = new(g, marginBounds, pageBounds, pageSettings!);
+                    corp.InvokePrintPage(ev);
+                    hasMore = ev.HasMorePages;
+                }
+                catch
+                {
+                    bmp.Dispose();
+                    throw;
+                }
+
+                rendered.Add(bmp);
+                if (!hasMore)
+                {
+                    break;
+                }
+            }
+        }
+        finally
+        {
+            corp.InvokeEndPrint(new PrintEventArgs());
+        }
+
+        return rendered;
+    }
+
     public static void ShowPreviewDialog(IWin32Window owner, PrintDocument doc, string caption)
     {
         try
         {
-            using PrintPreviewDialog dlg = new()
-            {
-                Document = doc,
-                Text = caption,
-                Icon = AppTheme.LoadAppIcon(),
-                WindowState = FormWindowState.Maximized,
-                UseAntiAlias = true
-            };
+            using CorporatePrintPreviewDialog dlg = new(doc, caption);
             dlg.ShowDialog(owner);
         }
         catch (InvalidPrinterException ex)
@@ -953,10 +1195,55 @@ public static class DirectPrintService
         }
     }
 
-    public static void PrintWithDialog(IWin32Window owner, PrintDocument doc)
+    public static void PrintToNamedPrinter(IWin32Window owner, PrintDocument doc, string printerName)
     {
         try
         {
+            if (doc is CorporatePrintDocument corp)
+            {
+                ApplySafePrinterAndLayout(corp, printerName, corp.PreferredLandscape, corp.PreferredMargins);
+            }
+            else
+            {
+                doc.PrinterSettings.PrinterName = printerName;
+            }
+
+            lock (PrinterLock)
+            {
+                _lastSelectedPrinter = printerName;
+            }
+
+            doc.Print();
+        }
+        catch (InvalidPrinterException ex)
+        {
+            AppLogger.Warn($"Impresora '{printerName}' no disponible al imprimir '{doc.DocumentName}': {ex.Message}");
+            MessageBox.Show(owner, $"La impresora '{printerName}' no está disponible en este equipo.\nElija otra impresora (ej. Microsoft Print to PDF) o exporte a PDF.\n\nDetalle: {ex.Message}", "Impresora No Disponible", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+        }
+        catch (Exception ex)
+        {
+            AppLogger.Error($"Error al imprimir documento '{doc.DocumentName}' en '{printerName}'", ex);
+            MessageBox.Show(owner, $"No se pudo enviar el documento a imprimir:\n{ex.Message}", "Error de Impresión", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+        }
+    }
+
+    public static void PrintWithDialog(IWin32Window owner, PrintDocument doc, string? preferredPrinter = null)
+    {
+        try
+        {
+            string? targetPrinter = string.IsNullOrWhiteSpace(preferredPrinter)
+                ? GetPreferredOrLastPrinterName()
+                : preferredPrinter;
+
+            if (doc is CorporatePrintDocument corp)
+            {
+                ApplySafePrinterAndLayout(corp, targetPrinter, corp.PreferredLandscape, corp.PreferredMargins);
+            }
+            else if (!string.IsNullOrWhiteSpace(targetPrinter))
+            {
+                doc.PrinterSettings.PrinterName = targetPrinter;
+            }
+
             using PrintDialog pd = new()
             {
                 Document = doc,
@@ -965,13 +1252,27 @@ public static class DirectPrintService
             };
             if (pd.ShowDialog(owner) == DialogResult.OK)
             {
+                string chosen = doc.PrinterSettings.PrinterName;
+                if (!string.IsNullOrWhiteSpace(chosen))
+                {
+                    lock (PrinterLock)
+                    {
+                        _lastSelectedPrinter = chosen;
+                    }
+                }
+
+                if (doc is CorporatePrintDocument corpAfter)
+                {
+                    ApplySafePrinterAndLayout(corpAfter, chosen, corpAfter.PreferredLandscape, corpAfter.PreferredMargins);
+                }
+
                 doc.Print();
             }
         }
         catch (InvalidPrinterException ex)
         {
             AppLogger.Warn($"Impresora no disponible al imprimir '{doc.DocumentName}': {ex.Message}");
-            MessageBox.Show(owner, $"No se detectó una impresora configurada en Windows.\nUse 'Previsualizar Impresión' o exporte a PDF.\n\nDetalle: {ex.Message}", "Impresora No Disponible", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+            MessageBox.Show(owner, $"No se detectó una impresora configurada en Windows.\nElija Microsoft Print to PDF o exporte a PDF.\n\nDetalle: {ex.Message}", "Impresora No Disponible", MessageBoxButtons.OK, MessageBoxIcon.Warning);
         }
         catch (Exception ex)
         {

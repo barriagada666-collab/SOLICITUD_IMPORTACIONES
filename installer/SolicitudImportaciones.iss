@@ -2,7 +2,7 @@
 ; Zero Dependencias (.NET 11 WinForms x64 Self-Contained + SQLite WAL v3)
 
 #ifndef AppVersion
-  #define AppVersion "1.4.5"
+  #define AppVersion "1.4.6"
 #endif
 
 #ifndef PublishDir
