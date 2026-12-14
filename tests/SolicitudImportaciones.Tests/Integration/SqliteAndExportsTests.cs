@@ -458,10 +458,10 @@ public sealed class SqliteAndExportsTests
         Assert.True(reader.NumberOfPages >= 1);
         string pdfText = System.Text.Encoding.Latin1.GetString(reader.GetPageContent(1));
         Assert.Contains("10% DESCUENTO", pdfText, StringComparison.OrdinalIgnoreCase);
-        Assert.Contains("-100,00", pdfText, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("-100,000", pdfText, StringComparison.OrdinalIgnoreCase);
         Assert.Contains("1,25", pdfText, StringComparison.OrdinalIgnoreCase);
         Assert.Contains("0,92", pdfText, StringComparison.OrdinalIgnoreCase);
-        Assert.Contains("950,00", pdfText, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("950,000", pdfText, StringComparison.OrdinalIgnoreCase);
         Assert.Contains("1", pdfText, StringComparison.OrdinalIgnoreCase);
     }
 
@@ -505,6 +505,76 @@ public sealed class SqliteAndExportsTests
         RepuestoItem synced = Assert.IsType<RepuestoItem>(await ctx.Repository.GetItemByIdAsync(item.IdItem));
         Assert.Equal("PROV-EDITADO", synced.CodProveedor);
         Assert.Equal("DESCRIPCIÓN EDITADA", synced.Descripcion);
+    }
+
+    [Fact]
+    public async Task PedidoTe111445CrudSincronizacionCatalogoYExportesTresDecimales()
+    {
+        using TestAppContext ctx = await TestAppContext.CreateAsync();
+        RepuestoItem item1 = await ctx.App.SaveItemAsync(new RepuestoItem { CodSap = "EDL-OLD-1", CodProveedor = "OLD-1", Descripcion = "DESC OLD 1" });
+        RepuestoItem item2 = await ctx.App.SaveItemAsync(new RepuestoItem { CodSap = "EDL0000301", CodProveedor = "RD300", Descripcion = "TROQUEL ROTATIVO TIPO RD300 98 DIENTES (TIPO LINEAL)" });
+        RepuestoItem item3 = await ctx.App.SaveItemAsync(new RepuestoItem { CodSap = "EDL0000305", CodProveedor = "YUNQUE", Descripcion = "CILINDRO YUNQUE (CONTRA TROQUEL)" });
+        RepuestoItem item4 = await ctx.App.SaveItemAsync(new RepuestoItem { CodSap = "EDL0000300", CodProveedor = "SOPORTE", Descripcion = "RODILLO DE SOPORTE YUNQUE" });
+
+        PedidoImportacion saved = await ctx.App.SavePedidoAsync(new PedidoImportacion
+        {
+            IdPedido = "TE-111445",
+            Planta = PlantaCodigo.TE,
+            FechaPedido = new DateOnly(2026, 12, 2),
+            Tramite = TipoTramite.InstalacionInmediata,
+            AsuntoProveedor = "ROTOMETRICS",
+            MonedaPrincipal = MonedaCodigo.EURO,
+            DescCostoA1 = "TRANSPORTE",
+            ValorCostoA1 = 950m,
+            TasaClp = 1109.48m,
+            DeRemitentes = "Rubén Urrejola (Gerente de Planta Te)\nArturo Romero (Sub-Gerente de Mantención)",
+            ParaDestinatario = "Catalina Nieto",
+            CcDestinatario = "Control Importaciones",
+            Detalles =
+            [
+                new DetallePedido { IdItem = item2.IdItem, Posicion = 1, CodSap = "EDL0000301", CodProveedor = "RD300", Destino = "EDALE", Proforma = "16302259-11", Descripcion = item2.Descripcion, Cantidad = 2m, CostoUnitario = 2226.15m, Moneda = MonedaCodigo.EURO },
+                new DetallePedido { IdItem = item1.IdItem, Posicion = 2, CodSap = "EDL0000250", CodProveedor = "RD250", Destino = "EDALE", Proforma = "16302259-11", Descripcion = "TROQUEL ROTATIVO TIPO RD 250 98 DIENTES (TIPO ROMBO)", Cantidad = 1m, CostoUnitario = 3757.78m, Moneda = MonedaCodigo.EURO },
+                new DetallePedido { IdItem = item3.IdItem, Posicion = 3, CodSap = "EDL0000305", CodProveedor = "YUNQUE", Destino = "EDALE", Proforma = "16302259-11", Descripcion = item3.Descripcion, Cantidad = 6m, CostoUnitario = 1211.53m, Moneda = MonedaCodigo.EURO },
+                new DetallePedido { IdItem = item4.IdItem, Posicion = 4, CodSap = "EDL0000300", CodProveedor = "SOPORTE", Destino = "EDALE", Proforma = "16302259-11", Descripcion = item4.Descripcion, Cantidad = 2m, CostoUnitario = 924.41m, Moneda = MonedaCodigo.EURO }
+            ]
+        }, esNuevo: true);
+
+        Assert.Equal("TE-111445", saved.IdPedido);
+        Assert.Equal(20279164.198m, saved.TotalPesos);
+
+        // Sincronización automática al catálogo ITEM desde AppService
+        RepuestoItem syncedItem1 = Assert.IsType<RepuestoItem>(await ctx.Repository.GetItemByIdAsync(item1.IdItem));
+        Assert.Equal("EDL0000250", syncedItem1.CodSap);
+        Assert.Equal("RD250", syncedItem1.CodProveedor);
+        Assert.Equal("TROQUEL ROTATIVO TIPO RD 250 98 DIENTES (TIPO ROMBO)", syncedItem1.Descripcion);
+
+        // Verificar reordenamiento (Posicion) persistido
+        PedidoImportacion reloaded = Assert.IsType<PedidoImportacion>(await ctx.App.GetPedidoCompletoAsync("TE-111445"));
+        Assert.Equal("EDL0000301", reloaded.Detalles[0].CodSap);
+        Assert.Equal("EDL0000250", reloaded.Detalles[1].CodSap);
+        Assert.Equal("Catalina Nieto", reloaded.ParaDestinatario);
+        Assert.Equal("Control Importaciones", reloaded.CcDestinatario);
+
+        string xlsxPath = await ctx.App.ExportPedidoAsync("TE-111445", Path.Combine(ctx.TempDirectory, "TE-111445.xlsx"), asPdf: false);
+        string pdfPath = await ctx.App.ExportPedidoAsync("TE-111445", Path.Combine(ctx.TempDirectory, "TE-111445.pdf"), asPdf: true);
+        AssertValidExcel(xlsxPath);
+        AssertValidPdf(pdfPath);
+
+        using (XLWorkbook wb = new(xlsxPath))
+        {
+            IXLWorksheet ws = wb.Worksheet(1);
+            string allCells = string.Join(" | ", ws.CellsUsed().Select(c => c.GetFormattedString(CultureInfo.InvariantCulture)));
+            Assert.Contains("Catalina Nieto", allCells, StringComparison.OrdinalIgnoreCase);
+            Assert.Contains("Control Importaciones", allCells, StringComparison.OrdinalIgnoreCase);
+            Assert.DoesNotContain("Consulta SAP", allCells, StringComparison.OrdinalIgnoreCase);
+            Assert.Contains(ws.CellsUsed(), c => c.Style.NumberFormat.Format == "$ #,##0.000");
+        }
+
+        using iTextSharp.text.pdf.PdfReader reader = new(pdfPath);
+        string pdfText = System.Text.Encoding.Latin1.GetString(reader.GetPageContent(1));
+        Assert.Contains("20.279.164,198", pdfText, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("Catalina Nieto", pdfText, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("Consulta", pdfText, StringComparison.OrdinalIgnoreCase);
     }
 
     private static void AssertValidExcel(string path)

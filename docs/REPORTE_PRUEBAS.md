@@ -1,4 +1,15 @@
-# Reporte de pruebas — preparación de Release `1.3.5`
+# Reporte de pruebas — preparación de Release `1.4.0`
+
+## Validación CRUD completo, 3 decimales y DE/PARA/CC (v1.4.0)
+
+Entorno: Windows x64, .NET SDK `11.0.101`, `TreatWarningsAsErrors=true`, `AnalysisLevel=latest-recommended`.
+
+| Comando / configuración | Resultado |
+| --- | --- |
+| `dotnet build SolicitudImportaciones.sln -c Debug --no-restore` | Correcto; 0 advertencias, 0 errores |
+| `dotnet test SolicitudImportaciones.sln -c Debug --blame-hang-timeout 30s` | 55 aprobadas, 0 fallidas, 0 omitidas (18 s) |
+| `dotnet test SolicitudImportaciones.sln -c Release --blame-hang-timeout 30s` | 55 aprobadas, 0 fallidas, 0 omitidas (19 s) |
+| Pruebas específicas `v1.4.0` (`TE-111445`, catálogo `ITEM`, `DE/PARA/CC`, UI 3 decimales) | Aprobadas en Debug y Release |
 
 ## Validación del importador Access/SQLite (v1.3.5)
 

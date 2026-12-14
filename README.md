@@ -1,4 +1,4 @@
-# Solicitud de Importaciones v1.3.7 — Cambiaso Hnos. S.A.C.
+# Solicitud de Importaciones v1.4.0 — Cambiaso Hnos. S.A.C.
 
 <div align="center">
 
@@ -6,7 +6,7 @@
 
 **Sistema Corporativo Prioritario de Solicitudes PE/TE, Moderación e Informes, Cotizaciones, Recepción Bodega y Catálogos**
 
-[![CI](https://img.shields.io/github/actions/workflow/status/barriagada666-collab/SOLICITUD_IMPORTACIONES/ci.yml?branch=main&label=CI&logo=github&style=for-the-badge&labelColor=24292f)](https://github.com/barriagada666-collab/SOLICITUD_IMPORTACIONES/actions/workflows/ci.yml) ![Version](https://img.shields.io/badge/Release-v1.3.7-8b5cf6?style=for-the-badge&labelColor=4c1d95&logoColor=white) ![.NET 11](https://img.shields.io/badge/.NET-11.0%20WinForms%20x64-512bd4?style=for-the-badge&labelColor=2d1b69&logoColor=white) ![SQLite WAL v3](https://img.shields.io/badge/Database-SQLite%20WAL%20v3-0d9488?style=for-the-badge&labelColor=115e59&logoColor=white) ![Inno Setup 7](https://img.shields.io/badge/Installer-Inno%20Setup%207%20Zero--Dep-0891b2?style=for-the-badge&labelColor=164e63&logoColor=white) [![Plataformas](https://img.shields.io/badge/Plataformas-Windows-f97316?style=for-the-badge&logoColor=white&labelColor=9a3412)](https://github.com/barriagada666-collab) [![Licencia](https://img.shields.io/badge/Licencia-MIT-ca8a04?style=for-the-badge&logoColor=white&logo=gnu&labelColor=713f12)](https://github.com/barriagada666-collab) ![Tests](https://img.shields.io/badge/Automated%20Tests-52%2F52%20Passed-059669?style=for-the-badge&labelColor=064e3b&logoColor=white)
+[![CI](https://img.shields.io/github/actions/workflow/status/barriagada666-collab/SOLICITUD_IMPORTACIONES/ci.yml?branch=main&label=CI&logo=github&style=for-the-badge&labelColor=24292f)](https://github.com/barriagada666-collab/SOLICITUD_IMPORTACIONES/actions/workflows/ci.yml) ![Version](https://img.shields.io/badge/Release-v1.4.0-8b5cf6?style=for-the-badge&labelColor=4c1d95&logoColor=white) ![.NET 11](https://img.shields.io/badge/.NET-11.0%20WinForms%20x64-512bd4?style=for-the-badge&labelColor=2d1b69&logoColor=white) ![SQLite WAL v3](https://img.shields.io/badge/Database-SQLite%20WAL%20v3-0d9488?style=for-the-badge&labelColor=115e59&logoColor=white) ![Inno Setup 7](https://img.shields.io/badge/Installer-Inno%20Setup%207%20Zero--Dep-0891b2?style=for-the-badge&labelColor=164e63&logoColor=white) [![Plataformas](https://img.shields.io/badge/Plataformas-Windows-f97316?style=for-the-badge&logoColor=white&labelColor=9a3412)](https://github.com/barriagada666-collab) [![Licencia](https://img.shields.io/badge/Licencia-MIT-ca8a04?style=for-the-badge&logoColor=white&logo=gnu&labelColor=713f12)](https://github.com/barriagada666-collab) ![Tests](https://img.shields.io/badge/Automated%20Tests-55%2F55%20Passed-059669?style=for-the-badge&labelColor=064e3b&logoColor=white)
 
 </div>
 
@@ -14,19 +14,16 @@
 
 ## Descripción General
 
-**Solicitud de Importaciones v1.3.6** moderniza y reemplaza íntegramente la plataforma legacy basada en Excel VBA (`Generacion de pedidos Repuestos P020.xls`, `Recepcion De Importaciones P020.xls`) y Microsoft Access (`BDPañol.mdb`), consolidando toda la lógica operativa en **.NET 11 (`net11.0-windows` WinForms x64)** con persistencia transaccional **SQLite WAL v3**, **cero dependencias externas en el cliente**, **reportes Excel/PDF/Impresión GDI+ corporativos de alta precisión** y **menús contextuales de clic derecho completos en todos los formularios**.
+**Solicitud de Importaciones v1.4.0** moderniza y reemplaza íntegramente la plataforma legacy basada en Excel VBA (`Generacion de pedidos Repuestos P020.xls`, `Recepcion De Importaciones P020.xls`) y Microsoft Access (`BDPañol.mdb`), consolidando toda la lógica operativa en **.NET 11 (`net11.0-windows` WinForms x64)** con persistencia transaccional **SQLite WAL v3**, **cero dependencias externas en el cliente**, **reportes Excel/PDF/Impresión GDI+ corporativos a 3 decimales** y **menús contextuales de clic derecho completos en todos los formularios**.
 
-> **Versión:** `v1.3.6`. Los paquetes oficiales y sus checksums se publican en [GitHub Releases](https://github.com/barriagada666-collab/SOLICITUD_IMPORTACIONES/releases). Véanse [CHANGELOG.md](CHANGELOG.md), [AUDITORIA.md](AUDITORIA.md) e [INFORME_FINAL.md](INFORME_FINAL.md).
+> **Versión:** `v1.4.0`. Los paquetes oficiales y sus checksums se publican en [GitHub Releases](https://github.com/barriagada666-collab/SOLICITUD_IMPORTACIONES/releases). Véanse [CHANGELOG.md](CHANGELOG.md), [AUDITORIA.md](AUDITORIA.md) e [INFORME_FINAL.md](INFORME_FINAL.md).
 
-### Mejoras Clave (`v1.3.6`)
+### Mejoras Clave (`v1.4.0`)
 
-- **Edición completa de solicitudes:** doble clic o menú contextual en cualquier línea para editar posición, códigos, denominación, destino, proforma, cantidad, valor y moneda; las posiciones se reordenan y el menú de actualización protege cambios sin guardar.
-- **Alta inicial segura:** bases nuevas arrancan sin usuarios y crean el primer administrador desde un asistente; la migración v7 fuerza la rotación de la clave heredada en instalaciones existentes.
-- **DE / PARA / CC editable por solicitud:** nuevo diálogo de remitentes/destinatarios con restauración desde la configuración de planta (esquema v6).
-- **Edición completa de líneas:** diálogo de detalle de pedido y edición/reordenamiento/duplicación de líneas en cotizaciones.
-- **Precisión de 3 decimales** y sincronización del catálogo protegida por el permiso `EditarMaestroItems`.
-- **Importación Access/SQLite:** cadena ACE/Jet compatible y de solo lectura, conteo explícito de snapshots y filas no mapeables, y `COMPLETADA` solo después de comprobar integridad y relaciones SQLite.
-- **Validación:** 52/52 pruebas en Debug y Release; compilación estricta con 0 advertencias y 0 errores.
+- **CRUD Completo y Reordenamiento en Solicitudes PE/TE:** Edición inline en grilla o mediante modal (`DetallePedidoDialog` con doble clic o clic derecho) para **N°, Cód. SAP, Cód. Proveedor, Destino, Proforma, Denominación, Cantidad, Valor y Moneda**, además de **Subir / Bajar / Duplicar línea** y sincronización automática con el maestro `ITEM`.
+- **Precisión de 3 Decimales (`0,000`) en Todo el Sistema:** Cálculos financieros y visualización unificada a **3 decimales** (`#,##0.000` / `$ #,##0.000`) en todos los importes, costos anexos, tasas y **TOTAL EN PESOS (CLP)** en formularios, Excel, PDF e Impresión Directa GDI+.
+- **Bloque Oficial `DE / PARA / CC` Editable por Solicitud:** Nuevo diálogo `RemitentesDestinatariosDialog` (botón **DE / PARA / CC** y menú contextual) con valores predeterminados por planta y persistencia por pedido en **SQLite esquema v6**, replicando fielmente la hoja impresa oficial (`ENVIADO`, `DE` con cargos, `PARA` y `CC` separados, `ASUNTO` y `TRÁMITE`, sin bloques heredados de consulta).
+- **Validación:** **55/55** pruebas automatizadas aprobadas en `Debug` y `Release`; compilación estricta con **0 advertencias y 0 errores**.
 
 ### Mejoras Clave (`v1.3.1`)
 
@@ -42,7 +39,7 @@
   - Clic derecho sobre **cualquier grilla o formulario** abre acciones contextuales RBAC: **Visualizar Ficha / Detalle** (`EntityPreviewDialog`), **Previsualizar Impresión**, **Imprimir Directo** (`PrintDialog`), acciones **CRUD completas** según módulo y copia rápida al portapapeles.
 - **Rendimiento, Estabilidad High-DPI y Migración `BDPañol.mdb`:**
   - SQLite WAL v3 (`SqliteCacheMode.Private`, `cache_size = 32 MB`, `temp_store = MEMORY`, índices `COLLATE NOCASE`), sondas UNC asíncronas sin bloqueo UI, `AutoScaleMode.Dpi` en los **13** formularios y validación automatizada **41/41** en `Debug` y `Release` (`0 errores, 0 advertencias`).
-- **Empaquetado Dual Zero-Dependencias:** Instalador Windows x64 **Inno Setup 7** (`SolicitudImportaciones_Setup_v1.3.1_x64_SelfContained.exe`, consulta siempre ruta de instalación con valor por defecto `C:\Temp\SolicitudImportaciones\`) + Paquete **Portable ZIP** (`portable.flag`).
+- **Empaquetado Dual Zero-Dependencias:** Instalador Windows x64 **Inno Setup 7** (`SolicitudImportaciones_Setup_v1.4.0_x64_SelfContained.exe`, consulta siempre ruta de instalación con valor por defecto `C:\Temp\SolicitudImportaciones\`) + Paquete **Portable ZIP** (`portable.flag`).
 
 ---
 

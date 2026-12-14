@@ -1,4 +1,4 @@
-# Arquitectura de Software y Diseño Técnico — v1.3.1
+# Arquitectura de Software y Diseño Técnico — v1.4.0
 
 ## 1. Visión General (Clean Architecture / Capas)
 
@@ -24,13 +24,13 @@ flowchart TB
 | :--- | :--- | :--- |
 | `SolicitudImportaciones.Domain` | `net11.0` | Entidades (`RepuestoItem`, `PedidoImportacion`, `ItemTransferenciaPedido`, `Cotizacion`, `Usuario`, `PerfilRol`), `ImportacionCalculator`, `DomainNormalizer`. Cero dependencias externas. |
 | `SolicitudImportaciones.Application` | `net11.0` | `ImportacionesAppService`, `AuthSessionService`, `PasswordSecurity`, `DefaultRoleProfiles`, `SettingsDiagnosticsService`, interfaces de repositorio, migración y exportación. |
-| `SolicitudImportaciones.Infrastructure` | `net11.0` | `SqliteImportacionesRepository` (`SQLite WAL v3`, esquema interno `v5`), `MdbMigrationService`, `ClosedXmlExportService`, `PdfExportService`, `AppSettingsStore`, `AppLogger`. |
-| `SolicitudImportaciones.Desktop` | `net11.0-windows` | Shell MDI moderno (`MainForm`), `INavigationBridge`, `ContextMenuHelper` (clic derecho global), `IconFactory`, `DirectPrintService`, **8** `TabControlBase` y **13** formularios/diálogos (`AutoScaleMode.Dpi`). |
+| `SolicitudImportaciones.Infrastructure` | `net11.0` | `SqliteImportacionesRepository` (`SQLite WAL v3`, esquema interno `v6`), `MdbMigrationService`, `ClosedXmlExportService`, `PdfExportService`, `AppSettingsStore`, `AppLogger`. |
+| `SolicitudImportaciones.Desktop` | `net11.0-windows` | Shell MDI moderno (`MainForm`), `INavigationBridge`, `ContextMenuHelper` (clic derecho global), `IconFactory`, `DirectPrintService`, **8** `TabControlBase` y **15** formularios/diálogos (`AutoScaleMode.Dpi`). |
 | `SolicitudImportaciones.Tests` | `net11.0-windows` | Pruebas Unitarias, Integración, Funcionales, Estrés/Benchmark WAL, Auditoría UI (WinForms STA + Menús Contextuales + GDI+ Print) y RBAC. |
 
 ---
 
-## 2. Esquema SQLite WAL v3 (Migraciones `v1`–`v5`) y Optimización
+## 2. Esquema SQLite WAL v3 (Migraciones `v1`–`v6`) y Optimización
 
 - **Configuración WAL aplicada en cada conexión (`SqliteCacheMode.Private`):**
   ```sql

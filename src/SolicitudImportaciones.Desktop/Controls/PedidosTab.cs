@@ -54,7 +54,10 @@ public sealed class PedidosTab : TabControlBase
     private readonly Button _btnAsignarDestino;
     private readonly Button _btnAsignarCosto;
     private readonly Button _btnAdjuntarProforma;
+    private readonly Button _btnSubirLinea;
+    private readonly Button _btnBajarLinea;
     private readonly Button _btnQuitarLinea;
+    private readonly Button _btnDeParaCc;
     private readonly Button _btnGuardar;
     private readonly Button _btnImprimir;
     private readonly Button _btnExcel;
@@ -64,6 +67,9 @@ public sealed class PedidosTab : TabControlBase
 
     private List<DetallePedido> _lines = [];
     private EstadoPedido _loadedEstadoPedido = EstadoPedido.Activo;
+    private string _deRemitentes = string.Empty;
+    private string _paraDestinatario = string.Empty;
+    private string _ccDestinatario = string.Empty;
     private bool _suppressEvents;
     private bool _isDirty;
 
@@ -185,13 +191,16 @@ public sealed class PedidosTab : TabControlBase
         toolsCard.AutoSize = true;
         toolsCard.Margin = new Padding(0, 0, 0, 6);
         FlowLayoutPanel fTools = new() { Dock = DockStyle.Top, AutoSize = true, WrapContents = true };
-        _btnAgregarCat = AppTheme.CreateButton("Agregar Ítem", IconKind.Search, ButtonVariant.Primary, (_, _) => AddFromPicker(), "Agregar repuestos desde catálogo ITEM", ToolTipControl, height: 30);
-        _btnNuevoItem = AppTheme.CreateButton("Nuevo Ítem", IconKind.Plus, ButtonVariant.Success, (_, _) => AddNewManualItem(), "Crear nuevo repuesto y añadir", ToolTipControl, height: 30);
+        _btnAgregarCat = AppTheme.CreateButton("Catálogo", IconKind.Search, ButtonVariant.Primary, (_, _) => AddFromPicker(), "Agregar repuestos desde catálogo ITEM", ToolTipControl, height: 30);
+        _btnNuevoItem = AppTheme.CreateButton("Nuevo", IconKind.Plus, ButtonVariant.Success, (_, _) => AddNewManualItem(), "Crear nuevo repuesto y añadir", ToolTipControl, height: 30);
         _btnAsignarDestino = AppTheme.CreateButton("Destino", IconKind.Tag, ButtonVariant.Secondary, (_, _) => RunSafe(AssignDestinoModalAsync), "Seleccionar o asignar destino de máquina", ToolTipControl, height: 30);
-        _btnAsignarCosto = AppTheme.CreateButton("Costo / Histórico", IconKind.Dollar, ButtonVariant.Secondary, (_, _) => RunSafe(AssignCostoModalAsync), "Elegir costo histórico o ingresar precio", ToolTipControl, height: 30);
-        _btnAdjuntarProforma = AppTheme.CreateButton("Adjuntar Proforma", IconKind.Link, ButtonVariant.Secondary, (_, _) => AttachProformaFile(), "Adjuntar documento proforma (propaga a líneas de igual proforma)", ToolTipControl, height: 30);
-        _btnQuitarLinea = AppTheme.CreateButton("Quitar Línea", IconKind.Trash, ButtonVariant.Danger, (_, _) => RemoveSelectedLines(), "Eliminar líneas seleccionadas", ToolTipControl, height: 30);
-        fTools.Controls.AddRange([_btnAgregarCat, _btnNuevoItem, _btnAsignarDestino, _btnAsignarCosto, _btnAdjuntarProforma, _btnQuitarLinea]);
+        _btnAsignarCosto = AppTheme.CreateButton("Costo", IconKind.Dollar, ButtonVariant.Secondary, (_, _) => RunSafe(AssignCostoModalAsync), "Elegir costo histórico o ingresar precio", ToolTipControl, height: 30);
+        _btnAdjuntarProforma = AppTheme.CreateButton("Proforma", IconKind.Link, ButtonVariant.Secondary, (_, _) => AttachProformaFile(), "Adjuntar documento proforma (propaga a líneas de igual proforma)", ToolTipControl, height: 30);
+        _btnSubirLinea = AppTheme.CreateButton("Subir", IconKind.ArrowUp, ButtonVariant.Secondary, (_, _) => MoveSelectedLine(-1), "Subir la línea seleccionada en el orden (N°)", ToolTipControl, height: 30);
+        _btnBajarLinea = AppTheme.CreateButton("Bajar", IconKind.ArrowDown, ButtonVariant.Secondary, (_, _) => MoveSelectedLine(1), "Bajar la línea seleccionada en el orden (N°)", ToolTipControl, height: 30);
+        _btnQuitarLinea = AppTheme.CreateButton("Quitar", IconKind.Trash, ButtonVariant.Danger, (_, _) => RemoveSelectedLines(), "Eliminar líneas seleccionadas", ToolTipControl, height: 30);
+        _btnDeParaCc = AppTheme.CreateButton("DE/PARA/CC", IconKind.Edit, ButtonVariant.Secondary, (_, _) => RunSafe(EditPartiesAsync), "Revisar o editar remitentes (DE), destinatario (PARA) y copia (CC)", ToolTipControl, height: 30);
+        fTools.Controls.AddRange([_btnAgregarCat, _btnNuevoItem, _btnAsignarDestino, _btnAsignarCosto, _btnAdjuntarProforma, _btnSubirLinea, _btnBajarLinea, _btnQuitarLinea, _btnDeParaCc]);
         toolsCard.Controls.Add(fTools);
 
         // 3. Split proporcional fijo entre Grilla de Líneas y Panel de Totales/FX
@@ -205,22 +214,51 @@ public sealed class PedidosTab : TabControlBase
         split.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 364));
         split.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
 
-        Panel gridCard = AppTheme.CreateCard("DETALLE DE SOLICITUD (Doble clic o clic derecho en una línea para editar todos sus campos)");
+        Panel gridCard = AppTheme.CreateCard("DETALLE DE SOLICITUD (Edite cualquier campo en la grilla, o use doble clic / clic derecho)");
         gridCard.Dock = DockStyle.Fill;
         _grid = new DoubleBufferedDataGridView { Dock = DockStyle.Fill };
         AppTheme.StyleGrid(_grid, readOnly: false);
-        _grid.Columns.Add(new DataGridViewTextBoxColumn { DataPropertyName = "Posicion", HeaderText = "N°", Width = 40, ReadOnly = true });
-        _grid.Columns.Add(new DataGridViewTextBoxColumn { DataPropertyName = "CodSap", HeaderText = "Cod. SAP", Width = 96, ReadOnly = true });
-        _grid.Columns.Add(new DataGridViewTextBoxColumn { DataPropertyName = "CodProveedor", HeaderText = "Cod. Prov.", Width = 98, ReadOnly = true });
+        _grid.Columns.Add(new DataGridViewTextBoxColumn { DataPropertyName = "Posicion", HeaderText = "N°", Width = 44, ReadOnly = false });
+        _grid.Columns.Add(new DataGridViewTextBoxColumn { DataPropertyName = "CodSap", HeaderText = "Cod. SAP", Width = 96, ReadOnly = false });
+        _grid.Columns.Add(new DataGridViewTextBoxColumn { DataPropertyName = "CodProveedor", HeaderText = "Cod. Prov.", Width = 98, ReadOnly = false });
         _grid.Columns.Add(new DataGridViewTextBoxColumn { DataPropertyName = "Destino", HeaderText = "Destino", Width = 115, ReadOnly = false });
         _grid.Columns.Add(new DataGridViewTextBoxColumn { DataPropertyName = "Proforma", HeaderText = "Proforma", Width = 90, ReadOnly = false });
-        _grid.Columns.Add(new DataGridViewTextBoxColumn { DataPropertyName = "Descripcion", HeaderText = "Denominación", AutoSizeMode = DataGridViewAutoSizeColumnMode.Fill, MinimumWidth = 170, ReadOnly = true });
-        _grid.Columns.Add(new DataGridViewTextBoxColumn { DataPropertyName = "Cantidad", HeaderText = "Cant.", Width = 64, ReadOnly = false });
-        _grid.Columns.Add(new DataGridViewTextBoxColumn { DataPropertyName = "CostoUnitario", HeaderText = "Valor", Width = 84, ReadOnly = false, DefaultCellStyle = new DataGridViewCellStyle { Format = "N4", Alignment = DataGridViewContentAlignment.MiddleRight } });
-        _grid.Columns.Add(new DataGridViewTextBoxColumn { DataPropertyName = "TotalLinea", HeaderText = "Total", Width = 86, ReadOnly = true, DefaultCellStyle = new DataGridViewCellStyle { Format = "N2", Alignment = DataGridViewContentAlignment.MiddleRight } });
-        _grid.Columns.Add(new DataGridViewTextBoxColumn { DataPropertyName = "Moneda", HeaderText = "Mon.", Width = 62, ReadOnly = true });
+        _grid.Columns.Add(new DataGridViewTextBoxColumn { DataPropertyName = "Descripcion", HeaderText = "Denominación", AutoSizeMode = DataGridViewAutoSizeColumnMode.Fill, MinimumWidth = 170, ReadOnly = false });
+        _grid.Columns.Add(new DataGridViewTextBoxColumn { DataPropertyName = "Cantidad", HeaderText = "Cant.", Width = 68, ReadOnly = false, DefaultCellStyle = new DataGridViewCellStyle { Format = "0.###", Alignment = DataGridViewContentAlignment.MiddleRight } });
+        _grid.Columns.Add(new DataGridViewTextBoxColumn { DataPropertyName = "CostoUnitario", HeaderText = "Valor", Width = 94, ReadOnly = false, DefaultCellStyle = new DataGridViewCellStyle { Format = "N3", Alignment = DataGridViewContentAlignment.MiddleRight } });
+        _grid.Columns.Add(new DataGridViewTextBoxColumn { DataPropertyName = "TotalLinea", HeaderText = "Total", Width = 96, ReadOnly = true, DefaultCellStyle = new DataGridViewCellStyle { Format = "N3", Alignment = DataGridViewContentAlignment.MiddleRight } });
+        _grid.Columns.Add(new DataGridViewComboBoxColumn
+        {
+            DataPropertyName = "Moneda",
+            HeaderText = "Mon.",
+            Width = 72,
+            ReadOnly = false,
+            DataSource = Enum.GetValues<MonedaCodigo>(),
+            ValueType = typeof(MonedaCodigo),
+            FlatStyle = FlatStyle.Flat
+        });
         _grid.CellEndEdit += (_, e) =>
         {
+            if (e.RowIndex >= 0 && e.RowIndex < _lines.Count && e.ColumnIndex == 0)
+            {
+                DetallePedido editedLine = _lines[e.RowIndex];
+                int targetIndex = Math.Clamp(editedLine.Posicion - 1, 0, _lines.Count - 1);
+                if (targetIndex != e.RowIndex)
+                {
+                    _lines.RemoveAt(e.RowIndex);
+                    _lines.Insert(targetIndex, editedLine);
+                    BeginInvoke(() =>
+                    {
+                        RebindLines();
+                        int newIdx = _lines.IndexOf(editedLine);
+                        if (newIdx >= 0 && newIdx < _grid.Rows.Count)
+                        {
+                            _grid.CurrentCell = _grid.Rows[newIdx].Cells[0];
+                        }
+                    });
+                }
+            }
+
             PropagateSameProformaPath(e.RowIndex);
             RecalculateTotals();
             _grid.Refresh();
@@ -250,7 +288,7 @@ public sealed class PedidosTab : TabControlBase
         tot.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 55));
         tot.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 45));
 
-        _lblSubtotalDet = new Label { Text = "0.00", Font = AppTheme.FontBodyBold, ForeColor = AppTheme.SidebarDark, TextAlign = ContentAlignment.MiddleRight, Dock = DockStyle.Fill };
+        _lblSubtotalDet = new Label { Text = "0,000", Font = AppTheme.FontBodyBold, ForeColor = AppTheme.SidebarDark, TextAlign = ContentAlignment.MiddleRight, Dock = DockStyle.Fill };
         tot.Controls.Add(new Label { Text = "Sub-Total Detalle :", Font = AppTheme.FontSmallBold, Dock = DockStyle.Fill, TextAlign = ContentAlignment.MiddleLeft }, 0, 0);
         tot.Controls.Add(_lblSubtotalDet, 1, 0);
 
@@ -259,7 +297,7 @@ public sealed class PedidosTab : TabControlBase
         (_txtDescA3, _txtValA3) = AddExtraCostRow(tot, 3, "Anexo 3 (Seguro)");
         (_txtDescA4, _txtValA4) = AddExtraCostRow(tot, 4, "Anexo 4 (Otros)");
 
-        _lblTotalOrigen = new Label { Text = "0.00", Font = AppTheme.FontSection, ForeColor = AppTheme.AccentBlue, TextAlign = ContentAlignment.MiddleRight, Dock = DockStyle.Fill };
+        _lblTotalOrigen = new Label { Text = "0,000", Font = AppTheme.FontSection, ForeColor = AppTheme.AccentBlue, TextAlign = ContentAlignment.MiddleRight, Dock = DockStyle.Fill };
         tot.Controls.Add(new Label { Text = "Sub-Total Moneda :", Font = AppTheme.FontSmallBold, Dock = DockStyle.Fill, TextAlign = ContentAlignment.MiddleLeft }, 0, 5);
         tot.Controls.Add(_lblTotalOrigen, 1, 5);
 
@@ -267,7 +305,7 @@ public sealed class PedidosTab : TabControlBase
         _txtTasaEur = AddRateRow(tot, 7, "USD a EURO :");
         _txtTasaClp = AddRateRow(tot, 8, "Tasa a CLP ($) :");
 
-        _lblTotalPesos = new Label { Text = "$ 0", Font = _totalPesosFont, ForeColor = AppTheme.AccentEmerald, TextAlign = ContentAlignment.MiddleRight, Dock = DockStyle.Fill };
+        _lblTotalPesos = new Label { Text = "$ 0,000", Font = _totalPesosFont, ForeColor = AppTheme.AccentEmerald, TextAlign = ContentAlignment.MiddleRight, Dock = DockStyle.Fill };
         tot.Controls.Add(new Label { Text = "TOTAL EN PESOS :", Font = AppTheme.FontBodyBold, ForeColor = AppTheme.SidebarDark, Dock = DockStyle.Fill, TextAlign = ContentAlignment.MiddleLeft }, 0, 9);
         tot.Controls.Add(_lblTotalPesos, 1, 9);
 
@@ -311,12 +349,16 @@ public sealed class PedidosTab : TabControlBase
                 new ContextMenuEntry("Previsualizar Solicitud Oficial...", IconKind.Report, () => RunSafe(() => PrintPedidoAsync(directPrint: false))),
                 new ContextMenuEntry("Imprimir Solicitud Oficial Directo...", IconKind.Print, () => RunSafe(() => PrintPedidoAsync(directPrint: true))),
                 new ContextMenuEntry("Editar Línea Completa...", IconKind.Edit, EditSelectedLine, () => CanWriteCurrentOrder() && _grid.CurrentRow?.DataBoundItem is DetallePedido, SeparatorBefore: true),
+                new ContextMenuEntry("Subir Línea (↑)", IconKind.ArrowUp, () => MoveSelectedLine(-1), () => CanWriteCurrentOrder() && _grid.CurrentRow?.DataBoundItem is DetallePedido),
+                new ContextMenuEntry("Bajar Línea (↓)", IconKind.ArrowDown, () => MoveSelectedLine(1), () => CanWriteCurrentOrder() && _grid.CurrentRow?.DataBoundItem is DetallePedido),
+                new ContextMenuEntry("Duplicar Línea", IconKind.Copy, DuplicateSelectedLine, () => CanWriteCurrentOrder() && _grid.CurrentRow?.DataBoundItem is DetallePedido),
                 new ContextMenuEntry("Agregar Ítem del Catálogo...", IconKind.Search, AddFromPicker, () => CanWriteCurrentOrder(), SeparatorBefore: true),
                 new ContextMenuEntry("Nuevo Ítem Maestro...", IconKind.Plus, AddNewManualItem, () => CanWriteCurrentOrder()),
                 new ContextMenuEntry("Asignar Destino a Línea...", IconKind.Tag, () => RunSafe(AssignDestinoModalAsync), () => CanWriteCurrentOrder() && _grid.CurrentRow?.DataBoundItem is DetallePedido),
                 new ContextMenuEntry("Asignar Costo / Histórico...", IconKind.Dollar, () => RunSafe(AssignCostoModalAsync), () => CanWriteCurrentOrder() && _grid.CurrentRow?.DataBoundItem is DetallePedido),
                 new ContextMenuEntry("Adjuntar Proforma...", IconKind.Link, AttachProformaFile, () => CanWriteCurrentOrder() && _grid.CurrentRow?.DataBoundItem is DetallePedido),
                 new ContextMenuEntry("Quitar Línea(s) Seleccionada(s)", IconKind.Trash, RemoveSelectedLines, () => CanWriteCurrentOrder() && _grid.SelectedRows.Count > 0),
+                new ContextMenuEntry("Revisar / Editar DE, PARA y CC...", IconKind.Edit, () => RunSafe(EditPartiesAsync), () => CanWriteCurrentOrder(), SeparatorBefore: true),
                 new ContextMenuEntry("Guardar Solicitud", IconKind.Save, () => RunSafe(() => SavePedidoAsync(), _btnGuardar), () => CanWriteCurrentOrder(), SeparatorBefore: true),
                 new ContextMenuEntry("Nueva Solicitud PE/TE", IconKind.Plus, TriggerNewOrderFromMenu, () => _session.HasPermission(PermisoSistema.CrearPedidos)),
                 new ContextMenuEntry("Exportar Excel Oficial", IconKind.Excel, () => RunSafe(() => ExportPedidoAsync(false), _btnExcel)),
@@ -328,6 +370,7 @@ public sealed class PedidosTab : TabControlBase
         ContextMenuEntry[] headerOrderActions =
         [
             new ContextMenuEntry("Nueva Solicitud PE/TE", IconKind.Plus, TriggerNewOrderFromMenu, () => _session.HasPermission(PermisoSistema.CrearPedidos)),
+            new ContextMenuEntry("Revisar / Editar DE, PARA y CC...", IconKind.Edit, () => RunSafe(EditPartiesAsync), () => CanWriteCurrentOrder()),
             new ContextMenuEntry("Guardar Solicitud", IconKind.Save, () => RunSafe(() => SavePedidoAsync(), _btnGuardar), () => CanWriteCurrentOrder()),
             new ContextMenuEntry("Previsualizar Solicitud Oficial...", IconKind.Report, () => RunSafe(() => PrintPedidoAsync(directPrint: false))),
             new ContextMenuEntry("Imprimir Solicitud Oficial Directo...", IconKind.Print, () => RunSafe(() => PrintPedidoAsync(directPrint: true))),
@@ -455,7 +498,7 @@ public sealed class PedidosTab : TabControlBase
 
         foreach (DataGridViewColumn col in _grid.Columns)
         {
-            if (col.DataPropertyName is "Destino" or "Proforma" or "Cantidad" or "CostoUnitario")
+            if (col.DataPropertyName is "Posicion" or "CodSap" or "CodProveedor" or "Destino" or "Proforma" or "Descripcion" or "Cantidad" or "CostoUnitario" or "Moneda")
             {
                 col.ReadOnly = !canWrite;
             }
@@ -466,7 +509,10 @@ public sealed class PedidosTab : TabControlBase
         _btnAsignarDestino.Enabled = canWrite;
         _btnAsignarCosto.Enabled = canWrite;
         _btnAdjuntarProforma.Enabled = canWrite;
+        _btnSubirLinea.Enabled = canWrite;
+        _btnBajarLinea.Enabled = canWrite;
         _btnQuitarLinea.Enabled = canWrite;
+        _btnDeParaCc.Enabled = canWrite;
         _btnGuardar.Enabled = canWrite;
         _btnAnular.Enabled = canAnular;
         _btnEliminar.Enabled = canDelete;
@@ -592,6 +638,7 @@ public sealed class PedidosTab : TabControlBase
         PlantaCodigo planta = _cbPlanta.SelectedItem is PlantaCodigo p ? p : PlantaCodigo.PE;
         string suggested = await _app.GetNextPedidoIdAsync(planta);
         ClearOrderFields(suggested);
+        await LoadDefaultPartiesForPlantaAsync(planta);
         _loadedEstadoPedido = EstadoPedido.Activo;
         _cbPedidosExistentes.Enabled = false;
         _isDirty = false;
@@ -613,6 +660,9 @@ public sealed class PedidosTab : TabControlBase
             _txtDescA4.Clear(); _txtValA4.Text = "0";
             _txtTasaDkk.Text = "0"; _txtTasaEur.Text = "0"; _txtTasaClp.Text = "0";
             _loadedEstadoPedido = EstadoPedido.Activo;
+            _deRemitentes = string.Empty;
+            _paraDestinatario = string.Empty;
+            _ccDestinatario = string.Empty;
             _lines = [];
             RebindLines();
             _isDirty = false;
@@ -637,6 +687,7 @@ public sealed class PedidosTab : TabControlBase
         {
             PlantaCodigo planta = _cbPlanta.SelectedItem is PlantaCodigo p ? p : PlantaCodigo.PE;
             _txtIdPedido.Text = await _app.GetNextPedidoIdAsync(planta);
+            await LoadDefaultPartiesForPlantaAsync(planta);
         }
         else
         {
@@ -698,14 +749,21 @@ public sealed class PedidosTab : TabControlBase
             _txtProveedor.Text = ped.AsuntoProveedor;
             _txtPedidoSap.Text = ped.NumeroPedidoSap;
 
-            _txtDescA1.Text = ped.DescCostoA1; _txtValA1.Text = ped.ValorCostoA1.ToString("0.##", CultureInfo.InvariantCulture);
-            _txtDescA2.Text = ped.DescCostoA2; _txtValA2.Text = ped.ValorCostoA2.ToString("0.##", CultureInfo.InvariantCulture);
-            _txtDescA3.Text = ped.DescCostoA3; _txtValA3.Text = ped.ValorCostoA3.ToString("0.##", CultureInfo.InvariantCulture);
-            _txtDescA4.Text = ped.DescCostoA4; _txtValA4.Text = ped.ValorCostoA4.ToString("0.##", CultureInfo.InvariantCulture);
+            _txtDescA1.Text = ped.DescCostoA1; _txtValA1.Text = ped.ValorCostoA1.ToString("0.###", CultureInfo.InvariantCulture);
+            _txtDescA2.Text = ped.DescCostoA2; _txtValA2.Text = ped.ValorCostoA2.ToString("0.###", CultureInfo.InvariantCulture);
+            _txtDescA3.Text = ped.DescCostoA3; _txtValA3.Text = ped.ValorCostoA3.ToString("0.###", CultureInfo.InvariantCulture);
+            _txtDescA4.Text = ped.DescCostoA4; _txtValA4.Text = ped.ValorCostoA4.ToString("0.###", CultureInfo.InvariantCulture);
 
             _txtTasaDkk.Text = ped.TasaDkkLibraUsd.ToString("0.####", CultureInfo.InvariantCulture);
             _txtTasaEur.Text = ped.TasaUsdEuro.ToString("0.####", CultureInfo.InvariantCulture);
-            _txtTasaClp.Text = ped.TasaClp.ToString("0.##", CultureInfo.InvariantCulture);
+            _txtTasaClp.Text = ped.TasaClp.ToString("0.###", CultureInfo.InvariantCulture);
+
+            IReadOnlyList<PlantaConfiguracion> plantas = await _app.GetPlantasConfigAsync();
+            PlantaConfiguracion plantaCfg = plantas.FirstOrDefault(p => p.Planta == ped.Planta) ?? new PlantaConfiguracion { Planta = ped.Planta };
+            (string resolvedDe, string resolvedPara, string resolvedCc) = DomainNormalizer.ResolveOrderParties(ped, plantaCfg);
+            _deRemitentes = resolvedDe;
+            _paraDestinatario = resolvedPara;
+            _ccDestinatario = resolvedCc;
 
             _lines = [.. ped.Detalles];
         }
@@ -890,6 +948,108 @@ public sealed class PedidosTab : TabControlBase
         }
     }
 
+    private void MoveSelectedLine(int delta)
+    {
+        if (!CanWriteCurrentOrder() || _grid.CurrentRow?.DataBoundItem is not DetallePedido line)
+        {
+            return;
+        }
+
+        int currentIndex = _lines.IndexOf(line);
+        int targetIndex = currentIndex + delta;
+        if (currentIndex < 0 || targetIndex < 0 || targetIndex >= _lines.Count)
+        {
+            return;
+        }
+
+        _lines.RemoveAt(currentIndex);
+        _lines.Insert(targetIndex, line);
+        RebindLines();
+        if (_grid.Columns.Count > 0 && targetIndex < _grid.Rows.Count)
+        {
+            _grid.CurrentCell = _grid.Rows[targetIndex].Cells[0];
+        }
+
+        MarkDirty();
+        SetStatus($"Línea movida a posición {line.Posicion}.");
+    }
+
+    private void DuplicateSelectedLine()
+    {
+        if (!CanWriteCurrentOrder() || _grid.CurrentRow?.DataBoundItem is not DetallePedido src)
+        {
+            return;
+        }
+
+        int idx = _lines.IndexOf(src);
+        DetallePedido copy = new()
+        {
+            IdItem = src.IdItem,
+            CodSap = src.CodSap,
+            CodProveedor = src.CodProveedor,
+            Destino = src.Destino,
+            Proforma = src.Proforma,
+            PathProforma = src.PathProforma,
+            Descripcion = src.Descripcion,
+            Cantidad = src.Cantidad,
+            CostoUnitario = src.CostoUnitario,
+            Moneda = src.Moneda
+        };
+        if (idx >= 0 && idx + 1 <= _lines.Count)
+        {
+            _lines.Insert(idx + 1, copy);
+        }
+        else
+        {
+            _lines.Add(copy);
+        }
+
+        RebindLines();
+        int newIdx = _lines.IndexOf(copy);
+        if (newIdx >= 0 && _grid.Columns.Count > 0)
+        {
+            _grid.CurrentCell = _grid.Rows[newIdx].Cells[0];
+        }
+
+        MarkDirty();
+        SetStatus($"Línea {copy.Posicion} duplicada.");
+    }
+
+    private async Task LoadDefaultPartiesForPlantaAsync(PlantaCodigo planta)
+    {
+        IReadOnlyList<PlantaConfiguracion> plantas = await _app.GetPlantasConfigAsync();
+        PlantaConfiguracion cfg = plantas.FirstOrDefault(p => p.Planta == planta) ?? new PlantaConfiguracion { Planta = planta };
+        _deRemitentes = DomainNormalizer.BuildDefaultDeRemitentes(cfg);
+        _paraDestinatario = cfg.DestinatarioPara;
+        _ccDestinatario = cfg.DestinatarioCc;
+    }
+
+    private async Task EditPartiesAsync()
+    {
+        if (!CanWriteCurrentOrder())
+        {
+            return;
+        }
+
+        PlantaCodigo planta = _cbPlanta.SelectedItem is PlantaCodigo p ? p : PlantaCodigo.PE;
+        if (string.IsNullOrWhiteSpace(_deRemitentes) && string.IsNullOrWhiteSpace(_paraDestinatario))
+        {
+            await LoadDefaultPartiesForPlantaAsync(planta);
+        }
+
+        using RemitentesDestinatariosDialog dlg = new(_app, _session, planta, _deRemitentes, _paraDestinatario, _ccDestinatario);
+        if (dlg.ShowDialog(this) != DialogResult.OK)
+        {
+            return;
+        }
+
+        _deRemitentes = dlg.DeRemitentes;
+        _paraDestinatario = dlg.ParaDestinatario;
+        _ccDestinatario = dlg.CcDestinatario;
+        MarkDirty();
+        SetStatus("Remitentes (DE) y destinatarios (PARA / CC) actualizados. Guarde la solicitud para persistir.");
+    }
+
     private void RemoveSelectedLines()
     {
         List<DetallePedido> sel = [];
@@ -932,9 +1092,9 @@ public sealed class PedidosTab : TabControlBase
             DomainNormalizer.ParseFlexibleDecimal(_txtTasaClp.Text));
 
         CultureInfo esCl = CultureInfo.GetCultureInfo("es-CL");
-        _lblSubtotalDet.Text = calc.SubtotalDetalle.ToString("N2", esCl);
-        _lblTotalOrigen.Text = calc.TotalMonedaOrigen.ToString("N2", esCl);
-        _lblTotalPesos.Text = $"$ {calc.TotalPesos.ToString("N0", esCl)}";
+        _lblSubtotalDet.Text = calc.SubtotalDetalle.ToString("N3", esCl);
+        _lblTotalOrigen.Text = calc.TotalMonedaOrigen.ToString("N3", esCl);
+        _lblTotalPesos.Text = $"$ {calc.TotalPesos.ToString("N3", esCl)}";
     }
 
     private async Task<PedidoImportacion?> SavePedidoAsync(bool showConfirmation = true)
@@ -987,6 +1147,9 @@ public sealed class PedidosTab : TabControlBase
             TasaUsdEuro = tasaEur,
             TasaClp = tasaClp,
             NumeroPedidoSap = _txtPedidoSap.Text.Trim(),
+            DeRemitentes = _deRemitentes.Trim(),
+            ParaDestinatario = _paraDestinatario.Trim(),
+            CcDestinatario = _ccDestinatario.Trim(),
             Detalles = [.. _lines]
         };
 
@@ -1024,6 +1187,9 @@ public sealed class PedidosTab : TabControlBase
         ("Moneda", _cbMoneda.SelectedItem?.ToString() ?? "EURO"),
         ("Proveedor / Asunto", _txtProveedor.Text.Trim()),
         ("N° Pedido SAP", _txtPedidoSap.Text.Trim()),
+        ("DE (Firmantes)", _deRemitentes.Replace('\n', ' ').Trim()),
+        ("PARA", _paraDestinatario),
+        ("CC", _ccDestinatario),
         ("Cantidad de Líneas", _lines.Count.ToString(CultureInfo.InvariantCulture)),
         ("Sub-Total Detalle", _lblSubtotalDet.Text),
         ("Sub-Total Moneda", _lblTotalOrigen.Text),

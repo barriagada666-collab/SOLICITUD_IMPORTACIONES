@@ -23,7 +23,7 @@
 
 ```powershell
 # 1. Regenerar iconos, wordmark corporativo y banners Inno Setup desde installer/assets/cambiaso_brand_source.png
-dotnet run --project installer/AssetBuilder/AssetBuilder.csproj -c Release -- installer/assets v1.3.4
+dotnet run --project installer/AssetBuilder/AssetBuilder.csproj -c Release -- installer/assets v1.4.0
 
 # 2. Restaurar, compilar Debug y Release (0 advertencias, 0 errores) y ejecutar pruebas
 dotnet restore SolicitudImportaciones.sln

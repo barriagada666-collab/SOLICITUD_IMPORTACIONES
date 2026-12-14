@@ -2,6 +2,22 @@
 
 Todas las modificaciones relevantes de **Solicitud de Importaciones** se documentan en este archivo siguiendo [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) y [Versionado Semántico](https://semver.org/lang/es/).
 
+## [1.4.0] - 14-12-2026
+
+### Agregado
+- **CRUD completo y reordenamiento en Solicitudes PE/TE (`PedidosTab`):** edición directa en grilla y mediante el diálogo `DetallePedidoDialog` (N°, Cód. SAP, Cód. Proveedor, Destino, Proforma, Denominación, Cantidad, Valor y Moneda), botones e ítems de menú contextual **Subir**, **Bajar** y **Duplicar Línea**.
+- **Edición de remitentes y destinatarios (`RemitentesDestinatariosDialog`):** gestión por solicitud de **DE (Firmantes)**, **PARA** y **CC** desde barra de herramientas y menú contextual, con restauración desde planta y persistencia en **esquema SQLite v6** (`de_remitentes`, `para_destinatario`, `cc_destinatario`).
+- **Sincronización automática con catálogo `ITEM`:** al guardar solicitudes PE/TE o cotizaciones, los cambios en `CodSap`, `CodProveedor` y `Descripcion` se sincronizan automáticamente en el maestro `item`.
+
+### Mejorado
+- **Precisión de 3 decimales (`0,000` / `#,##0.000`):** cálculos en `ImportacionCalculator` y visualización en grillas, tarjetas de resumen, KPIs, Excel (`$ #,##0.000`), PDF e Impresión Directa GDI+, incluyendo `TOTAL EN PESOS (CLP)`.
+- **Formato oficial impreso en Excel, PDF e Impresión Directa:** replica la hoja física de planta (`N°`, `DE:` multilínea con cargos, `ENVIADO:`, `PARA:`, `CC:` separados, `ASUNTO: Solicitud de importación repuestos ...`, `TRÁMITE: Para ...` y desglose FX) eliminando referencias heredadas a `Consulta SAP #`.
+- **Edición completa en Cotizaciones (`CotizacionesTab`):** edición inline de posición, códigos, denominación, cantidad (`0.###`) y anexo, junto con Subir/Bajar/Duplicar línea en menú contextual.
+
+### Pruebas
+- Nuevas pruebas unitarias, de integración (TE-111445, sincronización `ITEM`, `DE/PARA/CC`, XLSX/PDF a 3 decimales) y UI (`DetallePedidoDialog`, `RemitentesDestinatariosDialog` y editabilidad inline de `PedidosTab`).
+- Suite completa: **55/55** pruebas aprobadas en `Debug` (18 s) y **55/55** en `Release` (19 s), con **0 advertencias y 0 errores**.
+
 ## [1.3.7] - 13-12-2026
 
 ### Actualizado

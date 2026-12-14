@@ -1,8 +1,8 @@
-# Auditoría Integral de Ingeniería, Seguridad, Rendimiento y Calidad — `v1.3.1`
+# Auditoría Integral de Ingeniería, Seguridad, Rendimiento y Calidad — `v1.4.0`
 
-**Fecha:** `11-12-2026`  
-**Versión entregada:** `v1.3.1` (evolución sobre `v1.3.0 @ 69b033e` / `v1.2.1 @ ab5112e`)  
-**Alcance:** Solución completa `SolicitudImportaciones.sln` (`.NET 11`, WinForms `PerMonitorV2`, SQLite WAL `v3` con esquema interno `v5`, migración OLE DB 32-bit `BDPañol.mdb`, exportadores Excel/PDF/Impresión GDI+, empaquetado Inno Setup 7 con ruta configurable `C:\Temp\SolicitudImportaciones\` + Portable).
+**Fecha:** `14-12-2026`  
+**Versión entregada:** `v1.4.0` (evolución sobre `v1.3.1`–`v1.3.7`)  
+**Alcance:** Solución completa `SolicitudImportaciones.sln` (`.NET 11`, WinForms `PerMonitorV2`, SQLite WAL `v3` con esquema interno `v6`, migración OLE DB `BDPañol.mdb`, exportadores Excel/PDF/Impresión GDI+ a 3 decimales, empaquetado Inno Setup 7 con ruta configurable `C:\Temp\SolicitudImportaciones\` + Portable).
 
 ---
 
@@ -16,8 +16,8 @@
 - **Arquitectura modular (`6` proyectos compilables):**
   1. `src/SolicitudImportaciones.Domain` (`net11.0`, sin paquetes NuGet externos): Entidades (`ItemTransferenciaPedido`, `RepuestoItem`, `PedidoImportacion`, `Cotizacion`, `Usuario`, `PerfilRol`), `ImportacionCalculator` y `DomainNormalizer`.
   2. `src/SolicitudImportaciones.Application` (`net11.0`): `ImportacionesAppService`, `AuthSessionService`, `PasswordSecurity`, `DefaultRoleProfiles`, `SettingsDiagnosticsService` e interfaces de repositorio, migración y exportación.
-  3. `src/SolicitudImportaciones.Infrastructure` (`net11.0`): `SqliteImportacionesRepository` (`WAL v3` / migración `v5`), `MdbMigrationService`, `ClosedXmlExportService`, `PdfExportService`, `AppSettingsStore`, `AppLogger`.
-  4. `src/SolicitudImportaciones.Desktop` (`net11.0-windows`, `ApplicationHighDpiMode=PerMonitorV2`): `Program.cs`, `MainForm`, `TabControlBase` + **8 módulos funcionales**, **13 formularios/diálogos** (`AutoScaleMode.Dpi`), `DirectPrintService`, `ContextMenuHelper`, `NavigationBridge`, `AppTheme`, `IconFactory`.
+  3. `src/SolicitudImportaciones.Infrastructure` (`net11.0`): `SqliteImportacionesRepository` (`WAL v3` / migración `v6`), `MdbMigrationService`, `ClosedXmlExportService`, `PdfExportService`, `AppSettingsStore`, `AppLogger`.
+  4. `src/SolicitudImportaciones.Desktop` (`net11.0-windows`, `ApplicationHighDpiMode=PerMonitorV2`): `Program.cs`, `MainForm`, `TabControlBase` + **8 módulos funcionales**, **15 formularios/diálogos** (`AutoScaleMode.Dpi`), `DirectPrintService`, `ContextMenuHelper`, `NavigationBridge`, `AppTheme`, `IconFactory`.
   5. `tests/SolicitudImportaciones.Tests` (`net11.0-windows`): Suite xUnit (`2.9.3` / `xunit.runner.visualstudio 3.1.0` / `Microsoft.NET.Test.Sdk 17.13.0`).
   6. `installer/AssetBuilder` (`net11.0`): Generador GDI+ de iconos, wordmark y banners corporativos para **Inno Setup 7**.
 

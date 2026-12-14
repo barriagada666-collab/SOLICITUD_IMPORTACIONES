@@ -30,6 +30,28 @@ public sealed class DomainAndSecurityTests
     }
 
     [Fact]
+    public void CalcularTotalesTe111445UsaTresDecimalesEnTodosLosMontosYClp()
+    {
+        DetallePedido[] lines =
+        [
+            new DetallePedido { IdItem = 1, Posicion = 1, Cantidad = 1m, CostoUnitario = 3757.78m, Moneda = MonedaCodigo.EURO },
+            new DetallePedido { IdItem = 2, Posicion = 2, Cantidad = 2m, CostoUnitario = 2226.15m, Moneda = MonedaCodigo.EURO },
+            new DetallePedido { IdItem = 3, Posicion = 3, Cantidad = 6m, CostoUnitario = 1211.53m, Moneda = MonedaCodigo.EURO },
+            new DetallePedido { IdItem = 4, Posicion = 4, Cantidad = 2m, CostoUnitario = 924.41m, Moneda = MonedaCodigo.EURO }
+        ];
+
+        PedidoTotalesCalculo calc = ImportacionCalculator.CalcularTotales(lines, 950m, 0m, 0m, 0m, 0m, 0m, 1109.48m);
+
+        Assert.Equal(17328.080m, calc.SubtotalDetalle);
+        Assert.Equal(950.000m, calc.TotalAdicionales);
+        Assert.Equal(18278.080m, calc.TotalMonedaOrigen);
+        Assert.Equal(20279164.198m, calc.TotalPesos);
+
+        DetallePedido roundedLine = new() { IdItem = 5, Cantidad = 1m, CostoUnitario = 1.2345m };
+        Assert.Equal(1.235m, roundedLine.TotalLinea);
+    }
+
+    [Fact]
     public void CalcularTotalesCadenaDkkYCadenaLibrasRespetaReglasLegacy()
     {
         DetallePedido[] linesDkk = [new DetallePedido { IdItem = 1, Cantidad = 1m, CostoUnitario = 700m, Moneda = MonedaCodigo.DKK }];

@@ -77,6 +77,8 @@ public sealed class DesktopUiAuditTests
             using (ItemPendientesDialog ipend = new(ctx.App, item.IdItem, item.CodSap, item.Descripcion)) AuditButtons(ipend);
             using (RecepcionIngresoDialog irec = new(ctx.App, "PE-9001", "4500001", item.IdItem, item.CodSap, item.Descripcion, 2m)) AuditButtons(irec);
             using (ItemPickerDialog ipick = new(ctx.App)) AuditButtons(ipick);
+            using (DetallePedidoDialog detDlg = new(ctx.App, ctx.Session, new DetallePedido { IdItem = item.IdItem, Posicion = 1, CodSap = item.CodSap, CodProveedor = item.CodProveedor, Descripcion = item.Descripcion, Cantidad = 1m, CostoUnitario = 10m }, 1)) AuditButtons(detDlg);
+            using (RemitentesDestinatariosDialog remDlg = new(ctx.App, ctx.Session, PlantaCodigo.PE, "Firmante 1", "Para 1", "CC 1")) AuditButtons(remDlg);
             using (EntityPreviewDialog previewDlg = new("Ficha de Auditoría", "Subtítulo UI", [("Campo 1", "Valor 1"), ("Campo 2", "Valor 2")])) AuditButtons(previewDlg, requireContextMenus: false);
 
             // 2. Auditar MainForm y sus 8 módulos reordenados navegando secuencialmente
@@ -435,6 +437,8 @@ public sealed class DesktopUiAuditTests
                 new ItemPendientesDialog(ctx.App, item.IdItem, item.CodSap, item.Descripcion),
                 new RecepcionIngresoDialog(ctx.App, "PE-9001", "4500001", item.IdItem, item.CodSap, item.Descripcion, 2m, ctx.Session),
                 new ItemPickerDialog(ctx.App, ctx.Session),
+                new DetallePedidoDialog(ctx.App, ctx.Session, new DetallePedido { IdItem = item.IdItem, Posicion = 1, CodSap = item.CodSap, CodProveedor = item.CodProveedor, Descripcion = item.Descripcion, Cantidad = 1m, CostoUnitario = 10m }, 1),
+                new RemitentesDestinatariosDialog(ctx.App, ctx.Session, PlantaCodigo.PE, "Firmante 1", "Para 1", "CC 1"),
                 new EntityPreviewDialog("Ficha Layout", "Subtítulo Layout", [("Campo", "Valor")])
             ];
 
@@ -450,6 +454,55 @@ public sealed class DesktopUiAuditTests
             }
 
             return Task.CompletedTask;
+        });
+    }
+
+    [Fact]
+    public async Task PedidosTabPermiteEditarTodasLasColumnasYMuestraTotalesTresDecimales()
+    {
+        using TestAppContext ctx = await TestAppContext.CreateAsync();
+        RepuestoItem item = await ctx.App.SaveItemAsync(new RepuestoItem { CodSap = "10099977", CodProveedor = "UI-CRUD-01", Descripcion = "REPUESTO CRUD 3 DEC" });
+        await ctx.App.SavePedidoAsync(new PedidoImportacion
+        {
+            IdPedido = "PE-9002",
+            Planta = PlantaCodigo.PE,
+            FechaPedido = DateOnly.FromDateTime(DateTime.Today),
+            AsuntoProveedor = "PROVEEDOR CRUD",
+            TasaClp = 1000m,
+            Detalles =
+            [
+                new DetallePedido { IdItem = item.IdItem, Posicion = 1, CodSap = item.CodSap, CodProveedor = item.CodProveedor, Descripcion = item.Descripcion, Cantidad = 1.25m, CostoUnitario = 10.125m, Moneda = MonedaCodigo.EURO }
+            ]
+        }, esNuevo: true);
+
+        await TestAppContext.RunOnStaAsync(async () =>
+        {
+            using MainForm main = new(ctx.App, ctx.Session, ctx.SettingsStore, ctx.Settings, "wal", _ => Task.CompletedTask);
+            main.ShowInTaskbar = false;
+            main.Opacity = 0;
+            main.Show();
+            System.Windows.Forms.Application.DoEvents();
+
+            main.OpenOrderInEditor("PE-9002");
+            await Task.Delay(80);
+            System.Windows.Forms.Application.DoEvents();
+
+            DataGridView grid = CollectGrids(main.Modules[1]).First();
+            string[] editableCols = ["Posicion", "CodSap", "CodProveedor", "Destino", "Proforma", "Descripcion", "Cantidad", "CostoUnitario", "Moneda"];
+            foreach (string editableCol in editableCols)
+            {
+                DataGridViewColumn? col = grid.Columns.Cast<DataGridViewColumn>().FirstOrDefault(c => c.DataPropertyName == editableCol);
+                Assert.NotNull(col);
+                Assert.False(col.ReadOnly, $"La columna {editableCol} debe permitir edición inline.");
+            }
+
+            DataGridViewColumn? totalCol = grid.Columns.Cast<DataGridViewColumn>().FirstOrDefault(c => c.DataPropertyName == "TotalLinea");
+            Assert.NotNull(totalCol);
+            Assert.Equal("N3", totalCol.DefaultCellStyle.Format);
+
+            Assert.Contains(CollectTyped<Label>(main.Modules[1]), l => l.Text.Contains(",000", StringComparison.Ordinal));
+
+            main.Close();
         });
     }
 

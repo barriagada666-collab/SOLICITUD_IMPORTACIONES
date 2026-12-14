@@ -405,6 +405,16 @@ internal static class Program
             {
                 settings.DatabasePath = dbPath;
                 using RuntimeServices rt = await InitializeRuntimeAsync(dbPath);
+                if (rt.RequiresAdminSetup)
+                {
+                    string? cliUser = Environment.GetEnvironmentVariable("SOLICITUD_IMPORTACIONES_ADMIN_USER");
+                    string? cliPass = Environment.GetEnvironmentVariable("SOLICITUD_IMPORTACIONES_ADMIN_PASSWORD");
+                    if (!string.IsNullOrWhiteSpace(cliUser) && !string.IsNullOrEmpty(cliPass))
+                    {
+                        await rt.Repository.CreateInitialAdminAsync(cliUser, "Administrador", cliPass);
+                    }
+                }
+
                 if (!await AuthenticateCliAsync(rt))
                 {
                     exitCode = 3;
